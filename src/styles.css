@@ -672,6 +672,259 @@ input.search {
   margin: 0;
 }
 
+/* ───── caricamento ───── */
+
+.docs-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.docs-head + .hint {
+  margin-top: 0.25rem;
+}
+
+.feedback-items {
+  margin: 0.4rem 0 0;
+  padding-left: 1.2rem;
+}
+
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--sala) 18%, transparent);
+  border: 6px dashed var(--sala);
+  pointer-events: none;
+}
+
+.drop-overlay p {
+  max-width: none;
+  padding: 1rem 1.5rem;
+  border-radius: var(--raggio);
+  background: var(--superficie);
+  font-size: 1.4rem;
+  font-weight: 700;
+}
+
+.upload-dialog {
+  width: min(94vw, 40rem);
+}
+
+.upload-names {
+  margin: 0 0 0.5rem;
+  padding-left: 1.2rem;
+  overflow-wrap: anywhere;
+}
+
+.upload-names .more {
+  list-style: none;
+  color: var(--inchiostro-tenue);
+}
+
+.tag-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin: 1rem 0;
+  padding: 0;
+  border: 0;
+}
+
+.tag-picker legend {
+  font-weight: 700;
+  margin-bottom: 0.5rem;
+}
+
+.tag-picker .chip {
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+  font-weight: 700;
+}
+
+.tag-picker input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.tag-picker .chip:focus-within {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.upload-status {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  min-height: 1.5rem;
+}
+
+.upload-status progress {
+  width: 100%;
+  height: 14px;
+  accent-color: var(--sala);
+}
+
+/* ───── visualizzatore (negatoscopio) ───── */
+
+.viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  background: var(--pellicola);
+  color: #e8eeed;
+}
+
+.viewer-bar {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  padding: 0.6rem 1.25rem;
+  border-bottom: 1px solid #22313a;
+}
+
+.viewer-title {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.viewer-title strong {
+  font-size: 1.15rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewer-title span {
+  color: #9fb0b4;
+  font-size: 0.9rem;
+}
+
+.viewer-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.button.dark {
+  background: #18252b;
+  border-color: #2c3d45;
+  color: #e8eeed;
+  min-width: 48px;
+}
+
+.button.dark:hover:not(:disabled) {
+  border-color: #7cc7b0;
+}
+
+.button.dark[aria-pressed="true"] {
+  background: #1f3f37;
+  border-color: #7cc7b0;
+}
+
+.viewer-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.viewer-message {
+  margin: auto;
+  max-width: 40ch;
+  text-align: center;
+  font-size: 1.15rem;
+  color: #c4d0d2;
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  justify-content: center;
+}
+
+.image-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.image-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 1.25rem;
+}
+
+.image-tools .button.dark {
+  padding: 0.4rem 0.8rem;
+}
+
+.zoom-value {
+  min-width: 4.5ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.tool-sep {
+  width: 1px;
+  height: 28px;
+  background: #2c3d45;
+  margin: 0 0.25rem;
+}
+
+.slider {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0.25rem;
+  font-weight: 400;
+  color: #c4d0d2;
+}
+
+.slider input {
+  width: 6.5rem;
+  accent-color: #7cc7b0;
+}
+
+.image-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.image-stage.pannable {
+  cursor: grab;
+}
+
+.image-stage.pannable:active {
+  cursor: grabbing;
+}
+
+.image-stage img {
+  max-width: none;
+  user-select: none;
+}
+
+.pdf-frame {
+  flex: 1;
+  border: 0;
+  background: #fff;
+}
+
 @media (max-width: 640px) {
   .topbar {
     flex-wrap: wrap;

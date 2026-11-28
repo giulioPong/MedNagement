@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api/commands";
-import { pickSavePath } from "../api/dialogs";
-import { CATEGORY_TAGS, type CategoryTag, type CommandError, type DocumentInfo, type Patient } from "../api/types";
+import { pickFiles, pickSavePath } from "../api/dialogs";
+import { CATEGORY_TAGS, type CategoryTag, type CommandError, type DocumentInfo, type Patient, type UploadReport } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { DocumentViewer } from "../components/DocumentViewer";
+import { UploadDialog } from "../components/UploadDialog";
+import { useFileDrop } from "../components/useFileDrop";
 import { formatAge, formatBytes, formatDate } from "../format";
 
 function kindOf(mime: string): string {
@@ -12,7 +15,7 @@ function kindOf(mime: string): string {
   return "File";
 }
 
-type Feedback = { tone: "info" | "warning" | "danger"; text: string; undo?: () => void };
+type Feedback = { tone: "info" | "warning" | "danger"; text: string; items?: string[]; undo?: () => void };
 
 /**
  * Scheda del paziente: dati, documenti per categoria, export. Aprirla registra
@@ -22,7 +25,6 @@ export function PatientScreen(props: {
   id: string;
   onBack: () => void;
   onEdit: (p: Patient) => void;
-  onOpenDocument: (doc: DocumentInfo) => void;
 }) {
   const [patient, setPatient] = useState<Patient | null>(null);
   const [docs, setDocs] = useState<DocumentInfo[]>([]);
@@ -31,6 +33,10 @@ export function PatientScreen(props: {
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState<"export" | "delete" | "restore" | null>(null);
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const [pendingPaths, setPendingPaths] = useState<string[] | null>(null);
+  const overlayOpen = confirmDelete || viewerIndex !== null || pendingPaths !== null;
+  const { hovering } = useFileDrop(patient !== null && !patient.inTrash && !overlayOpen, setPendingPaths);
 
   const load = useCallback(async () => {
     try {
@@ -51,12 +57,12 @@ export function PatientScreen(props: {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (e.key !== "Escape" || confirmDelete || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+      if (e.key !== "Escape" || overlayOpen || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
       props.onBack();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [confirmDelete, props]);
+  }, [overlayOpen, props]);
 
   const counts = useMemo(() => {
     const m = new Map<CategoryTag, number>();
@@ -86,6 +92,26 @@ export function PatientScreen(props: {
     } finally {
       setBusy(null);
     }
+  }
+
+  async function chooseFiles() {
+    const paths = await pickFiles();
+    if (paths.length > 0) setPendingPaths(paths);
+  }
+
+  async function uploaded(r: UploadReport) {
+    setPendingPaths(null);
+    await load();
+    const ok = r.uploaded.length;
+    const text =
+      r.failed.length === 0
+        ? `${ok === 1 ? "Aggiunto 1 documento" : `Aggiunti ${ok} documenti`}.`
+        : `${ok === 1 ? "Aggiunto 1 documento" : `Aggiunti ${ok} documenti`}; ${r.failed.length} non ${r.failed.length === 1 ? "è stato aggiunto" : "sono stati aggiunti"}:`;
+    setFeedback({
+      tone: r.failed.length === 0 ? "info" : "warning",
+      text,
+      items: r.failed.map((f) => `${f.name}: ${f.message}`),
+    });
   }
 
   async function trashDocument(d: DocumentInfo) {
@@ -209,7 +235,16 @@ export function PatientScreen(props: {
 
       {feedback && (
         <div className={`callout ${feedback.tone}`} role="status">
-          <span>{feedback.text}</span>
+          <div>
+            <span>{feedback.text}</span>
+            {feedback.items && feedback.items.length > 0 && (
+              <ul className="feedback-items">
+                {feedback.items.map((it, i) => (
+                  <li key={i}>{it}</li>
+                ))}
+              </ul>
+            )}
+          </div>
           <span className="row">
             {feedback.undo && (
               <button type="button" className="button small" onClick={feedback.undo}>
@@ -224,7 +259,17 @@ export function PatientScreen(props: {
       )}
 
       <section className="documents" aria-labelledby="docs-title">
-        <h2 id="docs-title">Documenti</h2>
+        <div className="docs-head">
+          <h2 id="docs-title">Documenti</h2>
+          {!patient.inTrash && (
+            <button type="button" className="button primary" onClick={chooseFiles}>
+              Aggiungi documenti
+            </button>
+          )}
+        </div>
+        {!patient.inTrash && (
+          <p className="hint">Puoi anche trascinare file o cartelle in questa finestra.</p>
+        )}
         {docs.length === 0 ? (
           <p className="empty">Nessun documento in questa scheda.</p>
         ) : (
@@ -246,12 +291,12 @@ export function PatientScreen(props: {
                 ))}
             </div>
             <ul className="doc-list">
-              {shown.map((d) => (
+              {shown.map((d, i) => (
                 <li key={d.id} className="doc">
                   <button
                     type="button"
                     className="doc-open"
-                    onClick={() => props.onOpenDocument(d)}
+                    onClick={() => setViewerIndex(i)}
                     aria-label={`Apri ${d.originalFilename}`}
                   >
                     <span className="doc-name">{d.originalFilename}</span>
@@ -270,6 +315,29 @@ export function PatientScreen(props: {
           </>
         )}
       </section>
+
+      {hovering && (
+        <div className="drop-overlay" aria-hidden="true">
+          <p>
+            Rilascia per aggiungere alla scheda di {patient.lastName} {patient.firstName}
+          </p>
+        </div>
+      )}
+
+      {pendingPaths && (
+        <UploadDialog
+          patientId={patient.id}
+          patientName={`${patient.lastName} ${patient.firstName}`}
+          paths={pendingPaths}
+          initialTag={filter === "Tutti" ? null : filter}
+          onDone={uploaded}
+          onCancel={() => setPendingPaths(null)}
+        />
+      )}
+
+      {viewerIndex !== null && shown[viewerIndex] && (
+        <DocumentViewer docs={shown} index={viewerIndex} onIndex={setViewerIndex} onClose={() => setViewerIndex(null)} />
+      )}
 
       {confirmDelete && (
         <ConfirmDialog

@@ -5,6 +5,15 @@ import "@fontsource/atkinson-hyperlegible/400.css";
 import "@fontsource/atkinson-hyperlegible/700.css";
 import "./styles.css";
 
+// Niente menu contestuale della WebView ("Salva immagine con nome", "Ispeziona"...): salverebbe
+// in chiaro una radiografia scavalcando l'export e il suo audit. Resta nei campi di testo,
+// dove copia e incolla servono.
+window.addEventListener("contextmenu", (e) => {
+  const t = e.target as HTMLElement | null;
+  if (t?.closest("input, textarea")) return;
+  e.preventDefault();
+});
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <App />

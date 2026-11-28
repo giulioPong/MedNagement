@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { DocumentInfo, Patient } from "./api/types";
+import type { Patient } from "./api/types";
 import { AuditBanner, Notices } from "./components/Notices";
 import { Home } from "./screens/Home";
 import { LockScreen } from "./screens/LockScreen";
@@ -11,8 +11,7 @@ type View =
   | { kind: "home" }
   | { kind: "patient"; id: string }
   | { kind: "new" }
-  | { kind: "edit"; patient: Patient }
-  | { kind: "document"; doc: DocumentInfo; patientId: string };
+  | { kind: "edit"; patient: Patient };
 
 /** Interfaccia dell'archivio aperto. Ricreata da zero a ogni sblocco (key = sessionKey). */
 function UnlockedApp() {
@@ -35,7 +34,6 @@ function UnlockedApp() {
           id={view.id}
           onBack={home}
           onEdit={(patient) => setView({ kind: "edit", patient })}
-          onOpenDocument={(doc) => setView({ kind: "document", doc, patientId: view.id })}
         />
       );
       break;
@@ -50,16 +48,6 @@ function UnlockedApp() {
           onCancel={() => openPatient(view.patient.id)}
           onOpenExisting={openPatient}
         />
-      );
-      break;
-    case "document":
-      content = (
-        <section className="placeholder">
-          <p>Il visualizzatore di “{view.doc.originalFilename}” arriva nel prossimo passo.</p>
-          <button type="button" className="button" onClick={() => openPatient(view.patientId)} autoFocus>
-            Torna alla scheda
-          </button>
-        </section>
       );
       break;
   }

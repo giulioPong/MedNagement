@@ -134,9 +134,85 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       if (!String(a.destPath).toLowerCase().endsWith(".zip")) fail("INVALID_INPUT", "Il file di destinazione deve avere estensione .zip.");
       return { documents: list.length, plainBytes: list.reduce((s, d) => s + d.sizeBytes, 0) } as T;
     }
+    case "upload_documents": {
+      const paths = (a.paths as string[]) ?? [];
+      const report = { uploaded: [] as { id: string; name: string }[], failed: [] as { name: string; code: CommandError["code"]; message: string }[] };
+      for (let i = 0; i < paths.length; i++) {
+        await wait(350);
+        const name = paths[i].split(/[\\/]/).pop() ?? paths[i];
+        if (name.toLowerCase().includes("rotto")) {
+          report.failed.push({ name, code: "IO_ERROR", message: "File non leggibile." });
+        } else {
+          const ext = name.split(".").pop()?.toLowerCase() ?? "";
+          const mime = ext === "pdf" ? "application/pdf" : ["jpg", "jpeg"].includes(ext) ? "image/jpeg" : ext === "png" ? "image/png" : ext === "stl" ? "model/stl" : "application/octet-stream";
+          const id = `d${Date.now()}-${i}`;
+          documents.push(doc(id, String(a.patientId), name, mime, a.categoryTag as DocumentInfo["categoryTag"], 1_200_000, new Date().toISOString()));
+          report.uploaded.push({ id, name });
+        }
+        listeners.get("upload-progress")?.forEach((h) => h({ done: i + 1, total: paths.length }));
+      }
+      return report as T;
+    }
+    case "open_document": {
+      const d = documents.find((x) => x.id === a.id && !x.deletedAt) ?? fail("NOT_FOUND", "Elemento non trovato.");
+      return (d.mimeType === "application/pdf" ? fakePdf(d.originalFilename) : await fakeRadiograph(d.originalFilename)) as T;
+    }
     default:
       fail("INTERNAL", `Comando non disponibile nella simulazione: ${cmd}`);
   }
+}
+
+/** Immagine finta "da radiografia" (arcata stilizzata), come byte PNG. */
+async function fakeRadiograph(label: string): Promise<ArrayBuffer> {
+  const c = document.createElement("canvas");
+  c.width = 1600;
+  c.height = 900;
+  const g = c.getContext("2d")!;
+  const bg = g.createRadialGradient(800, 450, 100, 800, 450, 900);
+  bg.addColorStop(0, "#3a3f42");
+  bg.addColorStop(1, "#0d0f10");
+  g.fillStyle = bg;
+  g.fillRect(0, 0, 1600, 900);
+  for (let i = 0; i < 16; i++) {
+    const x = 180 + i * 78;
+    const y = 450 + Math.sin((i / 15) * Math.PI) * -120;
+    const tooth = g.createLinearGradient(x, y - 160, x, y + 160);
+    tooth.addColorStop(0, "#f2f2ee");
+    tooth.addColorStop(1, "#8d918f");
+    g.fillStyle = tooth;
+    g.beginPath();
+    g.ellipse(x, y, 30, 150, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.fillStyle = "#cfd6d4";
+  g.font = "28px sans-serif";
+  g.fillText(`[simulazione] ${label}`, 40, 860);
+  const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), "image/png"));
+  return blob.arrayBuffer();
+}
+
+/** PDF minimo valido di una pagina. */
+function fakePdf(label: string): ArrayBuffer {
+  const text = `[simulazione] ${label}`.replace(/[()\\]/g, "");
+  const stream = `BT /F1 18 Tf 60 780 Td (${text}) Tj ET`;
+  const objs = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let out = "%PDF-1.4\n";
+  const offsets: number[] = [];
+  objs.forEach((o, i) => {
+    offsets.push(out.length);
+    out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+  });
+  const xref = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+  offsets.forEach((o) => (out += `${String(o).padStart(10, "0")} 00000 n \n`));
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return new TextEncoder().encode(out).buffer as ArrayBuffer;
 }
 
 export async function mockListen<T>(event: string, handler: (payload: T) => void) {
