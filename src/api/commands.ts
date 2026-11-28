@@ -1,0 +1,74 @@
+// Comandi Rust con i loro tipi. I nomi degli argomenti sono in camelCase: Tauri li
+// converte nei parametri snake_case di Rust (`oldPassword` → `old_password`).
+
+import { call } from "./client";
+import type {
+  AuditExportResult,
+  CategoryTag,
+  DocumentInfo,
+  ExportResult,
+  ImportPreview,
+  ImportReport,
+  MaintenanceReport,
+  Patient,
+  PatientHit,
+  Status,
+  Trash,
+  UnlockInfo,
+  UploadReport,
+} from "./types";
+
+export const api = {
+  // sessione
+  status: () => call<Status>("status"),
+  setupVault: (password: string) => call<UnlockInfo>("setup_vault", { password }),
+  unlock: (password: string) => call<UnlockInfo>("unlock", { password }),
+  lock: () => call<void>("lock_vault"),
+  keepAlive: () => call<void>("keep_alive"),
+  changePassword: (oldPassword: string, newPassword: string) =>
+    call<void>("change_password", { oldPassword, newPassword }),
+
+  // pazienti
+  searchPatients: (query: string, limit = 20) => call<PatientHit[]>("search_patients", { query, limit }),
+  createPatient: (firstName: string, lastName: string, birthDate: string, fiscalCode: string | null) =>
+    call<string>("create_patient", { firstName, lastName, birthDate, fiscalCode }),
+  updatePatient: (p: Pick<Patient, "id" | "firstName" | "lastName" | "birthDate" | "fiscalCode" | "notes">) =>
+    call<void>("update_patient", { ...p }),
+  /** Apertura esplicita della scheda: registra VIEW_PATIENT. */
+  getPatient: (id: string) => call<Patient>("get_patient", { id }),
+  deletePatient: (id: string) => call<void>("delete_patient", { id }),
+  restorePatient: (id: string) => call<void>("restore_patient", { id }),
+
+  // documenti
+  listDocuments: (patientId: string, tag?: CategoryTag) =>
+    call<DocumentInfo[]>("list_documents", { patientId, tag: tag ?? null }),
+  deleteDocument: (id: string) => call<void>("delete_document", { id }),
+  restoreDocument: (id: string) => call<void>("restore_document", { id }),
+  reassignDocument: (docId: string, newPatientId: string) =>
+    call<void>("reassign_document", { docId, newPatientId }),
+  listTrash: () => call<Trash>("list_trash"),
+  /** Percorsi reali su disco (drag-and-drop nativo o dialog), anche cartelle. */
+  uploadDocuments: (patientId: string, paths: string[], categoryTag: CategoryTag) =>
+    call<UploadReport>("upload_documents", { patientId, paths, categoryTag }),
+  /** Byte in chiaro: tenerli solo in un Blob e scartarli alla chiusura. */
+  openDocument: (id: string) => call<ArrayBuffer>("open_document", { id }),
+  exportPatientZip: (patientId: string, destPath: string) =>
+    call<ExportResult>("export_patient_zip", { patientId, destPath }),
+
+  // import, registro, manutenzione
+  previewImport: (rootPath: string) => call<ImportPreview>("preview_import", { rootPath }),
+  importDirectory: (rootPath: string) => call<ImportReport>("import_directory", { rootPath }),
+  exportAuditCsv: (destPath: string, dateFrom: string | null, dateTo: string | null) =>
+    call<AuditExportResult>("export_audit_csv", { destPath, dateFrom, dateTo }),
+  runMaintenance: () => call<MaintenanceReport>("run_maintenance"),
+};
+
+/** Eventi emessi da Rust. */
+export const EVENTS = {
+  vaultLocked: "vault-locked",
+  backupError: "backup-error",
+  maintenanceReport: "maintenance-report",
+  maintenanceError: "maintenance-error",
+  uploadProgress: "upload-progress",
+  importProgress: "import-progress",
+} as const;

@@ -13,9 +13,12 @@
     "withGlobalTauri": false,
     "windows": [
       {
-        "title": "dental-clinic-dms",
-        "width": 800,
-        "height": 600
+        "title": "Archivio dello studio",
+        "width": 1280,
+        "height": 860,
+        "minWidth": 900,
+        "minHeight": 640,
+        "center": true
       }
     ],
     "security": {

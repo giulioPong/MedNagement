@@ -1,0 +1,295 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api } from "../api/commands";
+import { pickSavePath } from "../api/dialogs";
+import { CATEGORY_TAGS, type CategoryTag, type CommandError, type DocumentInfo, type Patient } from "../api/types";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { formatAge, formatBytes, formatDate } from "../format";
+
+function kindOf(mime: string): string {
+  if (mime.startsWith("image/")) return "Immagine";
+  if (mime === "application/pdf") return "PDF";
+  if (mime.startsWith("model/")) return "Modello 3D";
+  return "File";
+}
+
+type Feedback = { tone: "info" | "warning" | "danger"; text: string; undo?: () => void };
+
+/**
+ * Scheda del paziente: dati, documenti per categoria, export. Aprirla registra
+ * VIEW_PATIENT (una volta ogni 5 minuti per paziente, lo decide Rust).
+ */
+export function PatientScreen(props: {
+  id: string;
+  onBack: () => void;
+  onEdit: (p: Patient) => void;
+  onOpenDocument: (doc: DocumentInfo) => void;
+}) {
+  const [patient, setPatient] = useState<Patient | null>(null);
+  const [docs, setDocs] = useState<DocumentInfo[]>([]);
+  const [filter, setFilter] = useState<CategoryTag | "Tutti">("Tutti");
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<Feedback | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [busy, setBusy] = useState<"export" | "delete" | "restore" | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const [p, d] = await Promise.all([api.getPatient(props.id), api.listDocuments(props.id)]);
+      setPatient(p);
+      setDocs(d);
+      setLoadError(null);
+    } catch (e) {
+      setLoadError((e as CommandError).message);
+    }
+  }, [props.id]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // Esc torna alla ricerca, se non si sta scrivendo e non c'è una finestra aperta
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.key !== "Escape" || confirmDelete || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+      props.onBack();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [confirmDelete, props]);
+
+  const counts = useMemo(() => {
+    const m = new Map<CategoryTag, number>();
+    docs.forEach((d) => m.set(d.categoryTag, (m.get(d.categoryTag) ?? 0) + 1));
+    return m;
+  }, [docs]);
+  // categoria rimasta vuota (documento spostato nel cestino): si torna a "Tutti"
+  useEffect(() => {
+    if (filter !== "Tutti" && !counts.has(filter)) setFilter("Tutti");
+  }, [counts, filter]);
+  const shown = filter === "Tutti" ? docs : docs.filter((d) => d.categoryTag === filter);
+
+  async function exportZip() {
+    if (!patient) return;
+    const dest = await pickSavePath(`${patient.lastName}_${patient.firstName}.zip`.replace(/\s+/g, "_"), "zip", "archivio ZIP");
+    if (!dest) return;
+    setBusy("export");
+    setFeedback(null);
+    try {
+      const r = await api.exportPatientZip(patient.id, dest);
+      setFeedback({
+        tone: "warning",
+        text: `Esportati ${r.documents} documenti (${formatBytes(r.plainBytes)}) in ${dest}. Il file ZIP non è protetto da password: conservalo con cura e cancellalo quando non serve più.`,
+      });
+    } catch (e) {
+      setFeedback({ tone: "danger", text: (e as CommandError).message });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function trashDocument(d: DocumentInfo) {
+    try {
+      await api.deleteDocument(d.id);
+      setDocs((x) => x.filter((y) => y.id !== d.id));
+      setFeedback({
+        tone: "info",
+        text: `“${d.originalFilename}” spostato nel cestino.`,
+        undo: async () => {
+          try {
+            await api.restoreDocument(d.id);
+            setFeedback(null);
+            await load();
+          } catch (e) {
+            setFeedback({ tone: "danger", text: (e as CommandError).message });
+          }
+        },
+      });
+    } catch (e) {
+      setFeedback({ tone: "danger", text: (e as CommandError).message });
+    }
+  }
+
+  async function deletePatient() {
+    if (!patient) return;
+    setBusy("delete");
+    try {
+      await api.deletePatient(patient.id);
+      props.onBack();
+    } catch (e) {
+      setConfirmDelete(false);
+      setFeedback({ tone: "danger", text: (e as CommandError).message });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function restorePatient() {
+    if (!patient) return;
+    setBusy("restore");
+    try {
+      await api.restorePatient(patient.id);
+      await load();
+    } catch (e) {
+      setFeedback({ tone: "danger", text: (e as CommandError).message });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (loadError) {
+    return (
+      <section className="patient">
+        <button type="button" className="button quiet back" onClick={props.onBack}>
+          Torna alla ricerca
+        </button>
+        <p className="callout danger" role="alert">
+          {loadError}
+        </p>
+      </section>
+    );
+  }
+  if (!patient) return <section className="patient" aria-busy="true" />;
+
+  return (
+    <section className="patient">
+      <button type="button" className="button quiet back" onClick={props.onBack}>
+        Torna alla ricerca
+      </button>
+
+      {patient.inTrash && (
+        <div className="callout warning">
+          <span>Questa scheda è nel cestino insieme ai suoi documenti. Ripristinala per consultarli.</span>
+          <button type="button" className="button small" onClick={restorePatient} disabled={busy !== null}>
+            Ripristina la scheda
+          </button>
+        </div>
+      )}
+
+      <header className="patient-head">
+        <div>
+          <h1>
+            {patient.lastName} {patient.firstName}
+          </h1>
+          <dl className="facts">
+            <div>
+              <dt>Nascita</dt>
+              <dd>
+                {formatDate(patient.birthDate)}, {formatAge(patient.birthDate)}
+              </dd>
+            </div>
+            <div>
+              <dt>Codice fiscale</dt>
+              <dd className={patient.fiscalCode ? "mono-ish" : "unset"}>{patient.fiscalCode ?? "non indicato"}</dd>
+            </div>
+          </dl>
+        </div>
+        {!patient.inTrash && (
+          <div className="patient-actions">
+            <button type="button" className="button" onClick={() => props.onEdit(patient)}>
+              Modifica dati
+            </button>
+            <button type="button" className="button" onClick={exportZip} disabled={busy !== null || docs.length === 0}>
+              {busy === "export" && <span className="spinner" aria-hidden="true" />}
+              Esporta in ZIP
+            </button>
+            <button type="button" className="button quiet danger-text" onClick={() => setConfirmDelete(true)}>
+              Sposta nel cestino
+            </button>
+          </div>
+        )}
+      </header>
+
+      {patient.notes.trim() !== "" && (
+        <section className="notes" aria-label="Note">
+          <h2>Note</h2>
+          <p>{patient.notes}</p>
+        </section>
+      )}
+
+      {feedback && (
+        <div className={`callout ${feedback.tone}`} role="status">
+          <span>{feedback.text}</span>
+          <span className="row">
+            {feedback.undo && (
+              <button type="button" className="button small" onClick={feedback.undo}>
+                Annulla
+              </button>
+            )}
+            <button type="button" className="button quiet small" onClick={() => setFeedback(null)}>
+              Chiudi
+            </button>
+          </span>
+        </div>
+      )}
+
+      <section className="documents" aria-labelledby="docs-title">
+        <h2 id="docs-title">Documenti</h2>
+        {docs.length === 0 ? (
+          <p className="empty">Nessun documento in questa scheda.</p>
+        ) : (
+          <>
+            <div className="filters" role="radiogroup" aria-label="Categoria">
+              {(["Tutti", ...CATEGORY_TAGS] as const)
+                .filter((t) => t === "Tutti" || counts.has(t))
+                .map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    role="radio"
+                    aria-checked={filter === t}
+                    className={filter === t ? "chip on" : "chip"}
+                    onClick={() => setFilter(t)}
+                  >
+                    {t} <span className="count">{t === "Tutti" ? docs.length : counts.get(t)}</span>
+                  </button>
+                ))}
+            </div>
+            <ul className="doc-list">
+              {shown.map((d) => (
+                <li key={d.id} className="doc">
+                  <button
+                    type="button"
+                    className="doc-open"
+                    onClick={() => props.onOpenDocument(d)}
+                    aria-label={`Apri ${d.originalFilename}`}
+                  >
+                    <span className="doc-name">{d.originalFilename}</span>
+                    <span className="doc-meta">
+                      {kindOf(d.mimeType)}, {d.categoryTag}, {formatBytes(d.sizeBytes)}, aggiunto il {formatDate(d.createdAt)}
+                    </span>
+                  </button>
+                  {!patient.inTrash && (
+                    <button type="button" className="button quiet small" onClick={() => trashDocument(d)}>
+                      Sposta nel cestino
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+      </section>
+
+      {confirmDelete && (
+        <ConfirmDialog
+          title={`Spostare nel cestino la scheda di ${patient.lastName} ${patient.firstName}?`}
+          confirmLabel="Sposta nel cestino"
+          tone="danger"
+          busy={busy === "delete"}
+          onConfirm={deletePatient}
+          onCancel={() => setConfirmDelete(false)}
+        >
+          <p>
+            {docs.length === 0
+              ? "La scheda non ha documenti."
+              : docs.length === 1
+                ? "Con la scheda va nel cestino anche il suo documento."
+                : `Con la scheda vanno nel cestino anche i suoi ${docs.length} documenti.`}{" "}
+            Dal cestino si può ripristinare tutto per 30 giorni; dopo viene eliminato definitivamente.
+          </p>
+        </ConfirmDialog>
+      )}
+    </section>
+  );
+}

@@ -1,0 +1,149 @@
+// Tipi dei dati scambiati con Rust (`src-tauri/src/commands/dto.rs`, serializzati in camelCase).
+
+export type ErrorCode =
+  | "LOCKED"
+  | "WRONG_PASSWORD"
+  | "TOO_MANY_ATTEMPTS"
+  | "INVALID_INPUT"
+  | "NOT_FOUND"
+  | "INVALID_STATE"
+  | "DUPLICATE_FISCAL_CODE"
+  | "PATIENT_IN_TRASH"
+  | "TOO_LARGE"
+  | "CORRUPTED"
+  | "FILE_MISSING"
+  | "DB_MISSING"
+  | "VAULT_MISSING"
+  | "VAULT_NOT_EMPTY"
+  | "ALREADY_INITIALIZED"
+  | "ALREADY_EXISTS"
+  | "AUDIT_TAMPERED"
+  | "CLEANUP_FAILED"
+  | "DB_ERROR"
+  | "IO_ERROR"
+  | "INTERNAL";
+
+/** Errore restituito da ogni comando: `message` è già pensato per essere mostrato. */
+export interface CommandError {
+  code: ErrorCode;
+  message: string;
+  detail?: string;
+}
+
+export interface Status {
+  initialized: boolean;
+  unlocked: boolean;
+}
+
+export interface UnlockInfo {
+  auditOk: boolean;
+  auditMessage: string | null;
+  auditRowId: number | null;
+}
+
+export interface PatientHit {
+  id: string;
+  firstName: string;
+  lastName: string;
+  birthDate: string;
+}
+
+export interface Patient {
+  id: string;
+  firstName: string;
+  lastName: string;
+  birthDate: string;
+  fiscalCode: string | null;
+  notes: string;
+  createdAt: string;
+  inTrash: boolean;
+}
+
+export const CATEGORY_TAGS = ["Panoramica", "Endorale", "Scan 3D", "Consenso", "Preventivo", "Altro"] as const;
+export type CategoryTag = (typeof CATEGORY_TAGS)[number];
+
+export interface DocumentInfo {
+  id: string;
+  patientId: string;
+  originalFilename: string;
+  mimeType: string;
+  categoryTag: CategoryTag;
+  sizeBytes: number;
+  createdAt: string;
+  deletedAt: string | null;
+}
+
+export interface TrashedPatient {
+  id: string;
+  firstName: string;
+  lastName: string;
+  birthDate: string;
+  deletedAt: string;
+  documents: number;
+}
+
+export interface Trash {
+  patients: TrashedPatient[];
+  documents: DocumentInfo[];
+}
+
+export interface UploadReport {
+  uploaded: { id: string; name: string }[];
+  failed: { name: string; code: ErrorCode; message: string }[];
+}
+
+export interface ExportResult {
+  documents: number;
+  plainBytes: number;
+}
+
+export interface AuditExportResult {
+  rows: number;
+  auditOk: boolean;
+  auditMessage: string | null;
+}
+
+export interface MaintenanceReport {
+  quarantinedFiles: number;
+  purgedDocuments: number;
+  purgedPatients: number;
+  failedFiles: number;
+}
+
+export interface ImportIssue {
+  folder: string;
+  file: string | null;
+  code: ErrorCode;
+  message: string;
+}
+
+export interface ImportPatient {
+  folder: string;
+  lastName: string;
+  firstName: string;
+  birthDate: string;
+  fiscalCode: string | null;
+  existingId: string | null;
+  files: number;
+  bytes: number;
+}
+
+export interface ImportPreview {
+  patients: ImportPatient[];
+  problems: ImportIssue[];
+  totalFiles: number;
+  totalBytes: number;
+}
+
+export interface ImportReport {
+  patientsCreated: number;
+  patientsMatched: number;
+  uploaded: number;
+  duplicates: ImportIssue[];
+  failed: ImportIssue[];
+}
+
+export interface Progress {
+  done: number;
+  total: number;
+}
