@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "dental-clinic-dms",
+  "productName": "MedNagement",
   "version": "0.1.0",
-  "identifier": "com.p0ng.dental-clinic-dms",
+  "identifier": "com.p0ng.mednagement",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -13,7 +13,7 @@
     "withGlobalTauri": false,
     "windows": [
       {
-        "title": "Archivio dello studio",
+        "title": "MedNagement",
         "width": 1280,
         "height": 860,
         "minWidth": 900,

@@ -169,6 +169,21 @@ fn identificativo_coincide_con_tauri_conf() {
 }
 
 #[test]
+fn migra_la_cartella_dati_precedente() {
+    let base = tmpdir();
+    let legacy = base.join(LEGACY_APP_IDENTIFIER);
+    fs::create_dir_all(&legacy).unwrap();
+    fs::write(legacy.join("gestionale.db"), b"dati esistenti").unwrap();
+
+    let current = migrate_legacy_data_dir(&base);
+
+    assert_eq!(current, base.join(APP_IDENTIFIER));
+    assert!(current.join("gestionale.db").is_file());
+    assert!(!legacy.exists());
+    fs::remove_dir_all(base).ok();
+}
+
+#[test]
 fn data_utc_leggibile() {
     assert_eq!(humantime_utc(SystemTime::UNIX_EPOCH), "1970-01-01T00:00:00Z");
     assert_eq!(humantime_utc(SystemTime::UNIX_EPOCH + Duration::from_secs(951_868_799)), "2000-02-29T23:59:59Z");

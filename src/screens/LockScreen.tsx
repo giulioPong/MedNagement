@@ -101,7 +101,7 @@ export function LockScreen({ mode }: { mode: "setup" | "unlock" }) {
         <Notices />
         {mode === "unlock" ? (
           <>
-            <h1>Archivio dello studio</h1>
+            <h1>MedNagement</h1>
             <p className="lead">Inserisci la password per aprire le schede dei pazienti.</p>
           </>
         ) : (

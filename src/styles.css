@@ -1,29 +1,75 @@
-/* Archivio dello studio — stile.
+/* MedNagement — stile.
    Interfaccia calma e molto leggibile: Atkinson Hyperlegible (pensato per chi vede meno bene),
-   testo grande, colore principale "verde sala" (camici e teli chirurgici). Le radiografie si
-   guardano su fondo scuro, come al negatoscopio (vedi --pellicola). */
+   testo grande e colore principale indigo. Le radiografie si guardano su fondo nero,
+   come al negatoscopio (vedi --viewer-bg). */
 
 :root {
-  --carta: #f3f6f5;
-  --superficie: #ffffff;
-  --inchiostro: #17262b;
-  --inchiostro-tenue: #4b5c62;
-  --linea: #d3dcda;
-  --sala: #2c6a5a;
-  --sala-scuro: #21544a;
-  --sala-velo: #e2eee9;
-  --allarme: #9f2a20;
-  --allarme-velo: #fbe8e5;
-  --avviso: #7d5200;
-  --avviso-velo: #fff2d4;
-  --pellicola: #0b1316;
-  --focus: #1f6fd1;
+  /* Superfici & Sfondi */
+  --bg-app: #1E1E24;
+  --bg-surface: #2A2A32;
+  --bg-surface-hover: #32323C;
+  --bg-input: #16161B;
+
+  /* Bordi */
+  --border-subtle: #3E3E4A;
+  --border-focus: #6366F1;
+
+  /* Testi */
+  --text-primary: #F8FAFC;
+  --text-secondary: #94A3B8;
+  --text-muted: #64748B;
+
+  /* Brand & Azioni Primarie */
+  --accent-primary: #6366F1;
+  --accent-hover: #4F46E5;
+  --accent-soft: rgba(99, 102, 241, 0.16);
+
+  /* Stati Semantici & Sicurezza */
+  --status-safe-bg: rgba(16, 185, 129, 0.14);
+  --status-safe-text: #10B981;
+  --status-warn-bg: rgba(245, 158, 11, 0.14);
+  --status-warn-text: #FBBF24;
+  --status-danger-bg: rgba(239, 68, 68, 0.14);
+  --status-danger-text: #F87171;
+
+  /* Badge Categorie Documenti */
+  --tag-panoramica-bg: rgba(14, 165, 233, 0.16);
+  --tag-panoramica-text: #38BDF8;
+  --tag-endorale-bg: rgba(20, 184, 166, 0.16);
+  --tag-endorale-text: #2DD4BF;
+  --tag-scan3d-bg: rgba(168, 85, 247, 0.16);
+  --tag-scan3d-text: #C084FC;
+  --tag-consenso-bg: rgba(34, 197, 94, 0.16);
+  --tag-consenso-text: #4ADE80;
+  --tag-preventivo-bg: rgba(245, 158, 11, 0.16);
+  --tag-preventivo-text: #FBBF24;
+  --tag-altro-bg: rgba(148, 163, 184, 0.16);
+  --tag-altro-text: #CBD5E1;
+
+  /* Viewer Radiografico */
+  --viewer-bg: #09090B;
+
+  /* Alias compatibili con gli stili esistenti */
+  --carta: var(--bg-app);
+  --superficie: var(--bg-surface);
+  --inchiostro: var(--text-primary);
+  --inchiostro-tenue: var(--text-secondary);
+  --linea: var(--border-subtle);
+  --sala: var(--accent-primary);
+  --sala-scuro: var(--accent-hover);
+  --sala-velo: var(--accent-soft);
+  --allarme: var(--status-danger-text);
+  --allarme-velo: var(--status-danger-bg);
+  --avviso: var(--status-warn-text);
+  --avviso-velo: var(--status-warn-bg);
+  --pellicola: var(--viewer-bg);
+  --focus: var(--border-focus);
 
   --font: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
   --raggio: 10px;
   --raggio-piccolo: 6px;
 
-  color-scheme: light;
+  color-scheme: dark;
   font-family: var(--font);
   font-size: 18px;
   line-height: 1.5;
@@ -32,25 +78,6 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --carta: #0f181a;
-    --superficie: #162225;
-    --inchiostro: #e4eceb;
-    --inchiostro-tenue: #a3b3b1;
-    --linea: #2b3a3d;
-    --sala: #62b49c;
-    --sala-scuro: #7cc7b0;
-    --sala-velo: #1b3430;
-    --allarme: #f2958b;
-    --allarme-velo: #3b1f1c;
-    --avviso: #f0c46a;
-    --avviso-velo: #352a12;
-    --focus: #79b2ff;
-    color-scheme: dark;
-  }
 }
 
 * {
@@ -107,7 +134,7 @@ textarea {
   padding: 0.6rem 0.9rem;
   border: 2px solid var(--linea);
   border-radius: var(--raggio-piccolo);
-  background: var(--superficie);
+  background: var(--bg-input);
 }
 
 input:focus-visible,
@@ -138,12 +165,14 @@ label {
   border: 2px solid var(--linea);
   border-radius: var(--raggio-piccolo);
   background: var(--superficie);
+  color: var(--text-primary);
   font-weight: 700;
   cursor: pointer;
 }
 
 .button:hover:not(:disabled) {
   border-color: var(--sala);
+  background: var(--bg-surface-hover);
 }
 
 .button:disabled {
@@ -160,12 +189,6 @@ label {
 .button.primary:hover:not(:disabled) {
   background: var(--sala-scuro);
   border-color: var(--sala-scuro);
-}
-
-@media (prefers-color-scheme: dark) {
-  .button.primary {
-    color: var(--pellicola);
-  }
 }
 
 .button.large {
@@ -258,14 +281,8 @@ label {
   flex-direction: column;
   gap: 0.2rem;
   padding: 0.8rem 2rem;
-  background: var(--allarme);
-  color: #fff;
-}
-
-@media (prefers-color-scheme: dark) {
-  .audit-banner {
-    color: var(--pellicola);
-  }
+  background: var(--status-danger-bg);
+  color: var(--status-danger-text);
 }
 
 /* ───── schermata di blocco ───── */
@@ -453,13 +470,7 @@ input.search {
 .button.danger {
   background: var(--allarme);
   border-color: var(--allarme);
-  color: #fff;
-}
-
-@media (prefers-color-scheme: dark) {
-  .button.danger {
-    color: var(--pellicola);
-  }
+  color: var(--bg-input);
 }
 
 .button.quiet.danger-text {
@@ -795,7 +806,7 @@ select.doc-category {
   display: flex;
   flex-direction: column;
   background: var(--pellicola);
-  color: #e8eeed;
+  color: var(--text-primary);
 }
 
 .viewer-bar {
@@ -803,7 +814,7 @@ select.doc-category {
   align-items: center;
   gap: 1.5rem;
   padding: 0.6rem 1.25rem;
-  border-bottom: 1px solid #22313a;
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .viewer-title {
@@ -821,7 +832,7 @@ select.doc-category {
 }
 
 .viewer-title span {
-  color: #9fb0b4;
+  color: var(--text-secondary);
   font-size: 0.9rem;
 }
 
@@ -833,19 +844,19 @@ select.doc-category {
 }
 
 .button.dark {
-  background: #18252b;
-  border-color: #2c3d45;
-  color: #e8eeed;
+  background: var(--bg-surface);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
   min-width: 48px;
 }
 
 .button.dark:hover:not(:disabled) {
-  border-color: #7cc7b0;
+  border-color: var(--accent-primary);
 }
 
 .button.dark[aria-pressed="true"] {
-  background: #1f3f37;
-  border-color: #7cc7b0;
+  background: var(--accent-soft);
+  border-color: var(--accent-primary);
 }
 
 .viewer-body {
@@ -859,7 +870,7 @@ select.doc-category {
   max-width: 40ch;
   text-align: center;
   font-size: 1.15rem;
-  color: #c4d0d2;
+  color: var(--text-secondary);
   display: flex;
   gap: 0.75rem;
   align-items: center;
@@ -894,7 +905,7 @@ select.doc-category {
 .tool-sep {
   width: 1px;
   height: 28px;
-  background: #2c3d45;
+  background: var(--border-subtle);
   margin: 0 0.25rem;
 }
 
@@ -904,12 +915,12 @@ select.doc-category {
   gap: 0.4rem;
   margin: 0 0.25rem;
   font-weight: 400;
-  color: #c4d0d2;
+  color: var(--text-secondary);
 }
 
 .slider input {
   width: 6.5rem;
-  accent-color: #7cc7b0;
+  accent-color: var(--accent-primary);
 }
 
 .image-stage {
@@ -1105,7 +1116,7 @@ select.doc-category {
   z-index: 25;
   display: grid;
   place-items: center;
-  background: rgb(11 19 22 / 0.6);
+  background: rgb(30 30 36 / 0.72);
 }
 
 .import-running-panel {

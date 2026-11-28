@@ -813,28 +813,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dental-clinic-dms"
-version = "0.1.0"
-dependencies = [
- "aes-gcm",
- "argon2",
- "hkdf",
- "hmac",
- "rand",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tauri",
- "tauri-build",
- "tauri-plugin-dialog",
- "tauri-plugin-opener",
- "uuid",
- "zeroize",
- "zip",
-]
-
-[[package]]
 name = "deranged"
 version = "0.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2339,6 +2317,28 @@ dependencies = [
  "log",
  "tendril",
  "web_atoms 0.3.0",
+]
+
+[[package]]
+name = "mednagement"
+version = "0.1.0"
+dependencies = [
+ "aes-gcm",
+ "argon2",
+ "hkdf",
+ "hmac",
+ "rand",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+ "tauri-plugin-opener",
+ "uuid",
+ "zeroize",
+ "zip",
 ]
 
 [[package]]

@@ -84,7 +84,7 @@ function UnlockedApp() {
   return (
     <div className="app">
       <header className="topbar">
-        <span className="brand">Archivio dello studio</span>
+        <span className="brand">MedNagement</span>
         <nav aria-label="Sezioni">
           {SECTIONS.map((s) => (
             <button

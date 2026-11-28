@@ -23,7 +23,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 /// Deve coincidere con `identifier` in `tauri.conf.json` (verificato da un test): Tauri usa
 /// questo nome per la cartella dati dell'app.
-pub const APP_IDENTIFIER: &str = "com.p0ng.dental-clinic-dms";
+pub const APP_IDENTIFIER: &str = "com.p0ng.mednagement";
+pub const LEGACY_APP_IDENTIFIER: &str = "com.p0ng.dental-clinic-dms";
 
 pub const VAULT_DIR: &str = "vault";
 pub const DB_FILE: &str = "gestionale.db";
@@ -104,7 +105,20 @@ pub fn default_data_dir() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local").join("share")));
-    base.map(|b| b.join(APP_IDENTIFIER))
+    base.map(|b| migrate_legacy_data_dir(&b))
+}
+
+fn migrate_legacy_data_dir(base: &Path) -> PathBuf {
+    let legacy = base.join(LEGACY_APP_IDENTIFIER);
+    let current = base.join(APP_IDENTIFIER);
+
+    if !current.exists() && legacy.is_dir() {
+        if let Err(e) = fs::rename(&legacy, &current) {
+            eprintln!("migrazione cartella dati da {legacy:?} a {current:?} non riuscita: {e}");
+        }
+    }
+
+    current
 }
 
 // ───────── Backup ─────────
@@ -270,7 +284,7 @@ fn humantime_utc(t: SystemTime) -> String {
 /// avvia l'app. `Some(codice)`: comando eseguito, il processo deve terminare con quel codice.
 pub fn cli_main(args: &[String]) -> Option<i32> {
     let pos = args.iter().position(|a| a == "--backup-db")?;
-    let usage = "uso: dental-clinic-dms --backup-db <cartella_staging> [--data-dir <cartella_dati>]";
+    let usage = "uso: mednagement --backup-db <cartella_staging> [--data-dir <cartella_dati>]";
     let Some(staging) = args.get(pos + 1).filter(|s| !s.starts_with("--")) else {
         eprintln!("{usage}");
         return Some(exit::USAGE);

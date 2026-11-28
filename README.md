@@ -1,6 +1,6 @@
 # Tauri + React + TypeScript
 
-Dental Clinic DMS desktop application.
+MedNagement desktop application.
 
 ## Development
 
@@ -33,7 +33,7 @@ cargo test
 
 ## Nightly backup
 
-The data folder is `%APPDATA%\com.p0ng.dental-clinic-dms`:
+The data folder is `%APPDATA%\com.p0ng.mednagement`:
 
 - `vault\`: `vault.meta`, encrypted documents (`*.enc`), audit checkpoint
 - `gestionale.db`: SQLCipher database (encrypted, but in use while the app runs)
@@ -45,9 +45,9 @@ is closed it copies the database (holding the single-instance lock, so the app c
 meanwhile); if the app is open it copies the app's latest snapshot.
 
 ```powershell
-$data = "$env:APPDATA\com.p0ng.dental-clinic-dms"
+$data = "$env:APPDATA\com.p0ng.mednagement"
 # the release build is a GUI-subsystem exe: PowerShell must wait for it explicitly
-$p = Start-Process -Wait -PassThru -FilePath "C:\Program Files\dental-clinic-dms\dental-clinic-dms.exe" `
+$p = Start-Process -Wait -PassThru -FilePath "C:\Program Files\MedNagement\mednagement.exe" `
       -ArgumentList "--backup-db", "`"$data\backup-staging`""
 if ($p.ExitCode -ne 0) { exit $p.ExitCode }  # reason in backup-staging\backup-db.log
 restic backup "$data\backup-staging" "$data\vault" --exclude "$data\vault\tmp"
