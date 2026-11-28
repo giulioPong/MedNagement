@@ -114,6 +114,16 @@ export function PatientScreen(props: {
     });
   }
 
+  async function changeCategory(d: DocumentInfo, category: CategoryTag) {
+    if (category === d.categoryTag) return;
+    try {
+      await api.updateDocumentCategory(d.id, category);
+      setDocs((x) => x.map((y) => (y.id === d.id ? { ...y, categoryTag: category } : y)));
+    } catch (e) {
+      setFeedback({ tone: "danger", text: (e as CommandError).message });
+    }
+  }
+
   async function trashDocument(d: DocumentInfo) {
     try {
       await api.deleteDocument(d.id);
@@ -301,13 +311,28 @@ export function PatientScreen(props: {
                   >
                     <span className="doc-name">{d.originalFilename}</span>
                     <span className="doc-meta">
-                      {kindOf(d.mimeType)}, {d.categoryTag}, {formatBytes(d.sizeBytes)}, aggiunto il {formatDate(d.createdAt)}
+                      {kindOf(d.mimeType)}
+                      {patient.inTrash && `, ${d.categoryTag}`}, {formatBytes(d.sizeBytes)}, aggiunto il {formatDate(d.createdAt)}
                     </span>
                   </button>
                   {!patient.inTrash && (
-                    <button type="button" className="button quiet small" onClick={() => trashDocument(d)}>
-                      Sposta nel cestino
-                    </button>
+                    <div className="doc-actions">
+                      <select
+                        className="doc-category"
+                        value={d.categoryTag}
+                        onChange={(e) => changeCategory(d, e.target.value as CategoryTag)}
+                        aria-label={`Categoria di ${d.originalFilename}`}
+                      >
+                        {CATEGORY_TAGS.map((t) => (
+                          <option key={t} value={t}>
+                            {t}
+                          </option>
+                        ))}
+                      </select>
+                      <button type="button" className="button quiet small" onClick={() => trashDocument(d)}>
+                        Sposta nel cestino
+                      </button>
+                    </div>
                   )}
                 </li>
               ))}

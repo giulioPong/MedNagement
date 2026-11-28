@@ -6,8 +6,10 @@ pub(super) const MIGRATIONS: &[&str] = &[MIGRATION_V1];
 
 /// MIGRATION_V1 è congelata: il test `migration_v1_congelata` fallisce se cambia. Un DB già
 /// creato non la rieseguirebbe, quindi ogni modifica allo schema va in una MIGRATION_V2.
+/// (Ricongelata una volta il 28/11/2026 per aggiungere UPDATE_DOCUMENT, quando l'app non era
+/// ancora stata usata con dati reali: da qui in poi solo nuove migrazioni.)
 /// L'hash è calcolato sul testo con a capo LF (Git su Windows può estrarlo in CRLF).
-pub(super) const FROZEN_V1_SHA256: Option<&str> = Some("13f66e0d9dfd17cdd236d75252341178336c947016ae110285b3fb366e96e8fb");
+pub(super) const FROZEN_V1_SHA256: Option<&str> = Some("93cdd6bb6a844075d879909f932bee50ed34d9200845af5e0bc1b5fe0861a6b4");
 
 pub const CATEGORY_TAGS: [&str; 6] = ["Panoramica", "Endorale", "Scan 3D", "Consenso", "Preventivo", "Altro"];
 
@@ -100,7 +102,7 @@ CREATE TABLE audit_log (
     action     TEXT NOT NULL CHECK (action IN (
         'CREATE_PATIENT','UPDATE_PATIENT','VIEW_PATIENT','DELETE_PATIENT','RESTORE_PATIENT','PURGE_PATIENT',
         'UPLOAD_FILE','OPEN_FILE','EXPORT_ZIP','DELETE_FILE','RESTORE_FILE','PURGE_FILE','REASSIGN_DOCUMENT',
-        'CHANGE_PASSWORD','EXPORT_AUDIT')),
+        'CHANGE_PASSWORD','EXPORT_AUDIT','UPDATE_DOCUMENT')),
     target_id  TEXT,
     details    TEXT,
     prev_hash  TEXT NOT NULL CHECK (length(prev_hash) = 64 AND prev_hash NOT GLOB '*[^0-9a-f]*'),

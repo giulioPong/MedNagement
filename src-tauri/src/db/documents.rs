@@ -213,6 +213,33 @@ impl Db {
         })
     }
 
+    /// Cambia la categoria di un documento attivo. Stessa categoria: niente da fare (e niente
+    /// audit). Audit UPDATE_DOCUMENT con `from`/`to` come posizione in `CATEGORY_TAGS`
+    /// (0 = Panoramica … 5 = Altro): i dettagli dell'audit ammettono solo cifre e ID.
+    pub fn update_document_category(&self, doc_id: &str, category: &str) -> Result<()> {
+        let to = CATEGORY_TAGS
+            .iter()
+            .position(|t| *t == category)
+            .ok_or(DbError::InvalidInput("categoria non valida"))?;
+        self.tx(|c| {
+            let row: Option<(String, Option<String>)> = c
+                .query_row("SELECT category_tag, deleted_at FROM documents WHERE id = ?1", params![doc_id], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
+                .optional()?;
+            let (current, deleted) = row.ok_or(DbError::NotFound)?;
+            if deleted.is_some() {
+                return Err(DbError::InvalidState("il documento è nel cestino"));
+            }
+            let from = CATEGORY_TAGS.iter().position(|t| *t == current).unwrap_or(CATEGORY_TAGS.len() - 1);
+            if from == to {
+                return Ok(());
+            }
+            c.execute("UPDATE documents SET category_tag = ?1 WHERE id = ?2", params![category, doc_id])?;
+            self.audit_append(c, "UPDATE_DOCUMENT", Some(doc_id), Some(&format!("from={from};to={to}")))
+        })
+    }
+
     /// Il paziente ha già un documento con questo contenuto (anche nel cestino: un file
     /// cestinato apposta non deve tornare con un nuovo import).
     pub fn has_document_with_hash(&self, patient_id: &str, sha256: &str) -> Result<bool> {

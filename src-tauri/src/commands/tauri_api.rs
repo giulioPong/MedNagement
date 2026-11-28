@@ -202,6 +202,13 @@ pub async fn restore_document(core: Core<'_>, id: String) -> Res<()> {
     blocking(move || core.restore_document(&id)).await
 }
 
+/// Cambia la categoria di un documento (es. dopo un caricamento di file misti).
+#[tauri::command]
+pub async fn update_document_category(core: Core<'_>, doc_id: String, category: String) -> Res<()> {
+    let core = core.inner().clone();
+    blocking(move || core.update_document_category(&doc_id, &category)).await
+}
+
 #[tauri::command]
 pub async fn reassign_document(core: Core<'_>, doc_id: String, new_patient_id: String) -> Res<()> {
     let core = core.inner().clone();
@@ -371,6 +378,7 @@ pub fn run() {
             delete_document,
             restore_document,
             reassign_document,
+            update_document_category,
             list_trash,
             upload_documents,
             open_document,

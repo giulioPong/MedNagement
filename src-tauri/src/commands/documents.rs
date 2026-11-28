@@ -53,6 +53,9 @@ impl AppCore {
     pub fn reassign_document(&self, doc_id: &str, new_patient_id: &str) -> Res<()> {
         self.with_db(|db| db.reassign_document(doc_id, new_patient_id))
     }
+    pub fn update_document_category(&self, doc_id: &str, category: &str) -> Res<()> {
+        self.with_db(|db| db.update_document_category(doc_id, category))
+    }
 
     pub fn list_trash(&self) -> Res<TrashDto> {
         let t = self.with_db(|db| db.list_trash())?;

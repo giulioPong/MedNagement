@@ -129,6 +129,12 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       d.deletedAt = null;
       return ok;
     }
+    case "update_document_category": {
+      const d = documents.find((x) => x.id === a.docId) ?? fail("NOT_FOUND", "Elemento non trovato.");
+      if (d.deletedAt) fail("INVALID_STATE", "Operazione non consentita: il documento è nel cestino.");
+      d.categoryTag = a.category as DocumentInfo["categoryTag"];
+      return ok;
+    }
     case "export_patient_zip": {
       const list = documents.filter((d) => d.patientId === a.patientId && !d.deletedAt);
       if (!String(a.destPath).toLowerCase().endsWith(".zip")) fail("INVALID_INPUT", "Il file di destinazione deve avere estensione .zip.");

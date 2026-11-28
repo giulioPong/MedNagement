@@ -44,6 +44,9 @@ export const api = {
     call<DocumentInfo[]>("list_documents", { patientId, tag: tag ?? null }),
   deleteDocument: (id: string) => call<void>("delete_document", { id }),
   restoreDocument: (id: string) => call<void>("restore_document", { id }),
+  /** Cambio di categoria (es. dopo un caricamento di file misti). Registra UPDATE_DOCUMENT. */
+  updateDocumentCategory: (docId: string, category: CategoryTag) =>
+    call<void>("update_document_category", { docId, category }),
   reassignDocument: (docId: string, newPatientId: string) =>
     call<void>("reassign_document", { docId, newPatientId }),
   listTrash: () => call<Trash>("list_trash"),

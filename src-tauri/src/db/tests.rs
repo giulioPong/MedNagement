@@ -710,3 +710,27 @@ fn audit_entries_filtra_per_giorno_locale() {
         assert_eq!(d.audit_entries(None, None).unwrap()[1].timestamp_local, "2026-11-27 00:30:00");
     }
 }
+
+#[test]
+fn cambio_categoria_con_audit_e_limiti() {
+    let d = db();
+    let p = patient(&d, "Mario", "Rossi", "1980-05-12");
+    let id = doc(&d, &p, "Panoramica");
+    d.update_document_category(&id, "Consenso").unwrap();
+    assert_eq!(d.get_document(&id).unwrap().category_tag, "Consenso");
+    let details: String = d
+        .conn
+        .query_row("SELECT details FROM audit_log WHERE action = 'UPDATE_DOCUMENT' AND target_id = ?1", params![id], |r| r.get(0))
+        .unwrap();
+    assert_eq!(details, "from=0;to=3"); // Panoramica → Consenso
+    // stessa categoria: nessuna nuova riga di audit
+    d.update_document_category(&id, "Consenso").unwrap();
+    let n: i64 = d.conn.query_row("SELECT count(*) FROM audit_log WHERE action = 'UPDATE_DOCUMENT'", [], |r| r.get(0)).unwrap();
+    assert_eq!(n, 1);
+    assert!(matches!(d.update_document_category(&id, "Radiografia"), Err(DbError::InvalidInput(_))));
+    assert!(matches!(d.update_document_category(&new_uuid(), "Altro"), Err(DbError::NotFound)));
+    d.soft_delete_document(&id).unwrap();
+    assert!(matches!(d.update_document_category(&id, "Altro"), Err(DbError::InvalidState(_))));
+    assert!(d.verify_audit_chain(None).is_ok());
+}
+
