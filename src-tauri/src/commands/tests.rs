@@ -141,6 +141,24 @@ fn i_comandi_rinviano_il_blocco() {
 }
 
 #[test]
+fn keep_alive_rinvia_il_blocco_ma_non_lo_annulla() {
+    let (dir, c) = core_with(Duration::from_millis(600));
+    c.setup_vault(PW).unwrap();
+    // l'utente guarda una radiografia: nessun comando, solo keep_alive su mouse/tastiera
+    for _ in 0..4 {
+        std::thread::sleep(Duration::from_millis(250));
+        c.keep_alive().unwrap();
+        assert!(!c.expire_if_idle().unwrap());
+    }
+    // senza input il blocco scatta comunque
+    std::thread::sleep(Duration::from_millis(700));
+    assert!(c.expire_if_idle().unwrap());
+    assert_eq!(code(c.keep_alive()), ErrorCode::Locked); // non riapre una sessione scaduta
+    assert_eq!(code(c.search_patients("abc", 5)), ErrorCode::Locked);
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn tentativi_di_sblocco_limitati() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();

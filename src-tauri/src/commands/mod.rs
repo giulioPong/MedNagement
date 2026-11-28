@@ -263,6 +263,14 @@ impl AppCore {
         Ok(())
     }
 
+    /// Attività dell'utente che non passa da altri comandi (mouse, tastiera, una radiografia
+    /// guardata a lungo): rinvia il blocco per inattività. Se la sessione è già scaduta
+    /// restituisce `Locked`, come ogni altro comando. Il frontend la chiama al più una volta
+    /// al minuto, solo quando rileva input: senza input il blocco scatta comunque.
+    pub fn keep_alive(&self) -> Res<()> {
+        self.auth().map(|_| ())
+    }
+
     /// Da chiamare ogni pochi secondi da un thread. `Ok(true)` se ha appena bloccato;
     /// `Err` se ha bloccato ma il salvataggio di checkpoint o snapshot è fallito.
     pub fn expire_if_idle(&self) -> Res<bool> {

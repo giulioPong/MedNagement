@@ -116,6 +116,14 @@ pub async fn lock_vault(app: AppHandle, core: Core<'_>) -> Res<()> {
     r.map(|_| ())
 }
 
+/// Rinvia il blocco per inattività: da chiamare (al più una volta al minuto) quando il
+/// frontend rileva mouse o tastiera. Errore `LOCKED` se la sessione è già scaduta.
+#[tauri::command]
+pub async fn keep_alive(core: Core<'_>) -> Res<()> {
+    let core = core.inner().clone();
+    blocking(move || core.keep_alive()).await
+}
+
 #[tauri::command]
 pub async fn change_password(core: Core<'_>, old_password: String, new_password: String) -> Res<()> {
     let core = core.inner().clone();
@@ -351,6 +359,7 @@ pub fn run() {
             setup_vault,
             unlock,
             lock_vault,
+            keep_alive,
             change_password,
             search_patients,
             create_patient,
