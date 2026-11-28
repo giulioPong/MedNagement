@@ -2,16 +2,34 @@ import { useState } from "react";
 import type { Patient } from "./api/types";
 import { AuditBanner, Notices } from "./components/Notices";
 import { Home } from "./screens/Home";
+import { ImportWizard } from "./screens/ImportWizard";
 import { LockScreen } from "./screens/LockScreen";
 import { PatientForm } from "./screens/PatientForm";
 import { PatientScreen } from "./screens/PatientScreen";
+import { SettingsScreen } from "./screens/SettingsScreen";
+import { TrashScreen } from "./screens/TrashScreen";
 import { SessionProvider, useSession } from "./session/SessionContext";
 
 type View =
   | { kind: "home" }
   | { kind: "patient"; id: string }
   | { kind: "new" }
-  | { kind: "edit"; patient: Patient };
+  | { kind: "edit"; patient: Patient }
+  | { kind: "trash" }
+  | { kind: "import" }
+  | { kind: "settings" };
+
+type Section = "patients" | "trash" | "import" | "settings";
+const SECTIONS: { id: Section; label: string }[] = [
+  { id: "patients", label: "Pazienti" },
+  { id: "trash", label: "Cestino" },
+  { id: "import", label: "Importa archivio" },
+  { id: "settings", label: "Impostazioni" },
+];
+
+function sectionOf(v: View): Section {
+  return v.kind === "trash" || v.kind === "import" || v.kind === "settings" ? v.kind : "patients";
+}
 
 /** Interfaccia dell'archivio aperto. Ricreata da zero a ogni sblocco (key = sessionKey). */
 function UnlockedApp() {
@@ -50,16 +68,35 @@ function UnlockedApp() {
         />
       );
       break;
+    case "trash":
+      content = <TrashScreen onOpenPatient={openPatient} />;
+      break;
+    case "import":
+      content = <ImportWizard onOpenPatient={openPatient} />;
+      break;
+    case "settings":
+      content = <SettingsScreen />;
+      break;
   }
+  const current = sectionOf(view);
+  const go = (s: Section) => setView(s === "patients" ? { kind: "home" } : { kind: s });
 
   return (
     <div className="app">
       <header className="topbar">
         <span className="brand">Archivio dello studio</span>
         <nav aria-label="Sezioni">
-          <button type="button" className="nav-link" aria-current="page" onClick={home}>
-            Pazienti
-          </button>
+          {SECTIONS.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              className="nav-link"
+              aria-current={current === s.id ? "page" : undefined}
+              onClick={() => go(s.id)}
+            >
+              {s.label}
+            </button>
+          ))}
         </nav>
         <button type="button" className="button lock-button" onClick={() => void lock()}>
           Blocca archivio

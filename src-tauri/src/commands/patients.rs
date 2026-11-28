@@ -59,4 +59,8 @@ impl AppCore {
     pub fn restore_patient(&self, id: &str) -> Res<()> {
         self.with_db(|db| db.restore_patient(id))
     }
+    /// Ripristino togliendo alla scheda un codice fiscale ora usato da un'altra scheda attiva.
+    pub fn restore_patient_without_fiscal_code(&self, id: &str) -> Res<()> {
+        self.with_db(|db| db.restore_patient_without_fiscal_code(id))
+    }
 }

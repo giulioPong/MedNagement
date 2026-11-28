@@ -429,7 +429,8 @@ fn lettura_paziente_e_contenuto_del_cestino() {
     assert_eq!(t.patients.len(), 1);
     assert_eq!((t.patients[0].id.as_str(), t.patients[0].documents), (b.as_str(), 1));
     assert_eq!(t.documents.len(), 1); // solo d_a1: d_b1 è cestinato insieme al paziente
-    assert_eq!(t.documents[0].id, d_a1);
+    assert_eq!(t.documents[0].doc.id, d_a1);
+    assert_eq!((t.documents[0].patient_last_name.as_str(), t.documents[0].patient_first_name.as_str()), ("Rossi", "Mario"));
     assert!(d.get_patient(&b).unwrap().deleted_at.is_some());
     let _ = (d_b1, d_a2);
     assert_eq!(d.list_trash().unwrap().patients[0].documents, 1);
@@ -731,6 +732,27 @@ fn cambio_categoria_con_audit_e_limiti() {
     assert!(matches!(d.update_document_category(&new_uuid(), "Altro"), Err(DbError::NotFound)));
     d.soft_delete_document(&id).unwrap();
     assert!(matches!(d.update_document_category(&id, "Altro"), Err(DbError::InvalidState(_))));
+    assert!(d.verify_audit_chain(None).is_ok());
+}
+
+#[test]
+fn ripristino_senza_codice_fiscale_quando_e_stato_riassegnato() {
+    let d = db();
+    let old = d.create_patient("Mario", "Rossi", "1980-05-12", Some(CF)).unwrap();
+    d.soft_delete_patient(&old).unwrap();
+    let new = d.create_patient("Mario", "Rossi", "1980-05-12", Some(CF)).unwrap(); // CF ora qui
+    assert!(matches!(d.restore_patient(&old), Err(DbError::DuplicateFiscalCode { existing_id }) if existing_id == new));
+    d.restore_patient_without_fiscal_code(&old).unwrap();
+    let p = d.get_patient(&old).unwrap();
+    assert!(p.deleted_at.is_none() && p.fiscal_code.is_none());
+    assert_eq!(d.get_patient(&new).unwrap().fiscal_code.as_deref(), Some(CF));
+    let details: String = d
+        .conn
+        .query_row("SELECT details FROM audit_log WHERE action = 'RESTORE_PATIENT' AND target_id = ?1", params![old], |r| r.get(0))
+        .unwrap();
+    assert_eq!(details, "documents=0;fiscal_code_cleared=1");
+    // senza conflitto l'opzione non tocca nulla se il codice non c'è
+    assert!(matches!(d.restore_patient_without_fiscal_code(&old), Err(DbError::InvalidState(_))));
     assert!(d.verify_audit_chain(None).is_ok());
 }
 

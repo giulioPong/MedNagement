@@ -78,14 +78,24 @@ export interface TrashedPatient {
   firstName: string;
   lastName: string;
   birthDate: string;
+  fiscalCode: string | null;
   deletedAt: string;
   documents: number;
 }
 
+/** Documento cestinato da solo, con il nome del suo paziente. */
+export interface TrashedDocument extends DocumentInfo {
+  patientFirstName: string;
+  patientLastName: string;
+}
+
 export interface Trash {
   patients: TrashedPatient[];
-  documents: DocumentInfo[];
+  documents: TrashedDocument[];
 }
+
+/** Giorni di permanenza nel cestino prima dell'eliminazione definitiva (come in Rust). */
+export const TRASH_RETENTION_DAYS = 30;
 
 export interface UploadReport {
   uploaded: { id: string; name: string }[];

@@ -65,10 +65,18 @@ impl AppCore {
                 .into_iter()
                 .map(|p| TrashedPatientDto {
                     id: p.id, first_name: p.first_name, last_name: p.last_name, birth_date: p.birth_date,
-                    deleted_at: p.deleted_at, documents: p.documents,
+                    fiscal_code: p.fiscal_code, deleted_at: p.deleted_at, documents: p.documents,
                 })
                 .collect(),
-            documents: t.documents.into_iter().map(Into::into).collect(),
+            documents: t
+                .documents
+                .into_iter()
+                .map(|d| TrashedDocumentDto {
+                    document: d.doc.into(),
+                    patient_first_name: d.patient_first_name,
+                    patient_last_name: d.patient_last_name,
+                })
+                .collect(),
         })
     }
 

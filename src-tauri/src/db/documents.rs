@@ -139,7 +139,7 @@ impl Db {
     pub fn list_trash(&self) -> Result<Trash> {
         let mut st = self.conn.prepare(
             "SELECT p.id, p.first_name, p.last_name, p.birth_date, p.deleted_at,
-                    (SELECT count(*) FROM documents d WHERE d.patient_id = p.id)
+                    (SELECT count(*) FROM documents d WHERE d.patient_id = p.id), p.fiscal_code
              FROM patients p WHERE p.deleted_at IS NOT NULL ORDER BY p.deleted_at DESC, p.id",
         )?;
         let patients = st
@@ -147,15 +147,20 @@ impl Db {
                 let n: i64 = r.get(5)?;
                 Ok(TrashedPatient {
                     id: r.get(0)?, first_name: r.get(1)?, last_name: r.get(2)?, birth_date: r.get(3)?,
-                    deleted_at: r.get(4)?, documents: n as u32,
+                    fiscal_code: r.get(6)?, deleted_at: r.get(4)?, documents: n as u32,
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
+        let cols = DOC_COLS.split(", ").map(|c| format!("d.{c}")).collect::<Vec<_>>().join(", ");
         let mut st = self.conn.prepare(&format!(
-            "SELECT {DOC_COLS} FROM documents
-             WHERE deleted_at IS NOT NULL AND trashed_with_patient = 0 ORDER BY deleted_at DESC, id"
+            "SELECT {cols}, p.first_name, p.last_name FROM documents d JOIN patients p ON p.id = d.patient_id
+             WHERE d.deleted_at IS NOT NULL AND d.trashed_with_patient = 0 ORDER BY d.deleted_at DESC, d.id"
         ))?;
-        let documents = st.query_map([], doc_from_row)?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let documents = st
+            .query_map([], |r| {
+                Ok(TrashedDocument { doc: doc_from_row(r)?, patient_first_name: r.get(9)?, patient_last_name: r.get(10)? })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(Trash { patients, documents })
     }
 

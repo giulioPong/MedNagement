@@ -32,6 +32,20 @@ const documents: DocumentInfo[] = [
   doc("d6", "p2", "Preventivo ortodonzia.pdf", "application/pdf", "Preventivo", 95_000, "2025-06-10T09:00:00Z"),
 ];
 
+// cestino simulato: quando è stata cestinata la scheda (e se i documenti erano andati con lei)
+const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+const trashedAt = new Map<string, string>();
+const withPatient = new Set<string>();
+// vecchia scheda di De Luca con lo stesso codice fiscale della scheda attiva p2: conflitto al ripristino
+patients.push({ id: "p9", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", notes: "", createdAt: now, inTrash: true });
+trashedAt.set("p9", daysAgo(3));
+patients.push({ id: "p8", firstName: "Paolo", lastName: "Gallo", birthDate: "1949-07-07", fiscalCode: null, notes: "", createdAt: now, inTrash: true });
+trashedAt.set("p8", daysAgo(12));
+documents.push(doc("d8", "p8", "Panoramica 2019.jpg", "image/jpeg", "Panoramica", 2_100_000, "2019-04-02T09:00:00Z"));
+documents[documents.length - 1].deletedAt = daysAgo(12);
+withPatient.add("d8");
+documents.find((d) => d.id === "d3")!.deletedAt = daysAgo(25);
+
 const listeners = new Map<string, Set<(p: unknown) => void>>();
 
 function fail(code: CommandError["code"], message: string, detail?: string): never {
@@ -107,14 +121,83 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
     case "delete_patient": {
       const p = findPatient(a.id);
       p.inTrash = true;
-      documents.filter((d) => d.patientId === p.id && !d.deletedAt).forEach((d) => (d.deletedAt = new Date().toISOString()));
+      trashedAt.set(p.id, new Date().toISOString());
+      documents
+        .filter((d) => d.patientId === p.id && !d.deletedAt)
+        .forEach((d) => {
+          d.deletedAt = new Date().toISOString();
+          withPatient.add(d.id);
+        });
       return ok;
     }
     case "restore_patient": {
       const p = findPatient(a.id);
+      if (!p.inTrash) fail("INVALID_STATE", "Operazione non consentita: il paziente non è nel cestino.");
+      if (a.clearFiscalCode) p.fiscalCode = null;
+      else checkCf(p.fiscalCode, p.id);
       p.inTrash = false;
-      documents.filter((d) => d.patientId === p.id).forEach((d) => (d.deletedAt = null));
+      trashedAt.delete(p.id);
+      documents
+        .filter((d) => d.patientId === p.id && withPatient.has(d.id))
+        .forEach((d) => {
+          d.deletedAt = null;
+          withPatient.delete(d.id);
+        });
       return ok;
+    }
+    case "list_trash":
+      return {
+        patients: patients
+          .filter((p) => p.inTrash)
+          .map((p) => ({
+            id: p.id, firstName: p.firstName, lastName: p.lastName, birthDate: p.birthDate, fiscalCode: p.fiscalCode,
+            deletedAt: trashedAt.get(p.id) ?? now, documents: documents.filter((d) => d.patientId === p.id).length,
+          })),
+        documents: documents
+          .filter((d) => d.deletedAt && !withPatient.has(d.id))
+          .map((d) => {
+            const p = findPatient(d.patientId);
+            return { ...d, patientFirstName: p.firstName, patientLastName: p.lastName };
+          }),
+      } as T;
+    case "change_password":
+      await wait(450);
+      if (a.oldPassword !== MOCK_PASSWORD) fail("WRONG_PASSWORD", "Password errata.");
+      if ([...String(a.newPassword ?? "")].length < 10) fail("INVALID_INPUT", "Password troppo corta (minimo 10 caratteri).");
+      return ok;
+    case "export_audit_csv":
+      return { rows: 128, auditOk: !params.has("audit"), auditMessage: params.has("audit") ? "Registro degli accessi non coerente: catena spezzata alla riga 412" : null } as T;
+    case "preview_import":
+      return {
+        patients: [
+          { folder: "Rossi_Mario_1958-03-14", lastName: "Rossi", firstName: "Mario", birthDate: "1958-03-14", fiscalCode: null, existingId: "p1", files: 4, bytes: 9_800_000 },
+          { folder: "Neri_Carla_03.03.1985", lastName: "Neri", firstName: "Carla", birthDate: "1985-03-03", fiscalCode: null, existingId: null, files: 2, bytes: 3_100_000 },
+          { folder: "Conti_Luigi_1990-10-10_CNTLGU90R10F205Z", lastName: "Conti", firstName: "Luigi", birthDate: "1990-10-10", fiscalCode: "CNTLGU90R10F205Z", existingId: null, files: 3, bytes: 61_000_000 },
+        ],
+        problems: [
+          { folder: "scansioni varie", file: null, code: "INVALID_INPUT", message: "Nome cartella non riconosciuto: usa Cognome_Nome_AAAA-MM-GG (codice fiscale facoltativo in fondo)." },
+          { folder: "Gallo_Paolo_1949-07-07", file: null, code: "PATIENT_IN_TRASH", message: "Il paziente è nel cestino: ripristinalo prima di importare." },
+          { folder: "elenco.xlsx", file: null, code: "INVALID_INPUT", message: "Non è la cartella di un paziente: ignorato." },
+        ],
+        totalFiles: 9,
+        totalBytes: 73_900_000,
+      } as T;
+    case "import_directory": {
+      const total = 9;
+      for (let i = 1; i <= total; i++) {
+        await wait(300);
+        listeners.get("import-progress")?.forEach((h) => h({ done: i, total }));
+      }
+      return {
+        patientsCreated: 2,
+        patientsMatched: 1,
+        uploaded: 7,
+        duplicates: [{ folder: "Rossi_Mario_1958-03-14", file: "Panoramica/panoramica 2024.jpg", code: "ALREADY_EXISTS", message: "Già presente: saltato." }],
+        failed: [
+          { folder: "Conti_Luigi_1990-10-10_CNTLGU90R10F205Z", file: "Scan 3D/arcata.stl", code: "IO_ERROR", message: "File non leggibile." },
+          { folder: "scansioni varie", file: null, code: "INVALID_INPUT", message: "Nome cartella non riconosciuto: usa Cognome_Nome_AAAA-MM-GG (codice fiscale facoltativo in fondo)." },
+        ],
+      } as T;
     }
 
     case "list_documents":

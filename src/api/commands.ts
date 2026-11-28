@@ -37,7 +37,8 @@ export const api = {
   /** Apertura esplicita della scheda: registra VIEW_PATIENT. */
   getPatient: (id: string) => call<Patient>("get_patient", { id }),
   deletePatient: (id: string) => call<void>("delete_patient", { id }),
-  restorePatient: (id: string) => call<void>("restore_patient", { id }),
+  /** `clearFiscalCode` dopo DUPLICATE_FISCAL_CODE: ripristina togliendo il codice fiscale. */
+  restorePatient: (id: string, clearFiscalCode = false) => call<void>("restore_patient", { id, clearFiscalCode }),
 
   // documenti
   listDocuments: (patientId: string, tag?: CategoryTag) =>

@@ -79,6 +79,7 @@ pub struct TrashedPatientDto {
     pub first_name: String,
     pub last_name: String,
     pub birth_date: String,
+    pub fiscal_code: Option<String>,
     pub deleted_at: String,
     pub documents: u32,
 }
@@ -87,7 +88,17 @@ pub struct TrashedPatientDto {
 #[serde(rename_all = "camelCase")]
 pub struct TrashDto {
     pub patients: Vec<TrashedPatientDto>,
-    pub documents: Vec<DocumentDto>,
+    pub documents: Vec<TrashedDocumentDto>,
+}
+
+/// Documento nel cestino: i campi del documento più il nome del paziente.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashedDocumentDto {
+    #[serde(flatten)]
+    pub document: DocumentDto,
+    pub patient_first_name: String,
+    pub patient_last_name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

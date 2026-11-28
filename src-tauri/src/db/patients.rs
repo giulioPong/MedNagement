@@ -69,6 +69,16 @@ impl Db {
 
     /// Fallisce se nel frattempo il codice fiscale è stato usato da un altro paziente attivo.
     pub fn restore_patient(&self, id: &str) -> Result<()> {
+        self.restore_patient_inner(id, false)
+    }
+
+    /// Ripristino quando il codice fiscale della scheda è stato nel frattempo assegnato a
+    /// un'altra scheda attiva: il codice viene tolto da questa, nella stessa transazione.
+    pub fn restore_patient_without_fiscal_code(&self, id: &str) -> Result<()> {
+        self.restore_patient_inner(id, true)
+    }
+
+    fn restore_patient_inner(&self, id: &str, clear_fiscal_code: bool) -> Result<()> {
         self.tx(|c| {
             let row: Option<(Option<String>, Option<String>)> = c
                 .query_row("SELECT deleted_at, fiscal_code FROM patients WHERE id = ?1", params![id], |r| {
@@ -77,7 +87,10 @@ impl Db {
                 .optional()?;
             let (ts, cf) = row.ok_or(DbError::NotFound)?;
             ts.ok_or(DbError::InvalidState("il paziente non è nel cestino"))?;
-            if let Some(cf) = cf {
+            let cleared = clear_fiscal_code && cf.is_some();
+            if cleared {
+                c.execute("UPDATE patients SET fiscal_code = NULL WHERE id = ?1", params![id])?;
+            } else if let Some(cf) = cf {
                 if let Some(existing_id) = active_patient_by_cf(c, &cf, Some(id))? {
                     return Err(DbError::DuplicateFiscalCode { existing_id });
                 }
@@ -88,7 +101,8 @@ impl Db {
                 params![id],
             )?;
             c.execute("UPDATE patients SET deleted_at = NULL WHERE id = ?1", params![id])?;
-            self.audit_append(c, "RESTORE_PATIENT", Some(id), Some(&format!("documents={n}")))
+            let details = if cleared { format!("documents={n};fiscal_code_cleared=1") } else { format!("documents={n}") };
+            self.audit_append(c, "RESTORE_PATIENT", Some(id), Some(&details))
         })
     }
 

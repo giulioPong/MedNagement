@@ -126,6 +126,7 @@ pub struct TrashedPatient {
     pub first_name: String,
     pub last_name: String,
     pub birth_date: String,
+    pub fiscal_code: Option<String>,
     pub deleted_at: String,
     /// Documenti collegati al paziente (tornano con lui al ripristino se erano stati cestinati insieme).
     pub documents: u32,
@@ -135,7 +136,15 @@ pub struct TrashedPatient {
 pub struct Trash {
     pub patients: Vec<TrashedPatient>,
     /// Documenti cestinati singolarmente (non insieme a un paziente).
-    pub documents: Vec<DocumentRecord>,
+    pub documents: Vec<TrashedDocument>,
+}
+
+/// Documento nel cestino con il nome del suo paziente (da solo il nome file non basta).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TrashedDocument {
+    pub doc: DocumentRecord,
+    pub patient_first_name: String,
+    pub patient_last_name: String,
 }
 
 const DOC_COLS: &str =

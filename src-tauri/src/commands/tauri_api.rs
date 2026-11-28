@@ -177,9 +177,18 @@ pub async fn delete_patient(core: Core<'_>, id: String) -> Res<()> {
 }
 
 #[tauri::command]
-pub async fn restore_patient(core: Core<'_>, id: String) -> Res<()> {
+/// `clearFiscalCode: true` dopo un DUPLICATE_FISCAL_CODE: ripristina togliendo il codice
+/// fiscale, ora assegnato a un'altra scheda attiva.
+pub async fn restore_patient(core: Core<'_>, id: String, clear_fiscal_code: Option<bool>) -> Res<()> {
     let core = core.inner().clone();
-    blocking(move || core.restore_patient(&id)).await
+    blocking(move || {
+        if clear_fiscal_code.unwrap_or(false) {
+            core.restore_patient_without_fiscal_code(&id)
+        } else {
+            core.restore_patient(&id)
+        }
+    })
+    .await
 }
 
 // ───────── documenti ─────────
