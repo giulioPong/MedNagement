@@ -2,13 +2,11 @@ import { useRef, useState, type FormEvent } from "react";
 import { api } from "../api/commands";
 import { pickSavePath } from "../api/dialogs";
 import type { AuditExportResult, CommandError } from "../api/types";
+import { DateField } from "../components/DateField";
+import { todayIso } from "../dates";
 
 const MIN_CHARS = 10;
 
-function todayIso() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
 
 function ChangePassword() {
   const [oldPw, setOldPw] = useState("");
@@ -86,8 +84,10 @@ function ChangePassword() {
 }
 
 function AuditExport() {
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  // ISO; "" = non indicata (tutto il registro da/fino a), null = testo non valido
+  const [from, setFrom] = useState<string | null>("");
+  const [to, setTo] = useState<string | null>("");
+  const [showDateErrors, setShowDateErrors] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ path: string; r: AuditExportResult } | null>(null);
@@ -95,6 +95,10 @@ function AuditExport() {
   async function exportCsv() {
     setError(null);
     setResult(null);
+    if (from === null || to === null) {
+      setShowDateErrors(true);
+      return setError("Controlla le date: scrivile come gg/mm/aaaa, oppure lasciale vuote.");
+    }
     if (from && to && from > to) return setError("La data iniziale è dopo quella finale.");
     const name = `registro-accessi_${from || "inizio"}_${to || todayIso()}.csv`;
     const dest = await pickSavePath(name, "csv", "registro degli accessi");
@@ -118,14 +122,8 @@ function AuditExport() {
         date per avere tutto il registro.
       </p>
       <div className="date-range">
-        <div className="field">
-          <label htmlFor="audit-from">Dal</label>
-          <input id="audit-from" type="date" value={from} max={to || todayIso()} onChange={(e) => setFrom(e.target.value)} />
-        </div>
-        <div className="field">
-          <label htmlFor="audit-to">Al</label>
-          <input id="audit-to" type="date" value={to} min={from || undefined} max={todayIso()} onChange={(e) => setTo(e.target.value)} />
-        </div>
+        <DateField id="audit-from" label="Dal" value="" onChange={setFrom} optional showError={showDateErrors} />
+        <DateField id="audit-to" label="Al" value="" onChange={setTo} optional showError={showDateErrors} />
       </div>
       <div aria-live="polite">
         {error && (

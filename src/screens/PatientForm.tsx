@@ -1,12 +1,14 @@
 import { useRef, useState, type FormEvent } from "react";
 import { api } from "../api/commands";
 import type { CommandError, Patient, PatientHit } from "../api/types";
+import { DateField } from "../components/DateField";
 import { formatDate } from "../format";
 
 interface Values {
   lastName: string;
   firstName: string;
-  birthDate: string;
+  /** ISO; `""` se vuota, `null` se il testo scritto non è una data valida. */
+  birthDate: string | null;
   fiscalCode: string;
   notes: string;
 }
@@ -15,11 +17,6 @@ interface Values {
 interface CfConflict {
   existingId: string;
   existing: PatientHit | null;
-}
-
-function todayIso() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
 /**
@@ -44,6 +41,7 @@ export function PatientForm(props: {
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<CfConflict | null>(null);
   const [busy, setBusy] = useState(false);
+  const [showDateError, setShowDateError] = useState(false);
   const inFlight = useRef(false);
 
   const set = (k: keyof Values) => (value: string) => setV((x) => ({ ...x, [k]: value }));
@@ -54,7 +52,12 @@ export function PatientForm(props: {
     setConflict(null);
     const cf = values.fiscalCode.replace(/\s+/g, "").toUpperCase();
     if (!values.lastName.trim() || !values.firstName.trim()) return setError("Cognome e nome sono obbligatori.");
-    if (!values.birthDate) return setError("Indica la data di nascita.");
+    if (values.birthDate === "") return setError("Indica la data di nascita.");
+    if (values.birthDate === null) {
+      setShowDateError(true);
+      return setError("La data di nascita non è valida: scrivila come gg/mm/aaaa.");
+    }
+    const birthDate = values.birthDate;
     if (cf && !/^[A-Z0-9]{16}$/.test(cf)) return setError("Il codice fiscale deve avere 16 lettere e cifre.");
     inFlight.current = true;
     setBusy(true);
@@ -65,13 +68,13 @@ export function PatientForm(props: {
           id: props.patient!.id,
           firstName: values.firstName.trim(),
           lastName: values.lastName.trim(),
-          birthDate: values.birthDate,
+          birthDate,
           fiscalCode,
           notes: values.notes,
         });
         props.onSaved(props.patient!.id);
       } else {
-        props.onSaved(await api.createPatient(values.firstName.trim(), values.lastName.trim(), values.birthDate, fiscalCode));
+        props.onSaved(await api.createPatient(values.firstName.trim(), values.lastName.trim(), birthDate, fiscalCode));
       }
     } catch (raw) {
       const e = raw as CommandError;
@@ -111,10 +114,13 @@ export function PatientForm(props: {
           <label htmlFor="pf-first">Nome</label>
           <input id="pf-first" type="text" value={v.firstName} onChange={(e) => set("firstName")(e.target.value)} maxLength={100} />
         </div>
-        <div className="field">
-          <label htmlFor="pf-birth">Data di nascita</label>
-          <input id="pf-birth" type="date" value={v.birthDate} max={todayIso()} min="1900-01-01" onChange={(e) => set("birthDate")(e.target.value)} />
-        </div>
+        <DateField
+          id="pf-birth"
+          label="Data di nascita"
+          value={props.patient?.birthDate ?? ""}
+          onChange={(iso) => setV((x) => ({ ...x, birthDate: iso }))}
+          showError={showDateError}
+        />
         <div className="field">
           <label htmlFor="pf-cf">
             Codice fiscale <span className="optional">(facoltativo)</span>

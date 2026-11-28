@@ -1149,7 +1149,23 @@ select.doc-category {
 }
 
 .date-range .field {
-  width: 13rem;
+  width: 14rem;
+}
+
+input.date-text {
+  max-width: 14rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+input[aria-invalid="true"] {
+  border-color: var(--allarme);
+}
+
+.field-error {
+  margin: 0.35rem 0 0;
+  color: var(--allarme);
+  font-weight: 700;
 }
 
 @media (max-width: 640px) {
