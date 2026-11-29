@@ -108,17 +108,37 @@ pub fn default_data_dir() -> Option<PathBuf> {
     base.map(|b| migrate_legacy_data_dir(&b))
 }
 
-fn migrate_legacy_data_dir(base: &Path) -> PathBuf {
+/// C'è un archivio da aprire: senza `vault.meta` non c'è nulla da sbloccare.
+fn has_archive(dir: &Path) -> bool {
+    dir.join(VAULT_DIR).join("vault.meta").is_file()
+}
+
+/// Cartella dati dopo la rinomina dell'app. Sposta la vecchia cartella su quella nuova; se
+/// non ci riesce (su Windows basta un file aperto dalla vecchia versione, da un antivirus o
+/// da OneDrive) continua a usare la VECCHIA e riprova al prossimo avvio. Usare la nuova,
+/// vuota, mostrerebbe "Crea l'archivio" mentre i dati veri sono altrove.
+pub(crate) fn migrate_legacy_data_dir(base: &Path) -> PathBuf {
     let legacy = base.join(LEGACY_APP_IDENTIFIER);
     let current = base.join(APP_IDENTIFIER);
-
-    if !current.exists() && legacy.is_dir() {
-        if let Err(e) = fs::rename(&legacy, &current) {
-            eprintln!("migrazione cartella dati da {legacy:?} a {current:?} non riuscita: {e}");
+    if !legacy.is_dir() {
+        return current;
+    }
+    if current.exists() {
+        // la nuova c'è già: la si usa, a meno che sia rimasta vuota (es. creata da un avvio
+        // dopo una rinomina fallita) mentre l'archivio vero è ancora in quella vecchia
+        if !has_archive(&current) && has_archive(&legacy) {
+            eprintln!("archivio ancora in {legacy:?} ({current:?} non contiene un archivio): uso la cartella precedente");
+            return legacy;
+        }
+        return current;
+    }
+    match fs::rename(&legacy, &current) {
+        Ok(()) => current,
+        Err(e) => {
+            eprintln!("migrazione cartella dati da {legacy:?} a {current:?} non riuscita ({e}): uso la cartella precedente, riprovo al prossimo avvio");
+            legacy
         }
     }
-
-    current
 }
 
 // ───────── Backup ─────────

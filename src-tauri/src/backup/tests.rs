@@ -183,6 +183,56 @@ fn migra_la_cartella_dati_precedente() {
     fs::remove_dir_all(base).ok();
 }
 
+/// Cartella dati con un archivio (basta `vault/vault.meta` per riconoscerlo).
+fn fake_archive(dir: &Path) {
+    fs::create_dir_all(dir.join(VAULT_DIR)).unwrap();
+    fs::write(dir.join(VAULT_DIR).join("vault.meta"), b"meta").unwrap();
+}
+
+#[test]
+fn senza_cartella_precedente_si_usa_quella_nuova() {
+    let base = tmpdir();
+    assert_eq!(migrate_legacy_data_dir(&base), base.join(APP_IDENTIFIER));
+    fs::remove_dir_all(base).ok();
+}
+
+#[test]
+fn nuova_cartella_vuota_non_nasconde_l_archivio_precedente() {
+    // un avvio dopo una rinomina fallita ha creato la cartella nuova (lock, vault/ vuoto)
+    let base = tmpdir();
+    let legacy = base.join(LEGACY_APP_IDENTIFIER);
+    let current = base.join(APP_IDENTIFIER);
+    fake_archive(&legacy);
+    fs::create_dir_all(current.join(VAULT_DIR).join("tmp")).unwrap();
+    fs::write(current.join(LOCK_FILE), b"").unwrap();
+    assert_eq!(migrate_legacy_data_dir(&base), legacy);
+
+    // se invece l'archivio è in quella nuova, si usa quella (la vecchia è un resto)
+    fake_archive(&current);
+    assert_eq!(migrate_legacy_data_dir(&base), current);
+    fs::remove_dir_all(base).ok();
+}
+
+/// Su Windows una cartella con un file aperto non si può rinominare: si resta sulla vecchia
+/// e si riprova al prossimo avvio, che stavolta riesce.
+#[cfg(windows)]
+#[test]
+fn rinomina_fallita_usa_la_cartella_precedente_e_riprova() {
+    let base = tmpdir();
+    let legacy = base.join(LEGACY_APP_IDENTIFIER);
+    fake_archive(&legacy);
+    {
+        let _aperto = File::open(legacy.join(VAULT_DIR).join("vault.meta")).unwrap();
+        assert_eq!(migrate_legacy_data_dir(&base), legacy);
+        assert!(!base.join(APP_IDENTIFIER).exists());
+    }
+    // file chiuso: al "riavvio" la migrazione riesce
+    let current = migrate_legacy_data_dir(&base);
+    assert_eq!(current, base.join(APP_IDENTIFIER));
+    assert!(has_archive(&current) && !legacy.exists());
+    fs::remove_dir_all(base).ok();
+}
+
 #[test]
 fn data_utc_leggibile() {
     assert_eq!(humantime_utc(SystemTime::UNIX_EPOCH), "1970-01-01T00:00:00Z");
