@@ -2,7 +2,7 @@
 
 use super::*;
 
-pub(super) const MIGRATIONS: &[&str] = &[MIGRATION_V1];
+pub(super) const MIGRATIONS: &[&str] = &[MIGRATION_V1, MIGRATION_V2];
 
 /// MIGRATION_V1 è congelata: il test `migration_v1_congelata` fallisce se cambia. Un DB già
 /// creato non la rieseguirebbe, quindi ogni modifica allo schema va in una MIGRATION_V2.
@@ -114,9 +114,28 @@ CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_log
 BEGIN SELECT RAISE(ABORT, 'audit_log è append-only'); END;
 "#;
 
+/// V2: impostazioni dell'archivio che devono stare nel database cifrato (non in un file in
+/// chiaro modificabile da chiunque abbia accesso alla cartella), es. la conservazione del
+/// cestino. Valori come testo; le chiavi ammesse le controlla `Db::set_setting`.
+pub(super) const MIGRATION_V2: &str = r#"
+CREATE TABLE settings (
+    key   TEXT PRIMARY KEY NOT NULL CHECK (length(key) BETWEEN 1 AND 64),
+    value TEXT NOT NULL CHECK (length(value) <= 1024)
+);
+"#;
+
 pub(super) fn migrate(conn: &mut Connection) -> Result<()> {
+    migrate_to(conn, MIGRATIONS.len())
+}
+
+/// Applica le migrazioni mancanti fino alla versione `target` (i test partono da una V1).
+pub(super) fn migrate_to(conn: &mut Connection, target: usize) -> Result<()> {
     let current: usize = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-    for (i, sql) in MIGRATIONS.iter().enumerate().skip(current) {
+    if current > MIGRATIONS.len() {
+        // database scritto da una versione più nuova dell'app: non si tocca
+        return Err(DbError::InvalidState("Archivio creato da una versione più recente dell'app: aggiorna MedNagement."));
+    }
+    for (i, sql) in MIGRATIONS.iter().enumerate().take(target).skip(current) {
         let tx = conn.transaction()?;
         tx.execute_batch(sql)?;
         tx.pragma_update(None, "user_version", (i + 1) as i64)?;

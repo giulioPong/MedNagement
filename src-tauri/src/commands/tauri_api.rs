@@ -353,6 +353,93 @@ pub async fn export_audit_csv(
     blocking("export_audit_csv", move || core.export_audit_csv(Path::new(&dest_path), date_from.as_deref(), date_to.as_deref())).await
 }
 
+// ───────── impostazioni ─────────
+
+/// Leggibili anche ad archivio bloccato (dimensione del testo nella schermata della password).
+#[tauri::command]
+pub async fn get_preferences(core: Core<'_>) -> Res<Preferences> {
+    let core = core.inner().clone();
+    blocking("get_preferences", move || Ok(core.get_preferences())).await
+}
+
+#[tauri::command]
+pub async fn set_preferences(core: Core<'_>, preferences: Preferences) -> Res<Preferences> {
+    let core = core.inner().clone();
+    blocking("set_preferences", move || core.set_preferences(preferences)).await
+}
+
+#[tauri::command]
+pub async fn backup_status(core: Core<'_>) -> Res<BackupStatusDto> {
+    let core = core.inner().clone();
+    blocking("backup_status", move || core.backup_status()).await
+}
+
+#[tauri::command]
+pub async fn audit_status(core: Core<'_>) -> Res<Option<AuditStatusDto>> {
+    let core = core.inner().clone();
+    blocking("audit_status", move || core.audit_status()).await
+}
+
+#[tauri::command]
+pub async fn verify_audit_now(core: Core<'_>) -> Res<AuditStatusDto> {
+    let core = core.inner().clone();
+    blocking("verify_audit_now", move || core.verify_audit_now()).await
+}
+
+#[tauri::command]
+pub async fn system_info(core: Core<'_>) -> Res<SystemInfoDto> {
+    let core = core.inner().clone();
+    blocking("system_info", move || core.system_info()).await
+}
+
+/// Verifica completa dell'archivio; avanzamento con l'evento `verify-progress` `{ done, total }`.
+#[tauri::command]
+pub async fn verify_archive(app: AppHandle, core: Core<'_>) -> Res<IntegrityReportDto> {
+    let core = core.inner().clone();
+    blocking("verify_archive", move || {
+        core.verify_archive(|done, total| {
+            let _ = app.emit("verify-progress", ProgressPayload { done: done as usize, total: total as usize });
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn list_quarantine(core: Core<'_>) -> Res<Vec<QuarantinedDto>> {
+    let core = core.inner().clone();
+    blocking("list_quarantine", move || core.list_quarantine()).await
+}
+
+/// Byte da mostrare di un file in quarantena (TIFF e DICOM già convertiti in PNG).
+#[tauri::command]
+pub async fn open_quarantined(core: Core<'_>, name: String) -> Res<Response> {
+    let core = core.inner().clone();
+    blocking("open_quarantined", move || {
+        let mut bytes = core.open_quarantined(&name)?;
+        Ok(Response::new(std::mem::take(&mut *bytes)))
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn restore_quarantined(
+    core: Core<'_>,
+    name: String,
+    patient_id: String,
+    filename: String,
+    category: String,
+) -> Res<String> {
+    let core = core.inner().clone();
+    blocking("restore_quarantined", move || core.restore_quarantined(&name, &patient_id, &filename, &category)).await
+}
+
+/// ZIP dei log diagnostici; restituisce quanti file contiene.
+#[tauri::command]
+pub async fn export_logs(core: Core<'_>, dest_path: String) -> Res<u32> {
+    let core = core.inner().clone();
+    blocking("export_logs", move || core.export_logs(Path::new(&dest_path))).await
+}
+
 /// Eliminazione definitiva dal cestino, scelta dall'utente; serve la password.
 #[tauri::command]
 pub async fn purge_trash(
@@ -413,7 +500,8 @@ pub fn run() {
             app.manage(LogGuard(Mutex::new(log_guard)));
             let core = Arc::new(
                 AppCore::new(&dir.join(VAULT_DIR), &dir.join(DB_FILE), IDLE_TIMEOUT)?
-                    .with_snapshot_dir(&dir.join(STAGING_DIR)),
+                    .with_snapshot_dir(&dir.join(STAGING_DIR))
+                    .with_saved_preferences(),
             );
             app.manage(core.clone());
 
@@ -494,6 +582,17 @@ pub fn run() {
             import_directory,
             run_maintenance,
             purge_trash,
+            get_preferences,
+            set_preferences,
+            backup_status,
+            audit_status,
+            verify_audit_now,
+            system_info,
+            verify_archive,
+            list_quarantine,
+            open_quarantined,
+            restore_quarantined,
+            export_logs,
         ])
         .build(tauri::generate_context!())
         .expect("errore durante l'avvio dell'applicazione");

@@ -150,11 +150,16 @@ fn riga_di_comando() {
     assert_eq!(cli_main(&args(&["app.exe", "--backup-db", &st, "--data-dir", &dd])), Some(exit::OK));
     let log = fs::read_to_string(staging.join(LOG_FILE)).unwrap();
     assert!(log.contains(" OK ") && log.contains("app chiusa"), "{log}");
+    // l'esito resta anche nella cartella dati, dove lo legge l'app
+    let last = LastBackup::read(&data).expect("esito registrato");
+    assert!(last.ok && last.message.starts_with("OK ") && last.at_ms > 0);
 
     let empty = tmpdir();
     let ed = empty.to_string_lossy().into_owned();
     assert_eq!(cli_main(&args(&["app.exe", "--backup-db", &st, "--data-dir", &ed])), Some(exit::FAILED));
     assert!(fs::read_to_string(staging.join(LOG_FILE)).unwrap().contains("ERRORE"));
+    let last = LastBackup::read(&empty).expect("anche il fallimento si registra");
+    assert!(!last.ok && last.message.starts_with("ERRORE"));
     fs::remove_dir_all(data).ok();
     fs::remove_dir_all(empty).ok();
     fs::remove_dir_all(staging.parent().unwrap()).ok();

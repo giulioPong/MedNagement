@@ -52,9 +52,13 @@ mod patients;
 mod documents;
 mod audit;
 mod import;
+mod preferences;
+mod system;
 
 pub use dto::*;
 pub use error::*;
+pub use preferences::*;
+pub use system::*;
 use throttle::*;
 use util::*;
 
@@ -110,6 +114,8 @@ pub struct AppCore {
     viewer_limit: usize,
     view_audit_interval: Duration,
     trash_retention: Option<u32>,
+    /// Esito dell'ultima verifica della catena dell'audit (sblocco o "Verifica ora").
+    audit_check: Mutex<Option<AuditStatusDto>>,
 }
 
 struct OpGuard<'a>(&'a AppCore);
@@ -143,6 +149,7 @@ impl AppCore {
             viewer_limit: MAX_VIEWER_BYTES,
             view_audit_interval: VIEW_AUDIT_INTERVAL,
             trash_retention: TRASH_RETENTION_DAYS,
+            audit_check: Mutex::new(None),
         })
     }
 
@@ -431,27 +438,42 @@ impl AppCore {
             .map_err(|_| CommandError::new(ErrorCode::IoError, "Impossibile salvare il checkpoint dell'audit."))
     }
 
+    /// Verifica la catena dell'audit e ricorda l'esito (per le Impostazioni).
     fn audit_info(&self, db: &Db) -> UnlockInfo {
+        let (info, events) = self.audit_verify(db);
+        *self.audit_check.lock().unwrap_or_else(|e| e.into_inner()) = Some(AuditStatusDto {
+            ok: info.audit_ok,
+            message: info.audit_message.clone(),
+            checked_at_ms: now_ms(),
+            events,
+        });
+        info
+    }
+
+    fn audit_verify(&self, db: &Db) -> (UnlockInfo, Option<u64>) {
         let cp = match fs::read_to_string(self.checkpoint_path()) {
             Ok(s) => match AuditCheckpoint::from_line(&s) {
                 Some(c) => Some(c),
-                None => return UnlockInfo::warn("Checkpoint del registro accessi illeggibile.", None),
+                None => return (UnlockInfo::warn("Checkpoint del registro accessi illeggibile.", None), None),
             },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(_) => return UnlockInfo::warn("Checkpoint del registro accessi non leggibile.", None),
+            Err(_) => return (UnlockInfo::warn("Checkpoint del registro accessi non leggibile.", None), None),
         };
         match db.verify_audit_chain(cp.as_ref()) {
             Err(DbError::AuditTampered { row_id, reason }) => {
-                UnlockInfo::warn(format!("Registro degli accessi non coerente: {reason}"), row_id)
+                (UnlockInfo::warn(format!("Registro degli accessi non coerente: {reason}"), row_id), None)
             }
-            Err(e) => UnlockInfo::warn(CommandError::from(e).message, None),
+            Err(e) => (UnlockInfo::warn(CommandError::from(e).message, None), None),
             // il checkpoint si scrive alla creazione: se manca e il log non è vuoto, qualcuno
             // potrebbe averlo cancellato per nascondere un troncamento
-            Ok(n) if cp.is_none() && n > 0 => UnlockInfo::warn(
-                "Checkpoint del registro accessi mancante: un troncamento delle ultime righe non sarebbe rilevabile.",
-                None,
+            Ok(n) if cp.is_none() && n > 0 => (
+                UnlockInfo::warn(
+                    "Checkpoint del registro accessi mancante: un troncamento delle ultime righe non sarebbe rilevabile.",
+                    None,
+                ),
+                Some(n),
             ),
-            Ok(_) => UnlockInfo::ok(),
+            Ok(n) => (UnlockInfo::ok(), Some(n)),
         }
     }
 

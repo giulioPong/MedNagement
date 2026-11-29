@@ -98,6 +98,68 @@ export interface Trash {
   documents: TrashedDocument[];
 }
 
+// ───── impostazioni ─────
+
+export type FontScale = "normal" | "large";
+export const IDLE_TIMEOUT_CHOICES = [5, 10, 15, 30] as const;
+
+export interface Preferences {
+  idleTimeoutMinutes: number;
+  fontScale: FontScale;
+}
+
+export interface LastBackup {
+  atMs: number;
+  ok: boolean;
+  message: string;
+}
+
+export interface BackupStatus {
+  /** Ultimo snapshot scritto dall'app (al blocco o ogni 30 minuti). */
+  lastSnapshotMs: number | null;
+  /** Ultimo backup notturno, se ne è mai girato uno. */
+  lastBackup: LastBackup | null;
+}
+
+export interface AuditStatus {
+  ok: boolean;
+  message: string | null;
+  checkedAtMs: number;
+  events: number | null;
+}
+
+export interface SystemInfo {
+  appVersion: string;
+  schemaVersion: number;
+  dataDir: string;
+}
+
+export interface IntegrityProblem {
+  documentId: string;
+  patientId: string;
+  patientName: string;
+  filename: string;
+  inTrash: boolean;
+  problem: "missing" | "corrupted" | "mismatch";
+}
+
+export interface IntegrityReport {
+  checked: number;
+  bytes: number;
+  problems: IntegrityProblem[];
+  orphans: number;
+  quarantined: number;
+}
+
+export interface QuarantinedFile {
+  name: string;
+  encryptedBytes: number;
+  modifiedMs: number | null;
+  /** Estensione riconosciuta dal contenuto (`jpg`, `pdf`, `dcm`…). */
+  kind: string | null;
+  readable: boolean;
+}
+
 /** Esito di un'eliminazione definitiva dal cestino. */
 export interface PurgeResult {
   documents: number;

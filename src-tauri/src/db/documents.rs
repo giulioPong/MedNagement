@@ -17,6 +17,11 @@ impl Db {
     /// Va chiamata DOPO che il file `<id>.enc` è stato scritto e sincronizzato su disco:
     /// il caso peggiore in un blackout è un `.enc` orfano, non una riga senza file.
     pub fn add_document(&self, d: &NewDocument) -> Result<()> {
+        self.add_document_with_details(d, None)
+    }
+
+    /// Come `add_document`, con `details` nell'audit (es. `from_quarantine=1`).
+    pub fn add_document_with_details(&self, d: &NewDocument, details: Option<&str>) -> Result<()> {
         let name = d.original_filename.trim();
         if name.is_empty() || name.len() > 255 {
             return Err(DbError::InvalidInput("nome file non valido"));
@@ -40,7 +45,7 @@ impl Db {
                  VALUES (?1, ?2, ?3, ?4, ?5, ?1 || '.enc', ?6, ?7)",
                 params![d.id, d.patient_id, name, d.mime_type, d.category_tag, size, hex(&d.sha256)],
             )?;
-            self.audit_append(c, "UPLOAD_FILE", Some(d.id), None)
+            self.audit_append(c, "UPLOAD_FILE", Some(d.id), details)
         })
     }
 

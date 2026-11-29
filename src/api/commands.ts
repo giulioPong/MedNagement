@@ -13,6 +13,12 @@ import type {
   Patient,
   PatientHit,
   PurgeResult,
+  AuditStatus,
+  BackupStatus,
+  IntegrityReport,
+  Preferences,
+  QuarantinedFile,
+  SystemInfo,
   Status,
   Trash,
   UnlockInfo,
@@ -72,6 +78,21 @@ export const api = {
   exportAuditCsv: (destPath: string, dateFrom: string | null, dateTo: string | null) =>
     call<AuditExportResult>("export_audit_csv", { destPath, dateFrom, dateTo }),
   runMaintenance: () => call<MaintenanceReport>("run_maintenance"),
+
+  // impostazioni
+  getPreferences: () => call<Preferences>("get_preferences"),
+  setPreferences: (preferences: Preferences) => call<Preferences>("set_preferences", { preferences }),
+  backupStatus: () => call<BackupStatus>("backup_status"),
+  auditStatus: () => call<AuditStatus | null>("audit_status"),
+  verifyAuditNow: () => call<AuditStatus>("verify_audit_now"),
+  systemInfo: () => call<SystemInfo>("system_info"),
+  verifyArchive: () => call<IntegrityReport>("verify_archive"),
+  listQuarantine: () => call<QuarantinedFile[]>("list_quarantine"),
+  /** Byte da mostrare (TIFF e DICOM già convertiti in PNG). */
+  openQuarantined: (name: string) => call<ArrayBuffer>("open_quarantined", { name }),
+  restoreQuarantined: (name: string, patientId: string, filename: string, category: CategoryTag) =>
+    call<string>("restore_quarantined", { name, patientId, filename, category }),
+  exportLogs: (destPath: string) => call<number>("export_logs", { destPath }),
 };
 
 /** Eventi emessi da Rust. */
@@ -82,4 +103,5 @@ export const EVENTS = {
   maintenanceError: "maintenance-error",
   uploadProgress: "upload-progress",
   importProgress: "import-progress",
+  verifyProgress: "verify-progress",
 } as const;

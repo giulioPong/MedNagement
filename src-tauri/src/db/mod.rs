@@ -30,10 +30,12 @@ mod schema;
 mod audit;
 mod patients;
 mod documents;
+mod settings;
 
 pub use error::*;
 pub use schema::*;
 pub use audit::*;
+pub use settings::*;
 pub use patients::PatientMatch;
 
 // ───────── Utilità ─────────

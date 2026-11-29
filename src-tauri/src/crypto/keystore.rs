@@ -1,6 +1,7 @@
 //! Chiavi in RAM con blocco per inattività.
 
 use super::*;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(super) struct Session {
     keys: Keys,
@@ -13,12 +14,22 @@ pub(super) struct Session {
 /// Quando l'archivio si blocca, chiudi anche la connessione SQLCipher.
 pub struct KeyStore {
     inner: Mutex<Option<Session>>,
-    idle_timeout: Duration,
+    /// Millisecondi; atomico così si cambia dalle impostazioni senza bloccare nessuno.
+    idle_timeout_ms: AtomicU64,
 }
 
 impl KeyStore {
     pub fn new(idle_timeout: Duration) -> Self {
-        Self { inner: Mutex::new(None), idle_timeout }
+        Self { inner: Mutex::new(None), idle_timeout_ms: AtomicU64::new(millis(idle_timeout)) }
+    }
+
+    /// Nuovo timeout di inattività, valido da subito (anche per la sessione in corso).
+    pub fn set_idle_timeout(&self, d: Duration) {
+        self.idle_timeout_ms.store(millis(d), Ordering::Relaxed);
+    }
+
+    pub fn idle_timeout(&self) -> Duration {
+        Duration::from_millis(self.idle_timeout_ms.load(Ordering::Relaxed))
     }
 
     pub(super) fn guard(&self) -> MutexGuard<'_, Option<Session>> {
@@ -39,7 +50,7 @@ impl KeyStore {
     pub fn keys(&self) -> Result<Keys> {
         let mut g = self.guard();
         let expired = match g.as_ref() {
-            Some(s) => s.last_activity.elapsed() >= self.idle_timeout,
+            Some(s) => s.last_activity.elapsed() >= self.idle_timeout(),
             None => return Err(CryptoError::Locked),
         };
         if expired {
@@ -54,7 +65,7 @@ impl KeyStore {
     /// Non conta come attività.
     pub fn is_unlocked(&self) -> bool {
         let mut g = self.guard();
-        let expired = matches!(g.as_ref(), Some(s) if s.last_activity.elapsed() >= self.idle_timeout);
+        let expired = matches!(g.as_ref(), Some(s) if s.last_activity.elapsed() >= self.idle_timeout());
         if expired {
             *g = None;
         }
@@ -64,10 +75,14 @@ impl KeyStore {
     /// Da chiamare periodicamente. Restituisce true se ha appena bloccato la sessione.
     pub fn expire_if_idle(&self) -> bool {
         let mut g = self.guard();
-        let expired = matches!(g.as_ref(), Some(s) if s.last_activity.elapsed() >= self.idle_timeout);
+        let expired = matches!(g.as_ref(), Some(s) if s.last_activity.elapsed() >= self.idle_timeout());
         if expired {
             *g = None;
         }
         expired
     }
+}
+
+fn millis(d: Duration) -> u64 {
+    u64::try_from(d.as_millis()).unwrap_or(u64::MAX).max(1)
 }

@@ -5,6 +5,9 @@ import type { AuditExportResult, CommandError } from "../api/types";
 import { DateField } from "../components/DateField";
 import { todayIso } from "../dates";
 import { useSession } from "../session/SessionContext";
+import { ExportLogsBlock, QuarantineBlock, SystemInfoBlock, VerifyArchiveBlock } from "./settings/AdvancedBlocks";
+import { PreferencesBlock } from "./settings/SecurityBlocks";
+import { AuditStatusBlock, BackupStatusBlock } from "./settings/StatusBlocks";
 
 const MIN_CHARS = 10;
 
@@ -123,6 +126,7 @@ function AuditExport() {
         con Excel. Contiene solo identificativi, non nomi: per un controllo si confrontano con l'archivio. Lascia vuote le
         date per avere tutto il registro.
       </p>
+      <AuditStatusBlock />
       <div className="date-range">
         <DateField id="audit-from" label="Dal" value="" onChange={setFrom} optional showError={showDateErrors} />
         <DateField id="audit-to" label="Al" value="" onChange={setTo} optional showError={showDateErrors} />
@@ -214,13 +218,25 @@ function RecoveryKey() {
   );
 }
 
-export function SettingsScreen() {
+export function SettingsScreen({ onOpenPatient }: { onOpenPatient: (id: string) => void }) {
   return (
     <section className="settings">
       <h1>Impostazioni</h1>
+      <BackupStatusBlock />
       <ChangePassword />
       <RecoveryKey />
+      <PreferencesBlock />
       <AuditExport />
+      <details className="advanced">
+        <summary>
+          <h2>Avanzate</h2>
+          <span className="hint">Verifica dell'archivio, quarantena, log per l'assistenza</span>
+        </summary>
+        <VerifyArchiveBlock onOpenPatient={onOpenPatient} />
+        <QuarantineBlock />
+        <ExportLogsBlock />
+        <SystemInfoBlock />
+      </details>
     </section>
   );
 }

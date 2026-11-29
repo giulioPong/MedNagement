@@ -49,6 +49,13 @@ documents[documents.length - 1].deletedAt = daysAgo(12);
 withPatient.add("d8");
 documents.find((d) => d.id === "d3")!.deletedAt = daysAgo(25);
 
+const prefs = { idleTimeoutMinutes: 15, fontScale: "normal" as "normal" | "large" };
+const audit = { ok: true, message: null as string | null, checkedAtMs: Date.now() - 40 * 60_000, events: 1287 };
+const quarantine = [
+  { name: "7c9e6679-7425-40de-944b-e07fc1f90ae7.enc", encryptedBytes: 2_310_000, modifiedMs: Date.now() - 5 * 86_400_000, kind: "jpg", readable: true },
+  { name: "16fd2706-8baf-433b-82eb-8c7fada847da.enc", encryptedBytes: 190_000, modifiedMs: Date.now() - 5 * 86_400_000, kind: "pdf", readable: true },
+];
+
 const listeners = new Map<string, Set<(p: unknown) => void>>();
 
 function fail(code: CommandError["code"], message: string, detail?: string): never {
@@ -70,7 +77,7 @@ function checkCf(cf: unknown, exceptId?: string): string | null {
 
 export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}): Promise<T> {
   await wait(cmd === "unlock" || cmd === "setup_vault" ? 450 : cmd === "export_patient_zip" ? 900 : 60);
-  if (!["status", "setup_vault", "unlock", "lock_vault", "recover_vault"].includes(cmd)) requireUnlocked();
+  if (!["status", "setup_vault", "unlock", "lock_vault", "recover_vault", "get_preferences"].includes(cmd)) requireUnlocked();
   const ok = undefined as T;
   switch (cmd) {
     case "status":
@@ -282,6 +289,70 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       }
       return report as T;
     }
+    case "get_preferences":
+      return { ...prefs } as T;
+    case "set_preferences": {
+      const p = a.preferences as typeof prefs;
+      if (![5, 10, 15, 30].includes(p.idleTimeoutMinutes)) fail("INVALID_INPUT", "Tempo di blocco non valido.");
+      Object.assign(prefs, p);
+      return { ...prefs } as T;
+    }
+    case "backup_status":
+      // `?backupko` simula un backup notturno fallito
+      return {
+        lastSnapshotMs: Date.now() - 12 * 60_000,
+        lastBackup: params.has("backupko")
+          ? { atMs: Date.now() - 3 * 86_400_000, ok: false, message: "ERRORE cartella di staging non accessibile (dopo 12 ms)" }
+          : { atMs: Date.now() - 9 * 3_600_000, ok: true, message: "OK 1843200 byte (app chiusa, database attuale) in 410 ms" },
+      } as T;
+    case "audit_status":
+      return audit as T;
+    case "verify_audit_now":
+      await wait(500);
+      audit.checkedAtMs = Date.now();
+      return { ...audit } as T;
+    case "system_info":
+      return { appVersion: "0.1.0", schemaVersion: 2, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" } as T;
+    case "verify_archive": {
+      const list = documents;
+      for (let i = 1; i <= list.length; i++) {
+        await wait(250);
+        listeners.get("verify-progress")?.forEach((h) => h({ done: i, total: list.length }));
+      }
+      const broken = documents.find((d) => d.id === "d2")!;
+      const p = findPatient(broken.patientId);
+      return {
+        checked: list.length,
+        bytes: list.reduce((n, d) => n + d.sizeBytes, 0),
+        problems: params.has("rotto")
+          ? [{ documentId: broken.id, patientId: p.id, patientName: `${p.lastName} ${p.firstName}`, filename: broken.originalFilename, inTrash: false, problem: "corrupted" }]
+          : [],
+        orphans: 0,
+        quarantined: quarantine.length,
+      } as T;
+    }
+    case "list_quarantine":
+      return quarantine.map((q) => ({ ...q })) as T;
+    case "open_quarantined": {
+      const q = quarantine.find((x) => x.name === a.name) ?? fail("NOT_FOUND", "Elemento non trovato.");
+      return (q.kind === "pdf" ? fakePdf("Documento recuperato") : await fakeRadiograph("Recuperato dalla quarantena")) as T;
+    }
+    case "restore_quarantined": {
+      const i = quarantine.findIndex((x) => x.name === a.name);
+      if (i < 0) fail("NOT_FOUND", "Elemento non trovato.");
+      const name = String(a.filename ?? "").trim();
+      if (!name) fail("INVALID_INPUT", "Scrivi un nome per il documento.");
+      const q = quarantine[i];
+      const filename = name.includes(".") || !q.kind ? name : `${name}.${q.kind}`;
+      const mime = q.kind === "pdf" ? "application/pdf" : q.kind === "dcm" ? "application/dicom" : "image/jpeg";
+      const id = q.name.slice(0, 36);
+      documents.push(doc(id, String(a.patientId), filename, mime, a.category as DocumentInfo["categoryTag"], q.encryptedBytes, new Date().toISOString()));
+      quarantine.splice(i, 1);
+      return id as T;
+    }
+    case "export_logs":
+      await wait(300);
+      return 12 as T;
     case "open_document": {
       const d = documents.find((x) => x.id === a.id && !x.deletedAt) ?? fail("NOT_FOUND", "Elemento non trovato.");
       return (d.mimeType === "application/pdf" ? fakePdf(d.originalFilename) : await fakeRadiograph(d.originalFilename)) as T;

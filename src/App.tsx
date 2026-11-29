@@ -95,7 +95,7 @@ function UnlockedApp() {
       content = <ImportWizard onOpenPatient={openPatient} />;
       break;
     case "settings":
-      content = <SettingsScreen />;
+      content = <SettingsScreen onOpenPatient={openPatient} />;
       break;
   }
   const current = sectionOf(view);

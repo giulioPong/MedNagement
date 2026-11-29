@@ -49,6 +49,31 @@ pub fn conversion_for(mime: &str, bytes: &[u8]) -> Option<Convert> {
     }
 }
 
+/// Estensione dal contenuto (per i file in quarantena, che hanno perso nome e tipo).
+pub fn sniff_ext(head: &[u8]) -> Option<&'static str> {
+    if head.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        Some("jpg")
+    } else if head.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
+        Some("png")
+    } else if head.starts_with(b"%PDF") {
+        Some("pdf")
+    } else if is_tiff(head) {
+        Some("tif")
+    } else if is_dicom(head) {
+        Some("dcm")
+    } else if head.starts_with(b"BM") {
+        Some("bmp")
+    } else if head.starts_with(b"GIF8") {
+        Some("gif")
+    } else if head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WEBP") {
+        Some("webp")
+    } else if head.starts_with(b"solid ") {
+        Some("stl")
+    } else {
+        None
+    }
+}
+
 pub fn is_dicom(bytes: &[u8]) -> bool {
     bytes.get(128..132) == Some(b"DICM")
 }

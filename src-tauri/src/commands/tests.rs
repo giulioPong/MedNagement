@@ -1148,3 +1148,190 @@ fn archivio_senza_chiave_di_recupero() {
     assert!(c.status().has_recovery);
     fs::remove_dir_all(dir).ok();
 }
+
+// ── impostazioni ──
+
+#[test]
+fn preferenze_validate_e_applicate_subito() {
+    let (dir, c) = core();
+    assert_eq!(c.get_preferences(), Preferences::default());
+    assert_eq!(c.get_preferences().idle_timeout_minutes, 15);
+    // ad archivio bloccato non si cambiano
+    let p = Preferences { idle_timeout_minutes: 5, font_scale: FontScale::Large };
+    assert_eq!(code(c.set_preferences(p.clone())), ErrorCode::Locked);
+    c.setup_vault(PW).unwrap();
+    assert_eq!(c.set_preferences(p.clone()).unwrap(), p);
+    assert_eq!(c.keystore.idle_timeout(), Duration::from_secs(5 * 60));
+    assert_eq!(c.get_preferences(), p);
+    // solo le scelte offerte
+    let bad = Preferences { idle_timeout_minutes: 0, font_scale: FontScale::Normal };
+    assert_eq!(code(c.set_preferences(bad)), ErrorCode::InvalidInput);
+    // un file modificato a mano non disattiva il blocco
+    fs::write(dir.join(PREFERENCES_FILE), r#"{"idleTimeoutMinutes": 100000, "fontScale": "large"}"#).unwrap();
+    assert_eq!(c.get_preferences().idle_timeout_minutes, 30);
+    fs::write(dir.join(PREFERENCES_FILE), r#"{"idleTimeoutMinutes": 0}"#).unwrap();
+    assert_eq!(c.get_preferences().idle_timeout_minutes, 5);
+    fs::write(dir.join(PREFERENCES_FILE), "non è json").unwrap();
+    assert_eq!(c.get_preferences(), Preferences::default());
+    // all'avvio si applica il file
+    fs::write(dir.join(PREFERENCES_FILE), r#"{"idleTimeoutMinutes": 10}"#).unwrap();
+    let c2 = AppCore::new(&dir.join("vault"), &dir.join("gestionale.db"), Duration::from_secs(1)).unwrap().with_saved_preferences();
+    assert_eq!(c2.keystore.idle_timeout(), Duration::from_secs(10 * 60));
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn stato_di_backup_registro_e_sistema() {
+    let (dir, c) = core();
+    let c = c.with_snapshot_dir(&dir.join("backup-staging"));
+    c.setup_vault(PW).unwrap();
+    let b = c.backup_status().unwrap();
+    assert_eq!(b.last_backup, None, "nessun backup notturno ancora");
+    c.lock().unwrap(); // il blocco scrive lo snapshot
+    assert_eq!(code(c.backup_status()), ErrorCode::Locked);
+    c.unlock(PW).unwrap();
+    assert!(c.backup_status().unwrap().last_snapshot_ms.is_some());
+    fs::write(
+        dir.join(crate::backup::LAST_BACKUP_FILE),
+        r#"{"atMs": 1764370000000, "ok": false, "message": "ERRORE disco pieno"}"#,
+    )
+    .unwrap();
+    let last = c.backup_status().unwrap().last_backup.unwrap();
+    assert!(!last.ok && last.at_ms == 1_764_370_000_000);
+
+    let a = c.audit_status().unwrap().expect("verificato allo sblocco");
+    assert!(a.ok && a.events.is_some(), "{a:?}");
+    let pid = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    c.get_patient(&pid).unwrap();
+    let again = c.verify_audit_now().unwrap();
+    assert!(again.ok && again.events.unwrap() > a.events.unwrap());
+    assert!(again.checked_at_ms >= a.checked_at_ms);
+
+    let info = c.system_info().unwrap();
+    assert_eq!(info.schema_version, 2);
+    assert_eq!(info.app_version, env!("CARGO_PKG_VERSION"));
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn verifica_completa_trova_file_rovinati_e_mancanti() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let mut paths = vec![];
+    for i in 0..3 {
+        let f = dir.join(format!("rx{i}.jpg"));
+        fs::write(&f, data(3000 + i)).unwrap();
+        paths.push(s(&f));
+    }
+    c.upload_documents(&pid, &paths, "Endorale", |_, _| {}).unwrap();
+    let docs = c.list_documents(&pid, None).unwrap();
+    let mut seen = vec![];
+    let r = c.verify_archive(|done, total| seen.push((done, total))).unwrap();
+    assert_eq!((r.checked, r.problems.len(), r.orphans), (3, 0, 0));
+    assert_eq!(seen.last(), Some(&(3, 3)));
+
+    // un file rovinato a metà e uno sparito
+    let enc = |id: &str| dir.join("vault").join(format!("{id}.enc"));
+    let mut bytes = fs::read(enc(&docs[0].id)).unwrap();
+    let mid = bytes.len() / 2;
+    bytes[mid] ^= 0xFF;
+    fs::write(enc(&docs[0].id), bytes).unwrap();
+    fs::remove_file(enc(&docs[1].id)).unwrap();
+    let r = c.verify_archive(|_, _| {}).unwrap();
+    assert_eq!(r.checked, 3);
+    let mut found: Vec<_> = r.problems.iter().map(|p| (p.document_id.clone(), p.problem)).collect();
+    found.sort();
+    let mut want = vec![(docs[0].id.clone(), "corrupted"), (docs[1].id.clone(), "missing")];
+    want.sort();
+    assert_eq!(found, want);
+    assert!(r.problems.iter().all(|p| p.patient_name == "Rossi Mario"));
+
+    // una manutenzione in corso: niente seconda verifica in parallelo
+    {
+        let _m = c.maintenance_lock.lock().unwrap();
+        assert_eq!(code(c.verify_archive(|_, _| {})), ErrorCode::InvalidState);
+    }
+    c.lock().unwrap();
+    assert_eq!(code(c.verify_archive(|_, _| {})), ErrorCode::Locked);
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn quarantena_anteprima_e_reinserimento() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let a = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let b = c.create_patient("Anna", "Bianchi", "1975-01-02", None).unwrap();
+    let pdf = [b"%PDF-1.4\n".as_slice(), &data(4000)].concat();
+    let f = dir.join("consenso.pdf");
+    fs::write(&f, &pdf).unwrap();
+    c.upload_documents(&a, &[s(&f)], "Consenso", |_, _| {}).unwrap();
+    let id = c.list_documents(&a, None).unwrap()[0].id.clone();
+
+    // come dopo il ripristino di un DB vecchio: il file c'è, la riga no
+    c.with_db(|db| {
+        db.conn().execute("DELETE FROM documents WHERE id = ?1", rusqlite::params![id]).unwrap();
+        Ok(())
+    })
+    .unwrap();
+    let vault = dir.join("vault");
+    fs::rename(vault.join(format!("{id}.enc")), vault.join("quarantine").join(format!("{id}.enc"))).unwrap();
+    fs::write(vault.join("quarantine").join("leggimi.txt"), "non c'entra").unwrap();
+
+    let q = c.list_quarantine().unwrap();
+    assert_eq!(q.len(), 1, "solo i .enc");
+    assert_eq!((q[0].kind.as_deref(), q[0].readable), (Some("pdf"), true));
+    let name = q[0].name.clone();
+    assert_eq!(&c.open_quarantined(&name).unwrap()[..], &pdf[..]);
+    assert_eq!(code(c.open_quarantined("../vault.meta")), ErrorCode::InvalidInput);
+
+    // reinserito in un'altra scheda, con nome senza estensione: si aggiunge .pdf
+    assert_eq!(code(c.restore_quarantined(&name, &b, "  ", "Consenso")), ErrorCode::InvalidInput);
+    let new_id = c.restore_quarantined(&name, &b, "Consenso recuperato", "Consenso").unwrap();
+    assert_eq!(new_id, id);
+    assert!(c.list_quarantine().unwrap().is_empty());
+    let docs = c.list_documents(&b, None).unwrap();
+    assert_eq!(docs.len(), 1);
+    assert_eq!((docs[0].original_filename.as_str(), docs[0].mime_type.as_str()), ("Consenso recuperato.pdf", "application/pdf"));
+    assert_eq!(&c.open_document(&id).unwrap().1[..], &pdf[..]);
+    let restored: i64 = c
+        .with_db(|db| {
+            Ok(db
+                .conn()
+                .query_row(
+                    "SELECT count(*) FROM audit_log WHERE action = 'UPLOAD_FILE' AND details = 'from_quarantine=1'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap())
+        })
+        .unwrap();
+    assert_eq!(restored, 1);
+    let r = c.verify_archive(|_, _| {}).unwrap();
+    assert!(r.problems.is_empty() && r.quarantined == 0);
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn export_dei_log_in_zip() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let logs = dir.join(crate::logging::LOGS_DIR);
+    fs::create_dir_all(&logs).unwrap();
+    fs::write(logs.join("mednagement.2026-11-28.log"), "INFO avvio\n").unwrap();
+    fs::write(logs.join("mednagement.2026-11-29.log"), "INFO chiusura\n").unwrap();
+    let out = tmpdir();
+    let dest = out.join("log-assistenza.zip");
+    assert_eq!(c.export_logs(&dest).unwrap(), 2);
+    let mut zip = zip::ZipArchive::new(File::open(&dest).unwrap()).unwrap();
+    assert_eq!(zip.len(), 2);
+    let mut text = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name("mednagement.2026-11-29.log").unwrap(), &mut text).unwrap();
+    assert_eq!(text, "INFO chiusura\n");
+    // non sovrascrive, e non dentro l'archivio
+    assert_eq!(code(c.export_logs(&dest)), ErrorCode::AlreadyExists);
+    assert_eq!(code(c.export_logs(&dir.join("vault").join("x.zip"))), ErrorCode::InvalidInput);
+    fs::remove_dir_all(dir).ok();
+    fs::remove_dir_all(out).ok();
+}

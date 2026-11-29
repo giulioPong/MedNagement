@@ -287,7 +287,12 @@ impl AppCore {
         if !proceed() {
             return Ok(MaintenanceReport { quarantined_files: quarantined.len() as u32, interrupted: true, ..Default::default() });
         }
-        let purge = match self.trash_retention {
+        // di serie nessuna scadenza; il test può forzarla, altrimenti decide l'archivio (V2)
+        let retention = match self.trash_retention {
+            Some(days) => Some(days),
+            None => db.trash_retention_days()?,
+        };
+        let purge = match retention {
             Some(days) => self.storage.purge_expired_checked(&db, days, &proceed)?,
             None => {
                 // nulla si elimina da solo, ma un'eliminazione manuale interrotta va completata

@@ -151,6 +151,69 @@ fn migrazioni_idempotenti() {
 }
 
 #[test]
+fn aggiornamento_da_v1_a_v2_conserva_dati_e_audit() {
+    let dir = tmpdir();
+    let path = dir.join("v1.db");
+    let k = keys();
+    // database come lo creava la versione con il solo schema V1
+    let (pid, events) = {
+        let mut conn = Connection::open(&path).unwrap();
+        apply_key(&conn, &k).unwrap();
+        conn.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(())).unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        migrate_to(&mut conn, 1).unwrap();
+        let v: usize = conn.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+        assert_eq!(v, 1);
+        let no_settings: i64 = conn
+            .query_row("SELECT count(*) FROM sqlite_master WHERE name = 'settings'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(no_settings, 0);
+        let d = Db { conn, audit_key: Zeroizing::new(*k.audit_key()), actor: "admin".into() };
+        let pid = patient(&d, "Mario", "Rossi", "1980-05-12");
+        doc(&d, &pid, "Panoramica");
+        d.log_audit("VIEW_PATIENT", Some(&pid), None).unwrap();
+        let events = d.verify_audit_chain(None).unwrap();
+        assert_eq!(events, 3);
+        (pid, events)
+    };
+
+    // l'app nuova lo apre: la migrazione V2 parte da sola
+    let d = Db::open(&path, &k, "admin").unwrap();
+    let v: usize = d.conn.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+    assert_eq!(v, 2);
+    assert_eq!(d.get_patient(&pid).unwrap().last_name, "Rossi");
+    assert_eq!(d.list_documents(&pid, None).unwrap().len(), 1);
+    assert_eq!(d.verify_audit_chain(None).unwrap(), events, "catena dell'audit intatta");
+
+    // la tabella nuova funziona, e di serie nulla si elimina da solo
+    assert_eq!(d.trash_retention_days().unwrap(), None);
+    d.set_setting(SETTING_TRASH_RETENTION_DAYS, Some("90")).unwrap();
+    assert_eq!(d.trash_retention_days().unwrap(), Some(90));
+    d.set_setting(SETTING_TRASH_RETENTION_DAYS, Some("abc")).unwrap();
+    assert_eq!(d.trash_retention_days().unwrap(), None, "valore illeggibile: non si cancella niente");
+    d.set_setting(SETTING_TRASH_RETENTION_DAYS, None).unwrap();
+    assert_eq!(d.get_setting(SETTING_TRASH_RETENTION_DAYS).unwrap(), None);
+    assert!(d.set_setting("chiave_inventata", Some("1")).is_err());
+    // una nuova scrittura di audit si aggancia alla catena vecchia
+    d.log_audit("VIEW_PATIENT", Some(&pid), None).unwrap();
+    assert_eq!(d.verify_audit_chain(None).unwrap(), events + 1);
+    drop(d);
+
+    // riaprirlo non rifà nulla
+    let d = Db::open(&path, &k, "admin").unwrap();
+    assert_eq!(d.verify_audit_chain(None).unwrap(), events + 1);
+    drop(d);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn database_di_una_versione_piu_nuova_non_si_tocca() {
+    let mut d = db();
+    d.conn.pragma_update(None, "user_version", (MIGRATIONS.len() + 1) as i64).unwrap();
+    assert!(matches!(migrate(&mut d.conn), Err(DbError::InvalidState(_))));
+}
+
+#[test]
 fn migration_v1_congelata() {
     let h = hex(&Sha256::digest(MIGRATION_V1.replace("\r\n", "\n").as_bytes()));
     match FROZEN_V1_SHA256 {

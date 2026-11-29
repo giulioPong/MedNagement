@@ -41,8 +41,10 @@ mod upload;
 mod export;
 mod maintenance;
 mod recovery;
+mod integrity;
 
 pub use error::*;
+pub use integrity::*;
 use fsutil::*;
 
 // ───────── Storage ─────────

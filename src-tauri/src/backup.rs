@@ -34,6 +34,35 @@ pub const LOCK_FILE: &str = "app.lock";
 pub const BACKUP_MARKER: &str = "backup.running";
 pub const CHECKPOINT_FILE: &str = "audit.checkpoint";
 const LOG_FILE: &str = "backup-db.log";
+/// Esito dell'ultimo `--backup-db`, nella cartella DATI (non nello staging, che può essere
+/// ovunque): l'app lo legge per mostrare lo stato del backup senza configurazione.
+pub const LAST_BACKUP_FILE: &str = "backup-last.json";
+
+/// Contenuto di `backup-last.json`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LastBackup {
+    /// Millisecondi dal 1970 (UTC).
+    pub at_ms: u64,
+    pub ok: bool,
+    /// Riga di esito, senza percorsi.
+    pub message: String,
+}
+
+impl LastBackup {
+    pub fn read(data_dir: &Path) -> Option<LastBackup> {
+        serde_json::from_slice(&fs::read(data_dir.join(LAST_BACKUP_FILE)).ok()?).ok()
+    }
+}
+
+fn record_last_backup(data_dir: &Path, ok: bool, message: &str) {
+    let at_ms = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+    let last = LastBackup { at_ms, ok, message: message.to_string() };
+    if let Ok(json) = serde_json::to_vec(&last) {
+        // best effort: il backup vero è già fatto (o fallito) e registrato nel log
+        let _ = write_atomic(&data_dir.join(LAST_BACKUP_FILE), &json);
+    }
+}
 
 /// Codici di uscita di `--backup-db`, per lo scheduler.
 pub mod exit {
@@ -342,11 +371,15 @@ pub fn cli_main(args: &[String]) -> Option<i32> {
                     None => "app aperta, snapshot dell'app".to_string(),
                 },
             };
-            log_line(&staging, &format!("OK {} byte ({how}) in {ms} ms", o.bytes));
+            let line = format!("OK {} byte ({how}) in {ms} ms", o.bytes);
+            log_line(&staging, &line);
+            record_last_backup(&data_dir, true, &line);
             Some(exit::OK)
         }
         Err(e) => {
-            log_line(&staging, &format!("ERRORE {e} (dopo {ms} ms)"));
+            let line = format!("ERRORE {e} (dopo {ms} ms)");
+            log_line(&staging, &line);
+            record_last_backup(&data_dir, false, &line);
             Some(exit::FAILED)
         }
     }

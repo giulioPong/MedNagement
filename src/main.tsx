@@ -14,6 +14,9 @@ window.addEventListener("contextmenu", (e) => {
   e.preventDefault();
 });
 
+// Dimensione del testo scelta nelle Impostazioni: vale anche per la schermata della password.
+void import("./preferences").then((m) => m.applySavedPreferences());
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <App />
