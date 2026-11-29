@@ -43,6 +43,11 @@
       "nsis": {
         "installMode": "currentUser"
       }
+    },
+    "resources": {
+      "../LICENSE": "LICENSE.txt",
+      "../NOTICE": "NOTICE.txt",
+      "../THIRD-PARTY-NOTICES.txt": "THIRD-PARTY-NOTICES.txt"
     }
   },
   "plugins": {

@@ -482,6 +482,27 @@ pub async fn install_update(app: AppHandle, core: Core<'_>) -> Res<()> {
     Ok(())
 }
 
+// ───────── licenze ─────────
+
+/// Testo della licenza di MedNagement (`license`) o degli avvisi di terze parti (`notices`),
+/// installati come risorse accanto all'eseguibile. Nessun dato dell'archivio: leggibile sempre.
+#[tauri::command]
+pub async fn read_license(app: AppHandle, which: String) -> Res<String> {
+    let name = match which.as_str() {
+        "license" => "LICENSE.txt",
+        "notices" => "THIRD-PARTY-NOTICES.txt",
+        _ => return Err(CommandError::invalid("Documento sconosciuto.")),
+    };
+    let path = app
+        .path()
+        .resolve(name, tauri::path::BaseDirectory::Resource)
+        .map_err(|_| CommandError::new(ErrorCode::NotFound, "Testo della licenza non trovato."))?;
+    blocking("read_license", move || {
+        fs::read_to_string(&path).map_err(|_| CommandError::new(ErrorCode::NotFound, "Testo della licenza non trovato."))
+    })
+    .await
+}
+
 // ───────── impostazioni ─────────
 
 /// Leggibili anche ad archivio bloccato (dimensione del testo nella schermata della password).
@@ -724,6 +745,7 @@ pub fn run() {
             restore_quarantined,
             export_logs,
             check_update,
+            read_license,
             install_update,
         ])
         .build(tauri::generate_context!())

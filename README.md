@@ -13,6 +13,7 @@ Schede dei pazienti, radiografie, consensi e preventivi in un unico posto: tutto
 ![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
 ![SQLCipher](https://img.shields.io/badge/SQLCipher-AES--256-4FC4A3)
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)
+[![Licenza Apache 2.0](https://img.shields.io/badge/licenza-Apache%202.0-D22128?logo=apache&logoColor=white)](LICENSE)
 
 </div>
 
@@ -160,3 +161,9 @@ Le release sono installer NSIS per utente (nessun permesso di amministratore), f
 Lo script controlla che la versione coincida in `tauri.conf.json`, `Cargo.toml` e `package.json`, chiede la password della chiave senza salvarla, compila, firma e genera `latest.json`. Con `-Publish`, e dopo conferma, pubblica la release su GitHub: le copie installate la vedranno come aggiornamento. Le note finiscono in un file pubblico: mai nomi di persone o dello studio.
 
 Prima di aggiornare lo schema del database l'app salva da sola una copia cifrata (`gestionale.db.pre-vN`): se una versione nuova avesse un problema, quella precedente può ancora aprire i dati.
+
+## Licenza
+
+MedNagement è distribuito con licenza [Apache 2.0](LICENSE). Copyright e attribuzioni sono in [NOTICE](NOTICE).
+
+L'app include componenti di terze parti (librerie Rust e npm, SQLCipher, OpenSSL, il carattere Atkinson Hyperlegible), ognuno con la propria licenza. L'elenco completo con i testi è in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt): si genera con `node scripts/third-party-notices.mjs`, viene installato insieme all'app e si legge da **Impostazioni → Avanzate → Licenze di terze parti**.

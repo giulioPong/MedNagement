@@ -1424,6 +1424,25 @@ details.advanced > summary::-webkit-details-marker {
   height: 70vh;
 }
 
+.license-dialog {
+  width: min(94vw, 56rem);
+}
+
+.license-text {
+  max-height: 60vh;
+  overflow: auto;
+  margin: 0;
+  padding: 1rem;
+  background: var(--bg-input);
+  border: 1px solid var(--linea);
+  border-radius: var(--raggio-piccolo);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .update-notes {
   margin: 0.5rem 0 0;
   white-space: pre-line;

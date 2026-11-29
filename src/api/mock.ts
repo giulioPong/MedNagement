@@ -77,7 +77,7 @@ function checkCf(cf: unknown, exceptId?: string): string | null {
 
 export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}): Promise<T> {
   await wait(cmd === "unlock" || cmd === "setup_vault" ? 450 : cmd === "export_patient_zip" ? 900 : 60);
-  if (!["status", "setup_vault", "unlock", "lock_vault", "recover_vault", "get_preferences"].includes(cmd)) requireUnlocked();
+  if (!["status", "setup_vault", "unlock", "lock_vault", "recover_vault", "get_preferences", "read_license"].includes(cmd)) requireUnlocked();
   const ok = undefined as T;
   switch (cmd) {
     case "status":
@@ -369,6 +369,10 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       listeners.get("vault-locked")?.forEach((h) => h(null));
       return ok;
     }
+    case "read_license":
+      return (a.which === "license"
+        ? "                                 Apache License\n                           Version 2.0, January 2004\n\n[simulazione: nell'app c'è il testo completo]"
+        : "MedNagement - Avvisi e licenze di terze parti\n\n[simulazione: nell'app ci sono tutti i componenti]\n\nreact 19 (pacchetto npm) - MIT\ntauri 2 (crate Rust) - Apache-2.0 OR MIT") as T;
     case "export_logs":
       await wait(300);
       return 12 as T;

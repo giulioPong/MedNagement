@@ -433,8 +433,62 @@ export function ExportLogsBlock() {
   );
 }
 
+/** Testo di una licenza in una finestra, solo lettura. */
+function LicenseDialog({ which, onClose }: { which: "license" | "notices"; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [text, setText] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) d.showModal();
+    return () => d?.close();
+  }, []);
+  useEffect(() => {
+    api.readLicense(which).then(setText, (e: CommandError) => setError(e.message));
+  }, [which]);
+
+  const title = which === "license" ? "Licenza di MedNagement" : "Licenze di terze parti";
+  return (
+    <dialog
+      ref={ref}
+      className="dialog license-dialog"
+      aria-labelledby="license-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+    >
+      <h2 id="license-title">{title}</h2>
+      <div className="dialog-body">
+        {error && (
+          <p className="callout danger" role="alert">
+            {error}
+          </p>
+        )}
+        {!text && !error && (
+          <p aria-busy="true">
+            <span className="spinner" aria-hidden="true" /> Apertura…
+          </p>
+        )}
+        {text && (
+          <pre className="license-text" tabIndex={0}>
+            {text}
+          </pre>
+        )}
+      </div>
+      <div className="dialog-actions">
+        <button type="button" className="button" onClick={onClose} autoFocus>
+          Chiudi
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
 export function SystemInfoBlock() {
   const [info, setInfo] = useState<SystemInfo | null>(null);
+  const [license, setLicense] = useState<"license" | "notices" | null>(null);
   useEffect(() => {
     api.systemInfo().then(setInfo, () => setInfo(null));
   }, []);
@@ -449,7 +503,18 @@ export function SystemInfoBlock() {
         <dd>{info.schemaVersion}</dd>
         <dt>Cartella dei dati</dt>
         <dd className="path">{info.dataDir}</dd>
+        <dt>Licenza</dt>
+        <dd>Apache 2.0</dd>
       </dl>
+      <div className="row">
+        <button type="button" className="button" onClick={() => setLicense("license")}>
+          Licenza di MedNagement
+        </button>
+        <button type="button" className="button" onClick={() => setLicense("notices")}>
+          Licenze di terze parti
+        </button>
+      </div>
+      {license && <LicenseDialog which={license} onClose={() => setLicense(null)} />}
     </section>
   );
 }

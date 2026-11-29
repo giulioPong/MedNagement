@@ -98,6 +98,8 @@ export const api = {
   checkUpdate: () => call<UpdateInfo | null>("check_update"),
   /** Scarica, verifica la firma, chiude l'archivio e avvia l'installer: l'app si riapre aggiornata. */
   installUpdate: () => call<void>("install_update"),
+  /** Licenza di MedNagement o avvisi di terze parti (testo). */
+  readLicense: (which: "license" | "notices") => call<string>("read_license", { which }),
 };
 
 /** Eventi emessi da Rust. */

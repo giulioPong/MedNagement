@@ -4,10 +4,11 @@
 
 .DESCRIPTION
   1. Controlla che la versione coincida in tauri.conf.json, Cargo.toml e package.json.
-  2. Chiede la password della chiave privata (non viene salvata: vale solo per questo processo).
-  3. Esegue `npm run tauri build`, che firma l'installer con la chiave privata.
-  4. Scrive latest.json accanto all'installer, con la firma e l'indirizzo su GitHub Releases.
-  5. Solo con -Publish: crea la release vX.Y.Z su GitHub con installer e latest.json.
+  2. Rigenera THIRD-PARTY-NOTICES.txt (incluso nell'installer).
+  3. Chiede la password della chiave privata (non viene salvata: vale solo per questo processo).
+  4. Esegue `npm run tauri build`, che firma l'installer con la chiave privata.
+  5. Scrive latest.json accanto all'installer, con la firma e l'indirizzo su GitHub Releases.
+  6. Solo con -Publish: crea la release vX.Y.Z su GitHub con installer e latest.json.
 
   Le note di rilascio finiscono in latest.json (pubblico): niente nomi di persone o dello studio.
 
@@ -41,6 +42,13 @@ if (git status --porcelain) {
   Write-Warning "Ci sono modifiche non committate: la release non corrisponderà a un commit preciso."
 }
 Write-Host "Release MedNagement $version" -ForegroundColor Cyan
+
+# avvisi di terze parti aggiornati alle dipendenze di questa build (finiscono nell'installer)
+node scripts/third-party-notices.mjs
+if ($LASTEXITCODE -ne 0) { throw "Generazione degli avvisi di terze parti non riuscita." }
+if (git status --porcelain THIRD-PARTY-NOTICES.txt) {
+  Write-Warning "THIRD-PARTY-NOTICES.txt è cambiato: committalo insieme alla release."
+}
 
 # ── chiave privata e password solo in questo processo ──
 $secure = Read-Host "Password della chiave di firma" -AsSecureString
