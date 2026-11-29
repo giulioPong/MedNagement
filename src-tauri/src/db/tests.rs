@@ -201,12 +201,12 @@ fn aggiornamento_da_v1_a_v2_conserva_dati_e_audit() {
 
     // la tabella nuova funziona, e di serie nulla si elimina da solo
     assert_eq!(d.trash_retention_days().unwrap(), None);
-    d.set_setting(SETTING_TRASH_RETENTION_DAYS, Some("90")).unwrap();
+    d.set_setting(settings::SETTING_TRASH_RETENTION_DAYS, Some("90")).unwrap();
     assert_eq!(d.trash_retention_days().unwrap(), Some(90));
-    d.set_setting(SETTING_TRASH_RETENTION_DAYS, Some("abc")).unwrap();
+    d.set_setting(settings::SETTING_TRASH_RETENTION_DAYS, Some("abc")).unwrap();
     assert_eq!(d.trash_retention_days().unwrap(), None, "valore illeggibile: non si cancella niente");
-    d.set_setting(SETTING_TRASH_RETENTION_DAYS, None).unwrap();
-    assert_eq!(d.get_setting(SETTING_TRASH_RETENTION_DAYS).unwrap(), None);
+    d.set_setting(settings::SETTING_TRASH_RETENTION_DAYS, None).unwrap();
+    assert_eq!(d.get_setting(settings::SETTING_TRASH_RETENTION_DAYS).unwrap(), None);
     assert!(d.set_setting("chiave_inventata", Some("1")).is_err());
     // una nuova scrittura di audit si aggancia alla catena vecchia
     d.log_audit("VIEW_PATIENT", Some(&pid), None).unwrap();

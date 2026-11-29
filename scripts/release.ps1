@@ -1,0 +1,98 @@
+<#
+.SYNOPSIS
+  Build di release firmata di MedNagement: installer NSIS, firma per l'updater e latest.json.
+
+.DESCRIPTION
+  1. Controlla che la versione coincida in tauri.conf.json, Cargo.toml e package.json.
+  2. Chiede la password della chiave privata (non viene salvata: vale solo per questo processo).
+  3. Esegue `npm run tauri build`, che firma l'installer con la chiave privata.
+  4. Scrive latest.json accanto all'installer, con la firma e l'indirizzo su GitHub Releases.
+  5. Solo con -Publish: crea la release vX.Y.Z su GitHub con installer e latest.json.
+
+  Le note di rilascio finiscono in latest.json (pubblico): niente nomi di persone o dello studio.
+
+.EXAMPLE
+  .\scripts\release.ps1 -Notes "Prima versione"
+.EXAMPLE
+  .\scripts\release.ps1 -Notes "- Anteprima TIFF più veloce" -Publish
+#>
+param(
+  [Parameter(Mandatory = $true)][string]$Notes,
+  [string]$KeyPath = (Join-Path $env:USERPROFILE ".tauri\mednagement.key"),
+  [string]$Repo = "giulioPong/MedNagement",
+  [switch]$Publish
+)
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+# ── versione, uguale ovunque ──
+$conf = Get-Content "src-tauri\tauri.conf.json" -Raw | ConvertFrom-Json
+$version = $conf.version
+$pkg = (Get-Content "package.json" -Raw | ConvertFrom-Json).version
+$cargo = (Select-String -Path "src-tauri\Cargo.toml" -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+if ($pkg -ne $version -or $cargo -ne $version) {
+  throw "Versioni diverse: tauri.conf.json $version, package.json $pkg, Cargo.toml $cargo. Allineale prima della release."
+}
+if (-not $conf.plugins.updater.pubkey) { throw "Manca la chiave pubblica in plugins.updater.pubkey." }
+if (-not (Test-Path $KeyPath)) { throw "Chiave privata non trovata: $KeyPath" }
+if (git status --porcelain) {
+  Write-Warning "Ci sono modifiche non committate: la release non corrisponderà a un commit preciso."
+}
+Write-Host "Release MedNagement $version" -ForegroundColor Cyan
+
+# ── chiave privata e password solo in questo processo ──
+$secure = Read-Host "Password della chiave di firma" -AsSecureString
+$bstr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+try {
+  $env:TAURI_SIGNING_PRIVATE_KEY = Get-Content $KeyPath -Raw
+  $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($bstr)
+  npm run tauri build
+  if ($LASTEXITCODE -ne 0) { throw "Build non riuscita (codice $LASTEXITCODE)." }
+} finally {
+  [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($bstr)
+  Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY, Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
+}
+
+# ── installer, firma, latest.json ──
+$nsis = "src-tauri\target\release\bundle\nsis"
+$exe = Get-ChildItem $nsis -Filter "*_${version}_x64-setup.exe" | Select-Object -First 1
+if (-not $exe) { throw "Installer della versione $version non trovato in $nsis." }
+$sigPath = "$($exe.FullName).sig"
+if (-not (Test-Path $sigPath)) { throw "Firma non trovata: $sigPath" }
+$assetName = $exe.Name -replace ' ', '.'  # GitHub sostituisce gli spazi nei nomi degli allegati
+$latest = [ordered]@{
+  version   = $version
+  notes     = $Notes
+  pub_date  = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+  platforms = [ordered]@{
+    "windows-x86_64" = [ordered]@{
+      signature = (Get-Content $sigPath -Raw).Trim()
+      url       = "https://github.com/$Repo/releases/download/v$version/$assetName"
+    }
+  }
+}
+$latestPath = Join-Path $nsis "latest.json"
+# UTF-8 SENZA BOM: il lettore JSON dell'updater rifiuta il BOM che PowerShell 5.1 aggiungerebbe
+[IO.File]::WriteAllText((Join-Path $root $latestPath), ($latest | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding $false))
+$hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
+
+Write-Host ""
+Write-Host "Installer: $($exe.FullName)" -ForegroundColor Green
+Write-Host "  $([math]::Round($exe.Length / 1MB, 1)) MB, SHA-256 $hash"
+Write-Host "Firma:     $sigPath"
+Write-Host "latest.json: $latestPath"
+
+if (-not $Publish) {
+  Write-Host ""
+  Write-Host "Per pubblicare (le copie installate la vedranno come aggiornamento):"
+  Write-Host "  gh release create v$version `"$($exe.FullName)`" `"$latestPath`" --repo $Repo --title `"MedNagement $version`" --notes `"$Notes`""
+  exit 0
+}
+
+$answer = Read-Host "Pubblicare la release v$version su github.com/$Repo? Le copie installate la scaricheranno. (s/N)"
+if ($answer -notmatch '^[sS]') { Write-Host "Non pubblicata."; exit 0 }
+gh release create "v$version" $exe.FullName $latestPath --repo $Repo --title "MedNagement $version" --notes $Notes
+if ($LASTEXITCODE -ne 0) { throw "Pubblicazione non riuscita." }
+Write-Host "Pubblicata: https://github.com/$Repo/releases/tag/v$version" -ForegroundColor Green
