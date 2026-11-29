@@ -33,6 +33,15 @@ rusqlite = { version = "0.32", features = ["bundled-sqlcipher-vendored-openssl",
 zip = { version = "0.6", default-features = false, features = ["deflate"] }
 tauri-plugin-dialog = "2"
 
+[target.'cfg(windows)'.dependencies]
+# Solo per il blocco con Win+L e sospensione (session_watcher.rs); stessa versione già usata da Tauri.
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_LibraryLoader",
+    "Win32_System_RemoteDesktop",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]

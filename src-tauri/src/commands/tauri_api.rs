@@ -9,7 +9,8 @@
 //! pub fn run() { commands::tauri_api::run() }
 //! ```
 //!
-//! Eventi verso il frontend: `vault-locked` (mostra subito la Lock Screen),
+//! Eventi verso il frontend: `vault-locked` (mostra subito la Lock Screen; arriva anche con
+//! Win+L, cambio utente e sospensione, vedi `session_watcher`),
 //! `upload-progress` e `import-progress` `{ done, total }` e `backup-error` `{ message }` (archivio bloccato,
 //! ma checkpoint o snapshot non salvati: va mostrato un avviso), `maintenance-report`
 //! (esito della manutenzione dopo lo sblocco: `failedFiles > 0` va segnalato) e
@@ -30,11 +31,15 @@
 
 use super::*;
 use crate::backup::{default_data_dir, InstanceLock, DB_FILE, STAGING_DIR, VAULT_DIR};
-use std::sync::Arc;
+use crate::session_watcher::SessionWatcher;
+use std::sync::{Arc, Mutex};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
 type Core<'a> = State<'a, Arc<AppCore>>;
+
+/// Il watcher di sessione, fermato su `RunEvent::Exit`.
+struct WatcherSlot(Mutex<Option<SessionWatcher>>);
 
 const IDLE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 const WATCH_INTERVAL: Duration = Duration::from_secs(5);
@@ -358,6 +363,26 @@ pub fn run() {
             );
             app.manage(core.clone());
 
+            // Win+L, cambio utente, sospensione: si blocca subito, senza aspettare l'inattività.
+            let watcher = {
+                let core = core.clone();
+                let handle = app.handle().clone();
+                SessionWatcher::start(Box::new(move |trigger| match core.lock() {
+                    Ok(true) => {
+                        if cfg!(debug_assertions) {
+                            eprintln!("[dms] archivio bloccato: {}", trigger.as_str());
+                        }
+                        let _ = handle.emit("vault-locked", ());
+                    }
+                    Ok(false) => {} // già bloccato (es. Win+L e poi sospensione)
+                    Err(e) => {
+                        let _ = handle.emit("vault-locked", ());
+                        emit_backup_error(&handle, &e);
+                    }
+                }))
+            };
+            app.manage(WatcherSlot(Mutex::new(watcher)));
+
             // Blocco per inattività e snapshot periodico: il thread non tocca l'interfaccia,
             // si limita a chiudere la sessione ed emettere un evento.
             let handle = app.handle().clone();
@@ -430,6 +455,13 @@ pub fn run() {
             RunEvent::Exit => "Exit",
             _ => return,
         };
+        if let RunEvent::Exit = event {
+            if let Some(slot) = handle.try_state::<WatcherSlot>() {
+                if let Some(w) = slot.0.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                    w.stop();
+                }
+            }
+        }
         if let Some(core) = handle.try_state::<Arc<AppCore>>() {
             let started = std::time::Instant::now();
             let r = core.shutdown(SHUTDOWN_WAIT);
