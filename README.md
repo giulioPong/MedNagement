@@ -1,61 +1,162 @@
-# Tauri + React + TypeScript
+<div align="center">
 
-MedNagement desktop application.
+<img src="src-tauri/icons/icon.png" width="112" alt="Icona di MedNagement" />
 
-## Development
+# MedNagement
+
+**Archivio documentale cifrato per studi dentistici.**
+Schede dei pazienti, radiografie, consensi e preventivi in un unico posto: tutto sul PC dello studio, tutto cifrato, ogni accesso registrato.
+
+![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-2024-B7410E?logo=rust&logoColor=white)
+![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
+![SQLCipher](https://img.shields.io/badge/SQLCipher-AES--256-4FC4A3)
+![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)
+
+</div>
+
+---
+
+## Perché
+
+In uno studio dentistico le radiografie finiscono spesso in cartelle sparse, i consensi in un faldone e i dati dei pazienti in un foglio di calcolo. MedNagement mette tutto in un archivio unico pensato per chi non è un informatico:
+
+- **niente cloud**: i dati restano sul computer dello studio e nei suoi backup;
+- **niente da configurare**: una password all'avvio, il resto lo fa l'app;
+- **leggibile**: carattere Atkinson Hyperlegible, testo grande, tutto usabile da tastiera.
+
+## Cosa fa
+
+| | |
+|---|---|
+| 🗂️ **Schede dei pazienti** | Ricerca istantanea per cognome, nome o codice fiscale; dati anagrafici, note, età calcolata. |
+| 🩻 **Documenti** | Trascina file o intere cartelle nella scheda. Categorie: Panoramica, Endorale, Scan 3D, Consenso, Preventivo, Altro. |
+| 🔍 **Anteprima** | Visualizzatore a tutto schermo, a fondo scuro come un negatoscopio: zoom, negativo, luminosità, contrasto. JPEG, PNG, WebP, GIF, BMP, PDF e anche **TIFF e DICOM**, convertiti al volo in memoria (finestra DICOM, MONOCHROME1, TIFF a 16 bit). |
+| 📦 **Importazione dello storico** | Importazione guidata di un archivio esistente organizzato in cartelle, con anteprima prima di scrivere e senza doppioni se la si ripete. |
+| 🗑️ **Cestino** | Tutto si ripristina in qualsiasi momento. Nulla si elimina da solo: la documentazione clinica va conservata per anni. L'eliminazione definitiva è manuale, con conferma e password. |
+| 📤 **Esportazione** | ZIP dei documenti di un paziente. La finestra propone la cartella Download e avvisa se quella scelta è sincronizzata con OneDrive, Dropbox o Google Drive. |
+| 📋 **Registro degli accessi** | Ogni apertura, modifica ed esportazione è registrata ed esportabile in CSV per Excel. Il registro contiene solo identificativi, mai nomi. |
+| 🔄 **Aggiornamenti** | Controllo dopo lo sblocco, installazione solo su clic. Ogni aggiornamento è firmato: se la firma non corrisponde viene scartato. |
+
+## Sicurezza
+
+MedNagement tratta dati sanitari: la sicurezza non è un'aggiunta, è il modo in cui è costruito.
+
+| Livello | Come |
+|---|---|
+| **Password** | Argon2id (64 MiB, 3 iterazioni) deriva la chiave che apre la chiave principale. Dopo 5 tentativi sbagliati l'attesa cresce fino a 5 minuti, anche riavviando l'app. |
+| **Chiave di recupero** | 160 bit casuali, stampati una volta su un foglio di emergenza (32 caratteri a gruppi di 4). Nessuna copia negli appunti. |
+| **Database** | SQLCipher: anagrafiche e metadati cifrati con AES-256. |
+| **Documenti** | AES-256-GCM a blocchi, una chiave derivata per file; l'identificativo del documento è autenticato insieme al contenuto, quindi i file non si possono scambiare tra loro. Dimensione e SHA-256 verificati a ogni apertura. |
+| **In memoria** | I documenti si decifrano solo in RAM, mai su disco; i buffer vengono azzerati. Il menu "Salva immagine con nome" della WebView è disattivato. |
+| **Blocco** | Dopo 5–30 minuti di inattività, e subito con Win+L, cambio utente o sospensione del computer. |
+| **Registro** | Catena HMAC a sola aggiunta, con un checkpoint esterno: modifiche e troncamenti vengono rilevati e segnalati all'apertura. |
+| **Superficie d'attacco** | CSP restrittiva, nessuna risorsa remota nella WebView, permessi Tauri ridotti al minimo (solo le finestre di apertura e salvataggio). |
+| **Log diagnostici** | Solo nomi dei comandi, codici d'errore e durate: niente dati dei pazienti, niente percorsi. |
+
+## Architettura
+
+```mermaid
+flowchart LR
+    UI["Interfaccia<br/>React 19 + TypeScript"] -- "IPC Tauri<br/>(solo percorsi e id)" --> CORE["AppCore<br/>Rust"]
+    CORE --> KS["KeyStore<br/>chiavi solo in RAM"]
+    CORE --> DB[("gestionale.db<br/>SQLCipher")]
+    CORE --> ST["vault/<br/>documenti .enc"]
+    CORE --> AU["Registro accessi<br/>catena HMAC"]
+    WIN["Win+L / sospensione"] -.-> CORE
+    BK["--backup-db<br/>attività pianificata"] -.-> DB
+```
+
+L'interfaccia non legge mai i file: passa a Rust solo percorsi e identificativi. Rust apre, cifra e decifra in streaming, così anche file da gigabyte non passano dalla WebView.
+
+### Struttura del codice
+
+```text
+src/                      interfaccia React
+  screens/                schermate (ricerca, scheda, cestino, importazione, impostazioni)
+  components/             visualizzatore, finestre di dialogo, campo data
+  api/                    comandi verso Rust (e archivio simulato per lo sviluppo)
+src-tauri/src/
+  commands/               comandi Tauri: sessione, pazienti, documenti, impostazioni
+  crypto/                 derivazione delle chiavi, cifratura dei file, chiave di recupero
+  db/                     schema, migrazioni, ricerca, registro degli accessi
+  storage/                cartella vault, upload, esportazione, verifica, quarantena
+  preview.rs              conversione TIFF e DICOM in PNG
+  session_watcher.rs      blocco con Win+L e sospensione
+  backup.rs               cartella dati, istanza unica, --backup-db
+  logging.rs              log diagnostici a rotazione
+```
+
+## Cartella dei dati
+
+Tutto sta in `%APPDATA%\com.p0ng.mednagement`:
+
+```text
+vault\                    vault.meta, vault.recovery, documenti cifrati (*.enc), checkpoint del registro
+  quarantine\             file senza scheda (mai cancellati in automatico)
+gestionale.db             database SQLCipher
+gestionale.db.pre-vN      copia cifrata fatta prima di ogni aggiornamento dello schema
+backup-staging\           snapshot cifrato del database, al blocco e ogni 30 minuti
+backup-last.json          esito dell'ultimo backup notturno, mostrato in Impostazioni
+preferences.json          preferenze dell'interfaccia (blocco automatico, testo)
+logs\                     log diagnostici, un file al giorno, 30 giorni
+```
+
+## Backup notturno
+
+L'app non fa il backup da sola su un disco esterno: lo fa un'attività pianificata di Windows con [restic](https://restic.net). Prima si prepara una copia coerente del database, poi restic copia snapshot e documenti.
+
+`--backup-db` non chiede password: il database è già cifrato. Se l'app è chiusa copia il database tenendo il lock di istanza (l'app non può partire nel frattempo); se l'app è aperta usa il suo ultimo snapshot.
+
+```powershell
+$data = "$env:APPDATA\com.p0ng.mednagement"
+$exe  = "$env:LOCALAPPDATA\MedNagement\mednagement.exe"
+# l'eseguibile di release non ha console: PowerShell deve aspettarlo esplicitamente
+$p = Start-Process -Wait -PassThru -FilePath $exe -ArgumentList "--backup-db", "`"$data\backup-staging`""
+if ($p.ExitCode -ne 0) { exit $p.ExitCode }   # motivo in backup-staging\backup-db.log
+restic backup "$data\backup-staging" "$data\vault" --exclude "$data\vault\tmp"
+```
+
+Codici di uscita: `0` riuscito, `1` backup non eseguito (vedi `backup-db.log`), `2` argomenti non validi. Con `--data-dir <cartella>` se la cartella dati è altrove. L'esito compare in **Impostazioni → Backup**, con un allarme rosso se l'ultimo è fallito o ha più di 48 ore.
+
+**Ripristino**: rimetti `vault\`, poi copia `backup-staging\gestionale.db` in `gestionale.db` e `backup-staging\audit.checkpoint` in `vault\audit.checkpoint`. Prendi sempre il checkpoint dallo staging, non da `vault\`: deve corrispondere allo snapshot. Dopo il ripristino, **Impostazioni → Avanzate → Verifica completa** controlla ogni documento.
+
+## Sviluppo
+
+### Requisiti (Windows)
+
+- Node.js e npm
+- Rust con toolchain MSVC (`rustup`) e Visual Studio C++ Build Tools
+- WebView2 Runtime (già presente su Windows 11 e sui Windows 10 aggiornati)
+- [Strawberry Perl](https://strawberryperl.com) x64 nel `PATH`, per compilare SQLCipher con OpenSSL incluso
+
+> Compila da PowerShell o dal Prompt dei comandi, non da Git Bash: lì cargo troverebbe il Perl di Git, che non basta a OpenSSL.
+
+### Avvio
 
 ```powershell
 npm install
 npm run tauri dev
 ```
 
-## Prerequisites on Windows
+Per lavorare solo sull'interfaccia, `npm run dev` apre l'app nel browser con un archivio simulato (password `prova prova 123`). Parametri utili nell'indirizzo: `?nuovo` (archivio da creare), `?audit` (registro alterato), `?backupko` (backup fallito), `?offline` (aggiornamenti non raggiungibili). L'archivio simulato non entra mai nella build.
 
-- Node.js and npm
-- Rust MSVC toolchain (`rustup`) and Visual Studio C++ Build Tools
-- WebView2 Runtime
-- Strawberry Perl x64 on `PATH` to build SQLCipher with vendored OpenSSL
-
-Run the Rust unit tests from `src-tauri`:
+### Test
 
 ```powershell
-cargo test
+cd src-tauri; cargo test     # crittografia, database, migrazioni, comandi, backup
+cd ..; npm test              # Vitest: date, formati, avvisi
 ```
 
-## Rust module structure
+### Release
 
-- `src-tauri/src/db/`: SQLite, migrations, and FTS5
-- `src-tauri/src/crypto/`: key derivation and AES-256-GCM
-- `src-tauri/src/storage/`: encrypted blobs, soft delete, and ZIP export
-- `src-tauri/src/commands/`: Tauri IPC commands
-- `src-tauri/src/db/audit.rs`: append-only, HMAC-chained operation log
-- `src-tauri/src/backup.rs`: data folder layout, single-instance lock, `--backup-db`
-
-## Nightly backup
-
-The data folder is `%APPDATA%\com.p0ng.mednagement`:
-
-- `vault\`: `vault.meta`, encrypted documents (`*.enc`), audit checkpoint
-- `gestionale.db`: SQLCipher database (encrypted, but in use while the app runs)
-- `backup-staging\`: encrypted snapshot + its checkpoint, written by the app on lock and every 30 minutes
-
-The scheduled task first stages a consistent copy of the database, then runs restic.
-`--backup-db` needs no password or key: the database file is already encrypted. If the app
-is closed it copies the database (holding the single-instance lock, so the app cannot start
-meanwhile); if the app is open it copies the app's latest snapshot.
+Le release sono installer NSIS per utente (nessun permesso di amministratore), firmati per l'aggiornamento automatico con una chiave minisign che non sta nel repository.
 
 ```powershell
-$data = "$env:APPDATA\com.p0ng.mednagement"
-# the release build is a GUI-subsystem exe: PowerShell must wait for it explicitly
-$p = Start-Process -Wait -PassThru -FilePath "C:\Program Files\MedNagement\mednagement.exe" `
-      -ArgumentList "--backup-db", "`"$data\backup-staging`""
-if ($p.ExitCode -ne 0) { exit $p.ExitCode }  # reason in backup-staging\backup-db.log
-restic backup "$data\backup-staging" "$data\vault" --exclude "$data\vault\tmp"
+.\scripts\release.ps1 -Notes "Descrizione delle novità"
 ```
 
-Exit codes: `0` ok, `1` backup not done (see `backup-db.log`), `2` wrong arguments.
-Use `--data-dir <folder>` if the data folder is elsewhere.
+Lo script controlla che la versione coincida in `tauri.conf.json`, `Cargo.toml` e `package.json`, chiede la password della chiave senza salvarla, compila, firma e genera `latest.json`. Con `-Publish`, e dopo conferma, pubblica la release su GitHub: le copie installate la vedranno come aggiornamento. Le note finiscono in un file pubblico: mai nomi di persone o dello studio.
 
-Restore: put `vault\` back, then copy `backup-staging\gestionale.db` to `gestionale.db` and
-`backup-staging\audit.checkpoint` to `vault\audit.checkpoint`. Always take the checkpoint from
-the staging folder, not from `vault\`: it must match the snapshot.
+Prima di aggiornare lo schema del database l'app salva da sola una copia cifrata (`gestionale.db.pre-vN`): se una versione nuova avesse un problema, quella precedente può ancora aprire i dati.
