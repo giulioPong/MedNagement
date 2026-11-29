@@ -117,7 +117,14 @@ export interface MaintenanceReport {
   quarantinedFiles: number;
   purgedDocuments: number;
   purgedPatients: number;
+  /** File del cestino scaduto non rimossi: si ritenta al prossimo sblocco. */
   failedFiles: number;
+  /** Eliminazioni decise ma con il file ancora da sistemare: si completa al prossimo giro. */
+  deferredFiles: number;
+  /** Interrotta dal blocco dell'archivio. */
+  interrupted: boolean;
+  /** Un'altra manutenzione era già in corso. */
+  alreadyRunning: boolean;
 }
 
 export interface ImportIssue {

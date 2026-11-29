@@ -2,6 +2,17 @@
 
 use super::*;
 
+/// Documento `d` da eliminare: nel cestino da più di `?1` giorni (modificatore SQLite, es.
+/// `-30 days`), da solo o insieme al suo paziente. Usata sia per scegliere i documenti sia
+/// dentro la transazione di eliminazione: un ripristino arrivato nel mezzo la rende falsa.
+const DOC_EXPIRED: &str = "((d.deleted_at IS NOT NULL AND d.deleted_at < strftime('%Y-%m-%dT%H:%M:%fZ','now',?1))
+    OR EXISTS (SELECT 1 FROM patients pp WHERE pp.id = d.patient_id
+               AND pp.deleted_at IS NOT NULL AND pp.deleted_at < strftime('%Y-%m-%dT%H:%M:%fZ','now',?1)))";
+
+/// Paziente `p` da eliminare: nel cestino da più di `?1` e senza più documenti.
+const PATIENT_EXPIRED: &str = "(p.deleted_at IS NOT NULL AND p.deleted_at < strftime('%Y-%m-%dT%H:%M:%fZ','now',?1)
+    AND NOT EXISTS (SELECT 1 FROM documents dd WHERE dd.patient_id = p.id))";
+
 impl Db {
     /// Va chiamata DOPO che il file `<id>.enc` è stato scritto e sincronizzato su disco:
     /// il caso peggiore in un blackout è un `.enc` orfano, non una riga senza file.
@@ -79,58 +90,80 @@ impl Db {
     /// 1. `stage(nome)` mette da parte il file (riceve solo `<uuid>.enc`): `Ok(true)` se
     ///    spostato, `Ok(false)` se già assente, `Err` se non spostabile (la riga resta e si
     ///    riprova alla prossima esecuzione);
-    /// 2. una transazione cancella la riga e registra PURGE_FILE;
-    /// 3. `finish(nome, spostato, confermato)` cancella il file messo da parte se la
-    ///    transazione è riuscita, altrimenti lo rimette al suo posto.
-    /// Così un errore del database non lascia mai una riga senza file. I pazienti si
-    /// eliminano solo quando non hanno più documenti. L'audit non si tocca.
+    /// 2. una transazione cancella la riga e registra PURGE_FILE, ma SOLO se il documento è
+    ///    ancora scaduto: la condizione si ricontrolla dentro la transazione, così un
+    ///    ripristino avvenuto nel frattempo (dopo la lettura dell'elenco) vince sul purge;
+    /// 3. `finish(nome, spostato, confermato)` cancella il file messo da parte se la riga è
+    ///    stata eliminata, altrimenti lo rimette al suo posto; restituisce `false` se questa
+    ///    pulizia non è riuscita (la completa `recover_purging` alla volta successiva).
+    /// `proceed()` si controlla prima di ogni elemento: se è falso (archivio bloccato) ci si
+    /// ferma. Così un errore del database non lascia mai una riga senza file. I pazienti si
+    /// eliminano solo quando non hanno più documenti, con lo stesso ricontrollo. L'audit non
+    /// si tocca.
     pub fn purge_expired(
         &self,
         retention_days: u32,
+        mut proceed: impl FnMut() -> bool,
         mut stage: impl FnMut(&str) -> io::Result<bool>,
-        mut finish: impl FnMut(&str, bool, bool),
+        mut finish: impl FnMut(&str, bool, bool) -> bool,
     ) -> Result<PurgeReport> {
         let modifier = format!("-{retention_days} days");
         let mut report = PurgeReport::default();
 
         let docs: Vec<(String, String)> = {
-            let mut st = self.conn.prepare(
-                "SELECT d.id, d.encrypted_path FROM documents d JOIN patients p ON p.id = d.patient_id
-                 WHERE (d.deleted_at IS NOT NULL AND d.deleted_at < strftime('%Y-%m-%dT%H:%M:%fZ','now',?1))
-                    OR (p.deleted_at IS NOT NULL AND p.deleted_at < strftime('%Y-%m-%dT%H:%M:%fZ','now',?1))",
-            )?;
+            let mut st = self.conn.prepare(&format!("SELECT d.id, d.encrypted_path FROM documents d WHERE {DOC_EXPIRED}"))?;
             let rows = st.query_map(params![modifier], |r| Ok((r.get(0)?, r.get(1)?)))?;
             rows.collect::<rusqlite::Result<_>>()?
         };
         for (id, path) in docs {
+            if !proceed() {
+                report.interrupted = true;
+                return Ok(report);
+            }
             let staged = match stage(&path) {
                 Ok(s) => s,
                 Err(_) => { report.failed_files += 1; continue; }
             };
             let r = self.tx(|c| {
-                c.execute("DELETE FROM documents WHERE id = ?1", params![id])?;
-                self.audit_append(c, "PURGE_FILE", Some(&id), None)
+                let n = c.execute(&format!("DELETE FROM documents AS d WHERE d.id = ?2 AND {DOC_EXPIRED}"), params![modifier, id])?;
+                if n == 0 {
+                    return Ok(false); // ripristinato nel frattempo: non si tocca
+                }
+                self.audit_append(c, "PURGE_FILE", Some(&id), None)?;
+                Ok(true)
             });
-            finish(&path, staged, r.is_ok());
-            r?;
-            report.documents += 1;
+            let committed = matches!(r, Ok(true));
+            if !finish(&path, staged, committed) {
+                report.deferred_files += 1;
+            }
+            match r? {
+                true => report.documents += 1,
+                false => report.skipped += 1,
+            }
         }
 
         let pats: Vec<String> = {
-            let mut st = self.conn.prepare(
-                "SELECT id FROM patients p
-                 WHERE deleted_at IS NOT NULL AND deleted_at < strftime('%Y-%m-%dT%H:%M:%fZ','now',?1)
-                   AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.patient_id = p.id)",
-            )?;
+            let mut st = self.conn.prepare(&format!("SELECT id FROM patients p WHERE {PATIENT_EXPIRED}"))?;
             let rows = st.query_map(params![modifier], |r| r.get(0))?;
             rows.collect::<rusqlite::Result<_>>()?
         };
         for id in pats {
-            self.tx(|c| {
-                c.execute("DELETE FROM patients WHERE id = ?1", params![id])?;
-                self.audit_append(c, "PURGE_PATIENT", Some(&id), None)
+            if !proceed() {
+                report.interrupted = true;
+                return Ok(report);
+            }
+            let done = self.tx(|c| {
+                let n = c.execute(&format!("DELETE FROM patients AS p WHERE p.id = ?2 AND {PATIENT_EXPIRED}"), params![modifier, id])?;
+                if n == 0 {
+                    return Ok(false);
+                }
+                self.audit_append(c, "PURGE_PATIENT", Some(&id), None)?;
+                Ok(true)
             })?;
-            report.patients += 1;
+            match done {
+                true => report.patients += 1,
+                false => report.skipped += 1,
+            }
         }
         Ok(report)
     }

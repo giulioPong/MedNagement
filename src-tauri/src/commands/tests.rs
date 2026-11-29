@@ -935,3 +935,21 @@ fn import_interrotto_dal_blocco_si_completa_rilanciandolo() {
     assert_eq!(count_rows(&c, "SELECT count(*) FROM documents"), 4);
     fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn una_sola_manutenzione_alla_volta() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    {
+        let _altra = c.maintenance_lock.lock().unwrap(); // una manutenzione già in corso
+        let r = c.maintenance().unwrap();
+        assert!(r.already_running);
+        assert_eq!(r.purged_documents + r.quarantined_files, 0);
+    }
+    let r = c.maintenance().unwrap();
+    assert!(!r.already_running && !r.interrupted);
+    c.lock().unwrap();
+    assert_eq!(code(c.maintenance()), ErrorCode::Locked);
+    fs::remove_dir_all(dir).ok();
+}
+

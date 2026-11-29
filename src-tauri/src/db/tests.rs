@@ -470,6 +470,7 @@ fn purge_elimina_solo_il_cestino_scaduto_ed_e_ripetibile() {
     let blocked = format!("{p4_doc}.enc");
     let r = d.purge_expired(
         30,
+        || true,
         |name| {
             if name == blocked { return Err(io::Error::new(io::ErrorKind::PermissionDenied, "occupato")); }
             Ok(true)
@@ -477,9 +478,10 @@ fn purge_elimina_solo_il_cestino_scaduto_ed_e_ripetibile() {
         |name, staged, committed| {
             assert!(staged && committed);
             removed.push(name.to_string());
+            true
         },
     ).unwrap();
-    assert_eq!(r, PurgeReport { documents: 2, patients: 1, failed_files: 1 });
+    assert_eq!(r, PurgeReport { documents: 2, patients: 1, failed_files: 1, ..Default::default() });
     removed.sort();
     let mut expected = vec![format!("{p1_old}.enc"), format!("{p2_doc}.enc")];
     expected.sort();
@@ -491,8 +493,8 @@ fn purge_elimina_solo_il_cestino_scaduto_ed_e_ripetibile() {
     let _ = p1_live;
 
     // seconda esecuzione: ora il file di p4 è rimovibile ("non trovato" conta come ok)
-    let r2 = d.purge_expired(30, |_| Ok(false), |_, staged, _| assert!(!staged)).unwrap();
-    assert_eq!(r2, PurgeReport { documents: 1, patients: 1, failed_files: 0 });
+    let r2 = d.purge_expired(30, || true, |_| Ok(false), |_, staged, _| { assert!(!staged); true }).unwrap();
+    assert_eq!(r2, PurgeReport { documents: 1, patients: 1, ..Default::default() });
     assert_eq!(count("SELECT count(*) FROM patients"), 2);
     assert!(d.verify_audit_chain(None).is_ok()); // l'audit resta integro e non viene toccato
     let purges: i64 = count("SELECT count(*) FROM audit_log WHERE action LIKE 'PURGE_%'");
@@ -754,5 +756,69 @@ fn ripristino_senza_codice_fiscale_quando_e_stato_riassegnato() {
     // senza conflitto l'opzione non tocca nulla se il codice non c'è
     assert!(matches!(d.restore_patient_without_fiscal_code(&old), Err(DbError::InvalidState(_))));
     assert!(d.verify_audit_chain(None).is_ok());
+}
+
+#[test]
+fn purge_non_elimina_un_documento_ripristinato_nel_frattempo() {
+    let d = db();
+    let p = patient(&d, "Mario", "Rossi", "1980-05-12");
+    let id = doc(&d, &p, "Panoramica");
+    d.soft_delete_document(&id).unwrap();
+    backdate(&d, "documents", &id, 40);
+    // il purge ha già letto l'elenco; mentre sposta il file, l'utente ripristina il documento
+    let mut finished = Vec::new();
+    let r = d
+        .purge_expired(
+            30,
+            || true,
+            |_| {
+                d.restore_document(&id).unwrap();
+                Ok(true)
+            },
+            |name, staged, committed| {
+                finished.push((name.to_string(), staged, committed));
+                true
+            },
+        )
+        .unwrap();
+    assert_eq!(r, PurgeReport { skipped: 1, ..Default::default() });
+    // il file torna al suo posto, la riga resta attiva, nessun PURGE_FILE nell'audit
+    assert_eq!(finished, vec![(format!("{id}.enc"), true, false)]);
+    assert!(d.get_document(&id).unwrap().deleted_at.is_none());
+    let purges: i64 = d.conn.query_row("SELECT count(*) FROM audit_log WHERE action = 'PURGE_FILE'", [], |r| r.get(0)).unwrap();
+    assert_eq!(purges, 0);
+    assert!(d.verify_audit_chain(None).is_ok());
+}
+
+#[test]
+fn purge_non_elimina_un_paziente_ripristinato_nel_frattempo_e_si_ferma_al_blocco() {
+    let d = db();
+    let p = patient(&d, "Anna", "Bianchi", "1990-01-01");
+    d.soft_delete_patient(&p).unwrap();
+    backdate(&d, "patients", &p, 40);
+    // `proceed` viene chiamato subito prima del paziente: è il momento del ripristino
+    let r = d
+        .purge_expired(
+            30,
+            || {
+                let _ = d.restore_patient(&p);
+                true
+            },
+            |_| Ok(true),
+            |_, _, _| true,
+        )
+        .unwrap();
+    assert_eq!(r, PurgeReport { skipped: 1, ..Default::default() });
+    assert!(d.get_patient(&p).unwrap().deleted_at.is_none());
+
+    // archivio bloccato: niente viene toccato
+    let q = patient(&d, "Luca", "Verdi", "1970-01-01");
+    let qd = doc(&d, &q, "Altro");
+    d.soft_delete_patient(&q).unwrap();
+    backdate(&d, "patients", &q, 40);
+    backdate(&d, "documents", &qd, 40);
+    let r = d.purge_expired(30, || false, |_| panic!("non deve spostare file"), |_, _, _| true).unwrap();
+    assert!(r.interrupted && r.documents == 0 && r.patients == 0);
+    assert!(d.get_patient(&q).is_ok() && d.get_document(&qd).is_ok());
 }
 

@@ -250,17 +250,34 @@ impl AppCore {
     }
 
     /// Quarantena degli orfani (solo file più vecchi di 5 minuti) e purge del cestino scaduto (30 giorni).
+    /// Una sola alla volta: se ne è già in corso un'altra risponde subito `already_running`.
+    /// Si ferma tra un elemento e l'altro se la sessione cambia (blocco), invece di continuare
+    /// a spostare file e scrivere audit con la copia delle chiavi della sessione chiusa.
     pub fn maintenance(&self) -> Res<MaintenanceReport> {
+        let _single = match self.maintenance_lock.try_lock() {
+            Ok(g) => g,
+            Err(std::sync::TryLockError::WouldBlock) => {
+                return Ok(MaintenanceReport { already_running: true, ..Default::default() });
+            }
+            Err(std::sync::TryLockError::Poisoned(p)) => p.into_inner(),
+        };
         let _op = self.begin_op();
-        let keys = self.auth()?;
+        let (keys, epoch) = self.op_session()?;
         let db = self.heavy_db(&keys)?;
-        let quarantined = self.storage.quarantine_orphans(&db, ORPHAN_MIN_AGE)?;
-        let purge = self.storage.purge_expired(&db, TRASH_RETENTION_DAYS)?;
+        let proceed = || self.still_current(epoch);
+        let quarantined = self.storage.quarantine_orphans_checked(&db, ORPHAN_MIN_AGE, &proceed)?;
+        if !proceed() {
+            return Ok(MaintenanceReport { quarantined_files: quarantined.len() as u32, interrupted: true, ..Default::default() });
+        }
+        let purge = self.storage.purge_expired_checked(&db, TRASH_RETENTION_DAYS, &proceed)?;
         Ok(MaintenanceReport {
             quarantined_files: quarantined.len() as u32,
             purged_documents: purge.documents,
             purged_patients: purge.patients,
             failed_files: purge.failed_files,
+            deferred_files: purge.deferred_files,
+            interrupted: purge.interrupted,
+            already_running: false,
         })
     }
 }

@@ -84,8 +84,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       );
       unlisten.push(
         await on<MaintenanceReport>(EVENTS.maintenanceReport, (r) => {
-          if (r.failedFiles > 0)
-            pushNotice("warning", `Pulizia del cestino: ${r.failedFiles} file non eliminati, verrà ritentato al prossimo sblocco.`);
+          const pending = r.failedFiles + r.deferredFiles;
+          if (pending > 0)
+            pushNotice(
+              "warning",
+              `Pulizia del cestino: ${pending === 1 ? "1 file non ancora eliminato" : `${pending} file non ancora eliminati`}, verrà completata al prossimo sblocco.`,
+            );
         }),
       );
       unlisten.push(

@@ -136,7 +136,14 @@ pub struct MaintenanceReport {
     pub quarantined_files: u32,
     pub purged_documents: u32,
     pub purged_patients: u32,
+    /// File del cestino scaduto non rimossi: la riga resta, si ritenta al prossimo sblocco.
     pub failed_files: u32,
+    /// Eliminazioni decise ma con il file ancora da sistemare: si completa al prossimo giro.
+    pub deferred_files: u32,
+    /// Interrotta dal blocco dell'archivio: riprende al prossimo sblocco.
+    pub interrupted: bool,
+    /// Un'altra manutenzione era già in corso: questa non ha fatto nulla.
+    pub already_running: bool,
 }
 
 impl From<DocumentRecord> for DocumentDto {

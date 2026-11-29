@@ -101,6 +101,8 @@ pub struct AppCore {
     /// Numero della sessione: cambia a ogni sblocco. Un'operazione pesante lo legge all'inizio
     /// e non consegna risultati se nel frattempo la sessione è stata chiusa (o sostituita).
     epoch: AtomicU64,
+    /// Una sola manutenzione alla volta (quella automatica allo sblocco e `run_maintenance`).
+    maintenance_lock: Mutex<()>,
     kdf: KdfParams,
     viewer_limit: usize,
     view_audit_interval: Duration,
@@ -132,6 +134,7 @@ impl AppCore {
             ops: Mutex::new(0),
             ops_done: Condvar::new(),
             epoch: AtomicU64::new(0),
+            maintenance_lock: Mutex::new(()),
             kdf: KdfParams::DEFAULT,
             viewer_limit: MAX_VIEWER_BYTES,
             view_audit_interval: VIEW_AUDIT_INTERVAL,

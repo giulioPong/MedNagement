@@ -188,8 +188,15 @@ pub struct NewDocument<'a> {
 pub struct PurgeReport {
     pub documents: u32,
     pub patients: u32,
-    /// File che non si sono riusciti a rimuovere: la riga resta e verrà ritentata.
+    /// File che non si sono riusciti a mettere da parte: la riga resta e verrà ritentata.
     pub failed_files: u32,
+    /// Riga già decisa (eliminata o tenuta) ma file rimasto in `purging/`: lo sistema
+    /// `recover_purging` alla prossima esecuzione.
+    pub deferred_files: u32,
+    /// Elementi ripristinati mentre il purge era in corso: lasciati com'erano.
+    pub skipped: u32,
+    /// Interrotto perché l'archivio è stato bloccato.
+    pub interrupted: bool,
 }
 
 /// Database aperto, con chiave audit e operatore corrente.

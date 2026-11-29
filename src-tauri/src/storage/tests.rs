@@ -365,6 +365,7 @@ fn coerenza_orfani_mancanti_e_quarantena() {
     let rep = st.check_consistency(&db).unwrap();
     assert_eq!(rep, ConsistencyReport {
         orphan_files: vec![orphan.clone()], missing_files: vec![missing.clone()], size_mismatch: vec![short.clone()],
+        unreadable: vec![],
     });
 
     {
@@ -398,7 +399,7 @@ fn purge_elimina_prima_il_file_poi_la_riga() {
         )
         .unwrap();
     let rep = st.purge_expired(&db, 30).unwrap();
-    assert_eq!(rep, PurgeReport { documents: 1, patients: 0, failed_files: 0 });
+    assert_eq!(rep, PurgeReport { documents: 1, ..Default::default() });
     assert!(!st.enc_path(&old).exists());
     assert!(st.enc_path(&recent).exists() && st.enc_path(&live).exists());
     assert_eq!(st.check_consistency(&db).unwrap(), ConsistencyReport::default());
@@ -567,3 +568,33 @@ fn viewer_ed_export_non_consegnano_nulla_se_la_sessione_finisce() {
     assert!(!dest.exists());
     fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn coerenza_segnala_file_illeggibili_e_purge_riporta_pulizie_in_sospeso() {
+    let (dir, st, db, keys) = setup();
+    let pid = db.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let id = up(&st, &db, &keys, &pid, "rx.jpg", "Altro", &data(500));
+    // intestazione rovinata, lunghezza invariata
+    let mut bytes = fs::read(st.enc_path(&id)).unwrap();
+    bytes[0] ^= 0xFF;
+    fs::write(st.enc_path(&id), &bytes).unwrap();
+    let rep = st.check_consistency(&db).unwrap();
+    assert_eq!(rep.unreadable, vec![id.clone()]);
+    assert!(rep.size_mismatch.is_empty() && rep.missing_files.is_empty());
+
+    // purge interrotto dal blocco: nulla viene spostato
+    let old = up(&st, &db, &keys, &pid, "vecchio.jpg", "Altro", &data(500));
+    db.soft_delete_document(&old).unwrap();
+    db.conn()
+        .execute(
+            "UPDATE documents SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ','now','-40 days') WHERE id = ?1",
+            rusqlite::params![old],
+        )
+        .unwrap();
+    let r = st.purge_expired_checked(&db, 30, &|| false).unwrap();
+    assert!(r.interrupted && r.documents == 0);
+    assert!(st.enc_path(&old).exists());
+    assert!(st.quarantine_orphans_checked(&db, Duration::ZERO, &|| false).unwrap().is_empty());
+    fs::remove_dir_all(dir).ok();
+}
+

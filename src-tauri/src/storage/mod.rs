@@ -54,6 +54,9 @@ pub struct ConsistencyReport {
     pub missing_files: Vec<String>,
     /// File presenti ma di lunghezza diversa da quella attesa (troncati o aggiunti).
     pub size_mismatch: Vec<String>,
+    /// File presenti ma non leggibili come `.enc` (intestazione non valida, errore di I/O).
+    /// Controllo rapido: non verifica i tag di cifratura, lo fa solo l'apertura completa.
+    pub unreadable: Vec<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]

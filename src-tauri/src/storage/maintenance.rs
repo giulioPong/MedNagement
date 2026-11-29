@@ -17,8 +17,13 @@ impl Storage {
         for d in &docs {
             if !present.contains(d.id.as_str()) {
                 report.missing_files.push(d.id.clone());
-            } else if matches!(self.check_file(d), Err(StorageError::Crypto(CryptoError::SizeMismatch { .. }))) {
-                report.size_mismatch.push(d.id.clone());
+                continue;
+            }
+            match self.check_file(d) {
+                Ok(()) => {}
+                Err(StorageError::Crypto(CryptoError::SizeMismatch { .. })) => report.size_mismatch.push(d.id.clone()),
+                // intestazione non valida, file illeggibile...: non si tace
+                Err(_) => report.unreadable.push(d.id.clone()),
             }
         }
         Ok(report)
@@ -27,6 +32,11 @@ impl Storage {
     /// Sposta in `quarantine/` (non cancella) i `.enc` senza riga nel DB più vecchi di
     /// `min_age`. Non fa nulla mentre c'è un upload in corso.
     pub fn quarantine_orphans(&self, db: &Db, min_age: Duration) -> Result<Vec<String>> {
+        self.quarantine_orphans_checked(db, min_age, &|| true)
+    }
+
+    /// Come `quarantine_orphans`; si ferma (restituendo quanto fatto) se `proceed()` è falso.
+    pub fn quarantine_orphans_checked(&self, db: &Db, min_age: Duration, proceed: &dyn Fn() -> bool) -> Result<Vec<String>> {
         // Lock in scrittura per tutta l'operazione: se c'è un upload in corso non si fa nulla.
         let _exclusive = match self.upload_lock.try_write() {
             Ok(g) => g,
@@ -35,6 +45,9 @@ impl Storage {
         };
         let mut moved = Vec::new();
         for id in self.check_consistency(db)?.orphan_files {
+            if !proceed() {
+                break;
+            }
             let src = self.enc_path(&id);
             let age = fs::metadata(&src)?.modified()?.elapsed().unwrap_or(Duration::ZERO);
             if age < min_age {
@@ -63,10 +76,16 @@ impl Storage {
     /// solo dopo che la riga è stata eliminata; prima si sistemano i resti di un purge
     /// interrotto.
     pub fn purge_expired(&self, db: &Db, retention_days: u32) -> Result<PurgeReport> {
+        self.purge_expired_checked(db, retention_days, &|| true)
+    }
+
+    /// Come `purge_expired`; si ferma tra un elemento e l'altro se `proceed()` è falso.
+    pub fn purge_expired_checked(&self, db: &Db, retention_days: u32, proceed: &dyn Fn() -> bool) -> Result<PurgeReport> {
         self.recover_purging(db)?;
         let staged_path = |name: &str| self.purging_dir().join(name);
         let report = db.purge_expired(
             retention_days,
+            proceed,
             |name| {
                 if !is_enc_name(name) {
                     return Err(io::Error::new(io::ErrorKind::InvalidInput, "nome file non valido"));
@@ -79,13 +98,14 @@ impl Storage {
             },
             |name, staged, committed| {
                 if !staged {
-                    return;
+                    return true;
                 }
-                // se uno dei due fallisce, ci pensa `recover_purging` alla prossima esecuzione
+                // se fallisce, il file resta in purging/ e lo sistema `recover_purging` alla
+                // prossima esecuzione; intanto il report lo segnala (deferred_files)
                 if committed {
-                    let _ = fs::remove_file(staged_path(name));
+                    remove_checked(&staged_path(name)).is_ok()
                 } else {
-                    let _ = rename_no_clobber(&staged_path(name), &self.root.join(name));
+                    rename_no_clobber(&staged_path(name), &self.root.join(name)).is_ok()
                 }
             },
         )?;
