@@ -1,0 +1,63 @@
+// Formati per l'interfaccia (italiano).
+
+const dateFmt = new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "long", year: "numeric" });
+
+/** `1958-03-14` → `14 marzo 1958`. */
+export function formatDate(iso: string): string {
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  if (!y || !m || !d) return iso;
+  return dateFmt.format(new Date(y, m - 1, d));
+}
+
+/** Età compiuta a oggi. */
+export function ageFrom(iso: string, today = new Date()): number | null {
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  if (!y || !m || !d) return null;
+  let age = today.getFullYear() - y;
+  if (today.getMonth() + 1 < m || (today.getMonth() + 1 === m && today.getDate() < d)) age--;
+  return age;
+}
+
+export function formatAge(iso: string): string {
+  const a = ageFrom(iso);
+  if (a === null) return "";
+  return a === 1 ? "1 anno" : `${a} anni`;
+}
+
+const dateTimeFmt = new Intl.DateTimeFormat("it-IT", {
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+/** Millisecondi dal 1970 → `29 novembre 2026, 14:08` (ora locale). */
+export function formatDateTime(ms: number): string {
+  return dateTimeFmt.format(new Date(ms));
+}
+
+/** "adesso", "12 minuti fa", "3 ore fa", "ieri", "5 giorni fa". */
+export function formatRelative(ms: number, now = Date.now()): string {
+  const min = Math.max(0, Math.round((now - ms) / 60_000));
+  if (min < 1) return "adesso";
+  if (min < 60) return min === 1 ? "1 minuto fa" : `${min} minuti fa`;
+  const h = Math.round(min / 60);
+  if (h < 24) return h === 1 ? "1 ora fa" : `${h} ore fa`;
+  const d = Math.round(h / 24);
+  return d === 1 ? "ieri" : `${d} giorni fa`;
+}
+
+const sizeFmt = new Intl.NumberFormat("it-IT", { maximumFractionDigits: 1 });
+
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n} byte`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${sizeFmt.format(v)} ${units[i]}`;
+}

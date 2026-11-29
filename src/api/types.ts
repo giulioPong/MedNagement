@@ -1,0 +1,251 @@
+// Tipi dei dati scambiati con Rust (`src-tauri/src/commands/dto.rs`, serializzati in camelCase).
+
+export type ErrorCode =
+  | "LOCKED"
+  | "WRONG_PASSWORD"
+  | "TOO_MANY_ATTEMPTS"
+  | "INVALID_INPUT"
+  | "NOT_FOUND"
+  | "INVALID_STATE"
+  | "DUPLICATE_FISCAL_CODE"
+  | "PATIENT_IN_TRASH"
+  | "TOO_LARGE"
+  | "CORRUPTED"
+  | "FILE_MISSING"
+  | "DB_MISSING"
+  | "VAULT_MISSING"
+  | "VAULT_NOT_EMPTY"
+  | "ALREADY_INITIALIZED"
+  | "ALREADY_EXISTS"
+  | "AUDIT_TAMPERED"
+  | "CLEANUP_FAILED"
+  | "DB_ERROR"
+  | "IO_ERROR"
+  | "INTERNAL";
+
+/** Errore restituito da ogni comando: `message` è già pensato per essere mostrato. */
+export interface CommandError {
+  code: ErrorCode;
+  message: string;
+  detail?: string;
+}
+
+export interface Status {
+  initialized: boolean;
+  unlocked: boolean;
+  /** Esiste una chiave di recupero (`vault.recovery`). */
+  hasRecovery: boolean;
+}
+
+export interface UnlockInfo {
+  auditOk: boolean;
+  auditMessage: string | null;
+  auditRowId: number | null;
+  /** Solo alla creazione dell'archivio: la chiave di recupero da stampare, mostrata una volta. */
+  recoveryKey?: string;
+}
+
+export interface PatientHit {
+  id: string;
+  firstName: string;
+  lastName: string;
+  birthDate: string;
+}
+
+export interface Patient {
+  id: string;
+  firstName: string;
+  lastName: string;
+  birthDate: string;
+  fiscalCode: string | null;
+  notes: string;
+  createdAt: string;
+  inTrash: boolean;
+}
+
+export const CATEGORY_TAGS = ["Panoramica", "Endorale", "Scan 3D", "Consenso", "Preventivo", "Altro"] as const;
+export type CategoryTag = (typeof CATEGORY_TAGS)[number];
+
+export interface DocumentInfo {
+  id: string;
+  patientId: string;
+  originalFilename: string;
+  mimeType: string;
+  categoryTag: CategoryTag;
+  sizeBytes: number;
+  createdAt: string;
+  deletedAt: string | null;
+}
+
+export interface TrashedPatient {
+  id: string;
+  firstName: string;
+  lastName: string;
+  birthDate: string;
+  fiscalCode: string | null;
+  deletedAt: string;
+  documents: number;
+}
+
+/** Documento cestinato da solo, con il nome del suo paziente. */
+export interface TrashedDocument extends DocumentInfo {
+  patientFirstName: string;
+  patientLastName: string;
+}
+
+export interface Trash {
+  patients: TrashedPatient[];
+  documents: TrashedDocument[];
+}
+
+// ───── impostazioni ─────
+
+export type FontScale = "normal" | "large";
+export const IDLE_TIMEOUT_CHOICES = [5, 10, 15, 30] as const;
+
+export interface Preferences {
+  idleTimeoutMinutes: number;
+  fontScale: FontScale;
+  /** Controllo degli aggiornamenti dopo lo sblocco (una richiesta a GitHub). */
+  checkUpdatesOnStart: boolean;
+}
+
+export interface UpdateInfo {
+  version: string;
+  currentVersion: string;
+  notes: string | null;
+  /** `YYYY-MM-DD` */
+  date: string | null;
+}
+
+export interface LastBackup {
+  atMs: number;
+  ok: boolean;
+  message: string;
+}
+
+export interface BackupStatus {
+  /** Ultimo snapshot scritto dall'app (al blocco o ogni 30 minuti). */
+  lastSnapshotMs: number | null;
+  /** Ultimo backup notturno, se ne è mai girato uno. */
+  lastBackup: LastBackup | null;
+}
+
+export interface AuditStatus {
+  ok: boolean;
+  message: string | null;
+  checkedAtMs: number;
+  events: number | null;
+}
+
+export interface SystemInfo {
+  appVersion: string;
+  schemaVersion: number;
+  dataDir: string;
+}
+
+export interface IntegrityProblem {
+  documentId: string;
+  patientId: string;
+  patientName: string;
+  filename: string;
+  inTrash: boolean;
+  problem: "missing" | "corrupted" | "mismatch";
+}
+
+export interface IntegrityReport {
+  checked: number;
+  bytes: number;
+  problems: IntegrityProblem[];
+  orphans: number;
+  quarantined: number;
+}
+
+export interface QuarantinedFile {
+  name: string;
+  encryptedBytes: number;
+  modifiedMs: number | null;
+  /** Estensione riconosciuta dal contenuto (`jpg`, `pdf`, `dcm`…). */
+  kind: string | null;
+  readable: boolean;
+}
+
+/** Esito di un'eliminazione definitiva dal cestino. */
+export interface PurgeResult {
+  documents: number;
+  patients: number;
+  /** File non rimossi: restano nel cestino, si può riprovare. */
+  failedFiles: number;
+  /** Eliminati, con un file da finire di pulire al prossimo sblocco. */
+  deferredFiles: number;
+  /** Non più nel cestino (ripristinati nel frattempo). */
+  skipped: number;
+}
+
+export interface UploadReport {
+  uploaded: { id: string; name: string }[];
+  failed: { name: string; code: ErrorCode; message: string }[];
+}
+
+export interface ExportResult {
+  documents: number;
+  plainBytes: number;
+}
+
+export interface AuditExportResult {
+  rows: number;
+  auditOk: boolean;
+  auditMessage: string | null;
+}
+
+export interface MaintenanceReport {
+  quarantinedFiles: number;
+  purgedDocuments: number;
+  purgedPatients: number;
+  /** File del cestino scaduto non rimossi: si ritenta al prossimo sblocco. */
+  failedFiles: number;
+  /** Eliminazioni decise ma con il file ancora da sistemare: si completa al prossimo giro. */
+  deferredFiles: number;
+  /** Interrotta dal blocco dell'archivio. */
+  interrupted: boolean;
+  /** Un'altra manutenzione era già in corso. */
+  alreadyRunning: boolean;
+}
+
+export interface ImportIssue {
+  folder: string;
+  file: string | null;
+  code: ErrorCode;
+  message: string;
+}
+
+export interface ImportPatient {
+  folder: string;
+  lastName: string;
+  firstName: string;
+  birthDate: string;
+  fiscalCode: string | null;
+  existingId: string | null;
+  files: number;
+  bytes: number;
+}
+
+export interface ImportPreview {
+  patients: ImportPatient[];
+  problems: ImportIssue[];
+  totalFiles: number;
+  totalBytes: number;
+}
+
+export interface ImportReport {
+  patientsCreated: number;
+  patientsMatched: number;
+  uploaded: number;
+  duplicates: ImportIssue[];
+  failed: ImportIssue[];
+}
+
+export interface Progress {
+  done: number;
+  total: number;
+}

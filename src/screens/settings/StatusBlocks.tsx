@@ -1,0 +1,136 @@
+import { useEffect, useState } from "react";
+import { api } from "../../api/commands";
+import type { AuditStatus, BackupStatus, CommandError } from "../../api/types";
+import { formatDateTime, formatRelative } from "../../format";
+
+/** Oltre questo tempo senza un backup notturno riuscito si mostra l'allarme. */
+export const BACKUP_MAX_AGE_MS = 48 * 60 * 60 * 1000;
+
+export type BackupVerdict = "ok" | "failed" | "stale" | "never";
+
+export function backupVerdict(s: BackupStatus, now = Date.now()): BackupVerdict {
+  if (!s.lastBackup) return "never";
+  if (!s.lastBackup.ok) return "failed";
+  return now - s.lastBackup.atMs > BACKUP_MAX_AGE_MS ? "stale" : "ok";
+}
+
+/** Stato del backup notturno e dello snapshot dell'app: la cosa più importante da controllare. */
+export function BackupStatusBlock() {
+  const [status, setStatus] = useState<BackupStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.backupStatus().then(setStatus, (e: CommandError) => setError(e.message));
+  }, []);
+
+  let body = null;
+  if (status) {
+    const v = backupVerdict(status);
+    const last = status.lastBackup;
+    body = (
+      <>
+        {v === "ok" && last && (
+          <p className="status-badge ok">
+            <span aria-hidden="true">✓</span> Ultimo backup notturno riuscito: {formatDateTime(last.atMs)} (
+            {formatRelative(last.atMs)}).
+          </p>
+        )}
+        {v === "failed" && last && (
+          <div className="callout danger" role="alert">
+            <div>
+              <strong>L'ultimo backup notturno non è riuscito</strong> ({formatDateTime(last.atMs)}).
+              <p className="detail">{last.message}</p>
+              Controlla che il disco del backup sia collegato. Se il problema resta, chiedi assistenza: senza backup un
+              guasto al computer fa perdere l'archivio.
+            </div>
+          </div>
+        )}
+        {v === "stale" && last && (
+          <div className="callout danger" role="alert">
+            <div>
+              <strong>Nessun backup notturno da più di 2 giorni.</strong> L'ultimo riuscito è del{" "}
+              {formatDateTime(last.atMs)}. Controlla che il computer resti acceso la notte e che il disco del backup sia
+              collegato.
+            </div>
+          </div>
+        )}
+        {v === "never" && (
+          <div className="callout warning">
+            <div>
+              <strong>Nessun backup notturno registrato su questo computer.</strong> Se il backup è stato configurato,
+              non è ancora partito; altrimenti va configurato (attività pianificata con <code>--backup-db</code>
+              ).
+            </div>
+          </div>
+        )}
+        <p className="hint">
+          {status.lastSnapshotMs
+            ? `Copia interna dell'archivio aggiornata ${formatRelative(status.lastSnapshotMs)} (si aggiorna a ogni blocco e ogni 30 minuti): è quella che il backup notturno porta sul disco esterno.`
+            : "La copia interna dell'archivio non c'è ancora: si crea al primo blocco."}
+        </p>
+      </>
+    );
+  }
+
+  return (
+    <section className="settings-block" aria-labelledby="backup-title">
+      <h2 id="backup-title">Backup</h2>
+      {error && (
+        <p className="callout danger" role="alert">
+          {error}
+        </p>
+      )}
+      {body}
+    </section>
+  );
+}
+
+/** Esito della verifica della catena del registro (fatta a ogni sblocco) e verifica immediata. */
+export function AuditStatusBlock() {
+  const [status, setStatus] = useState<AuditStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.auditStatus().then(setStatus, (e: CommandError) => setError(e.message));
+  }, []);
+
+  async function verify() {
+    setBusy(true);
+    setError(null);
+    try {
+      setStatus(await api.verifyAuditNow());
+    } catch (e) {
+      setError((e as CommandError).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="audit-status" aria-live="polite">
+      {status &&
+        (status.ok ? (
+          <p className="status-badge ok">
+            <span aria-hidden="true">✓</span> Registro integro
+            {status.events !== null && `, ${status.events.toLocaleString("it-IT")} operazioni verificate`} (
+            {formatDateTime(status.checkedAtMs)}).
+          </p>
+        ) : (
+          <p className="callout danger" role="alert">
+            Registro non integro: {status.message ?? "verifica non riuscita"} (verifica del{" "}
+            {formatDateTime(status.checkedAtMs)}).
+          </p>
+        ))}
+      {error && (
+        <p className="callout danger" role="alert">
+          {error}
+        </p>
+      )}
+      <button type="button" className="button" onClick={verify} disabled={busy}>
+        {busy && <span className="spinner" aria-hidden="true" />}
+        Verifica ora
+      </button>
+    </div>
+  );
+}

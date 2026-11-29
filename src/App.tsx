@@ -1,29 +1,185 @@
-import { invoke } from "@tauri-apps/api/core";
-import { FormEvent, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { Patient } from "./api/types";
+import { ErrorBoundary } from "./components/ErrorBoundary";
+import { RecoveryKeyDialog } from "./components/RecoveryKeyDialog";
+import { AuditBanner, Notices } from "./components/Notices";
+import { Home } from "./screens/Home";
+import { ImportWizard } from "./screens/ImportWizard";
+import { LockScreen } from "./screens/LockScreen";
+import { PatientForm } from "./screens/PatientForm";
+import { PatientScreen } from "./screens/PatientScreen";
+import { SettingsScreen } from "./screens/SettingsScreen";
+import { TrashScreen } from "./screens/TrashScreen";
+import { SessionProvider, useSession } from "./session/SessionContext";
 
-function App() {
-  const [name, setName] = useState("");
-  const [message, setMessage] = useState("");
+type View =
+  | { kind: "home" }
+  | { kind: "patient"; id: string }
+  | { kind: "new" }
+  | { kind: "edit"; patient: Patient }
+  | { kind: "trash" }
+  | { kind: "import" }
+  | { kind: "settings" };
 
-  async function greet(event: FormEvent) {
-    event.preventDefault();
-    setMessage(await invoke<string>("greet", { name }));
+type Section = "patients" | "trash" | "import" | "settings";
+const SECTIONS: { id: Section; label: string }[] = [
+  { id: "patients", label: "Pazienti" },
+  { id: "trash", label: "Cestino" },
+  { id: "import", label: "Importa archivio" },
+  { id: "settings", label: "Impostazioni" },
+];
+
+function sectionOf(v: View): Section {
+  return v.kind === "trash" || v.kind === "import" || v.kind === "settings" ? v.kind : "patients";
+}
+
+/** Interfaccia dell'archivio aperto. Ricreata da zero a ogni sblocco (key = sessionKey). */
+function UnlockedApp() {
+  const { lock, pendingRecoveryKey, confirmRecoveryKey } = useSession();
+  const [view, setView] = useState<View>({ kind: "home" });
+  const [query, setQuery] = useState(""); // resta tornando dalla scheda alla ricerca
+  const [focusSearch, setFocusSearch] = useState(0); // cambia → la ricerca prende il focus
+  const mainRef = useRef<HTMLElement>(null);
+
+  const home = () => setView({ kind: "home" });
+
+  // Ctrl+F da qualsiasi schermata: torna alla ricerca, con il testo selezionato. Non con una
+  // finestra modale aperta (viewer, caricamento, conferme): lì il tasto non deve portare via.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "f" || e.altKey) return;
+      e.preventDefault(); // niente barra di ricerca della WebView
+      if (document.querySelector("dialog[open]")) return;
+      setView({ kind: "home" });
+      setFocusSearch((n) => n + 1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  const openPatient = (id: string) => setView({ kind: "patient", id });
+
+  let content;
+  switch (view.kind) {
+    case "home":
+      content = (
+        <Home query={query} onQueryChange={setQuery} onOpen={openPatient} onNew={() => setView({ kind: "new" })} focusSignal={focusSearch} />
+      );
+      break;
+    case "patient":
+      content = (
+        <PatientScreen
+          key={view.id}
+          id={view.id}
+          onBack={home}
+          onEdit={(patient) => setView({ kind: "edit", patient })}
+        />
+      );
+      break;
+    case "new":
+      content = <PatientForm onSaved={openPatient} onCancel={home} onOpenExisting={openPatient} />;
+      break;
+    case "edit":
+      content = (
+        <PatientForm
+          patient={view.patient}
+          onSaved={openPatient}
+          onCancel={() => openPatient(view.patient.id)}
+          onOpenExisting={openPatient}
+        />
+      );
+      break;
+    case "trash":
+      content = <TrashScreen onOpenPatient={openPatient} />;
+      break;
+    case "import":
+      content = <ImportWizard onOpenPatient={openPatient} />;
+      break;
+    case "settings":
+      content = <SettingsScreen onOpenPatient={openPatient} />;
+      break;
   }
+  const current = sectionOf(view);
+  const go = (s: Section) => setView(s === "patients" ? { kind: "home" } : { kind: s });
 
   return (
-    <main className="container">
-      <h1>Dental Clinic DMS</h1>
-      <form className="row" onSubmit={greet}>
-        <input
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          placeholder="Enter a name..."
-        />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{message}</p>
-    </main>
+    <div className="app">
+      <a
+        href="#contenuto"
+        className="skip-link"
+        onClick={(e) => {
+          e.preventDefault();
+          mainRef.current?.focus();
+        }}
+      >
+        Salta al contenuto
+      </a>
+      <header className="topbar">
+        <span className="brand">MedNagement</span>
+        <nav aria-label="Sezioni">
+          {SECTIONS.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              className="nav-link"
+              aria-current={current === s.id ? "page" : undefined}
+              onClick={() => go(s.id)}
+            >
+              {s.label}
+            </button>
+          ))}
+        </nav>
+        <button type="button" className="button lock-button" onClick={() => void lock()}>
+          Blocca archivio
+        </button>
+      </header>
+      <AuditBanner />
+      <main className="content" id="contenuto" tabIndex={-1} ref={mainRef}>
+        <Notices />
+        <ErrorBoundary resetKey={view.kind === "patient" ? `patient-${view.id}` : view.kind} onReset={home}>
+          {content}
+        </ErrorBoundary>
+      </main>
+      {pendingRecoveryKey && <RecoveryKeyDialog recoveryKey={pendingRecoveryKey} onConfirm={confirmRecoveryKey} />}
+    </div>
   );
 }
 
-export default App;
+function Root() {
+  const { phase, sessionKey, startupError } = useSession();
+  switch (phase) {
+    case "loading":
+      return (
+        <div className="splash" role="status" aria-live="polite">
+          <p className="brand">MedNagement</p>
+          <p>
+            <span className="spinner" aria-hidden="true" /> Apertura dell'archivio…
+          </p>
+        </div>
+      );
+    case "unavailable":
+      return (
+        <div className="lock">
+          <div className="lock-panel">
+            <h1>Archivio non disponibile</h1>
+            <p className="callout danger">{startupError}</p>
+          </div>
+        </div>
+      );
+    case "setup":
+      return <LockScreen key={`setup-${sessionKey}`} mode="setup" />;
+    case "locked":
+      return <LockScreen key={`lock-${sessionKey}`} mode="unlock" />;
+    case "unlocked":
+      return <UnlockedApp key={sessionKey} />;
+  }
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <SessionProvider>
+        <Root />
+      </SessionProvider>
+    </ErrorBoundary>
+  );
+}

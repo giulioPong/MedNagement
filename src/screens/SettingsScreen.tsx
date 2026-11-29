@@ -1,0 +1,244 @@
+import { useRef, useState, type FormEvent } from "react";
+import { api } from "../api/commands";
+import { useSafeSavePath } from "../components/useSafeSavePath";
+import type { AuditExportResult, CommandError } from "../api/types";
+import { DateField } from "../components/DateField";
+import { todayIso } from "../dates";
+import { useSession } from "../session/SessionContext";
+import { ExportLogsBlock, QuarantineBlock, SystemInfoBlock, VerifyArchiveBlock } from "./settings/AdvancedBlocks";
+import { PreferencesBlock } from "./settings/SecurityBlocks";
+import { AuditStatusBlock, BackupStatusBlock } from "./settings/StatusBlocks";
+import { UpdatesBlock } from "./settings/UpdatesBlock";
+
+const MIN_CHARS = 10;
+
+
+function ChangePassword() {
+  const [oldPw, setOldPw] = useState("");
+  const [newPw, setNewPw] = useState("");
+  const [repeat, setRepeat] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const inFlight = useRef(false);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (inFlight.current) return;
+    setError(null);
+    setDone(false);
+    if (!oldPw) return setError("Inserisci la password attuale.");
+    if ([...newPw].length < MIN_CHARS) return setError(`La nuova password deve avere almeno ${MIN_CHARS} caratteri.`);
+    if (newPw !== repeat) return setError("Le due nuove password non coincidono.");
+    if (newPw === oldPw) return setError("La nuova password è uguale a quella attuale.");
+    inFlight.current = true;
+    setBusy(true);
+    try {
+      await api.changePassword(oldPw, newPw);
+      setOldPw("");
+      setNewPw("");
+      setRepeat("");
+      setDone(true);
+    } catch (raw) {
+      const err = raw as CommandError;
+      setError(err.code === "WRONG_PASSWORD" ? "La password attuale non è corretta." : err.message);
+      setOldPw("");
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="settings-block" aria-labelledby="pw-title">
+      <h2 id="pw-title">Cambia la password</h2>
+      <p>
+        Dopo il cambio, l'archivio si apre solo con la nuova password. Le copie di sicurezza fatte prima del cambio si
+        aprono ancora con la vecchia: conservala finché quelle copie esistono.
+      </p>
+      <form onSubmit={submit} className="stack narrow" noValidate>
+        <div className="field">
+          <label htmlFor="pw-old">Password attuale</label>
+          <input id="pw-old" type="password" value={oldPw} onChange={(e) => setOldPw(e.target.value)} autoComplete="current-password" readOnly={busy} />
+        </div>
+        <div className="field">
+          <label htmlFor="pw-new">Nuova password</label>
+          <input id="pw-new" type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} autoComplete="new-password" readOnly={busy} />
+        </div>
+        <div className="field">
+          <label htmlFor="pw-repeat">Ripeti la nuova password</label>
+          <input id="pw-repeat" type="password" value={repeat} onChange={(e) => setRepeat(e.target.value)} autoComplete="new-password" readOnly={busy} />
+        </div>
+        <div aria-live="assertive">
+          {error && (
+            <p className="callout danger" role="alert">
+              {error}
+            </p>
+          )}
+          {done && <p className="callout info">Password cambiata. Da ora usa la nuova password per aprire l'archivio.</p>}
+        </div>
+        <div>
+          <button type="submit" className="button primary" disabled={busy} aria-busy={busy}>
+            {busy && <span className="spinner" aria-hidden="true" />}
+            {busy ? "Cambio in corso…" : "Cambia la password"}
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+function AuditExport() {
+  // ISO; "" = non indicata (tutto il registro da/fino a), null = testo non valido
+  const [from, setFrom] = useState<string | null>("");
+  const [to, setTo] = useState<string | null>("");
+  const [showDateErrors, setShowDateErrors] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<{ path: string; r: AuditExportResult } | null>(null);
+  const savePath = useSafeSavePath();
+
+  async function exportCsv() {
+    setError(null);
+    setResult(null);
+    if (from === null || to === null) {
+      setShowDateErrors(true);
+      return setError("Controlla le date: scrivile come gg/mm/aaaa, oppure lasciale vuote.");
+    }
+    if (from && to && from > to) return setError("La data iniziale è dopo quella finale.");
+    const name = `registro-accessi_${from || "inizio"}_${to || todayIso()}.csv`;
+    const dest = await savePath.pick(name, "csv", "registro degli accessi");
+    if (!dest) return;
+    setBusy(true);
+    try {
+      setResult({ path: dest, r: await api.exportAuditCsv(dest, from || null, to || null) });
+    } catch (e) {
+      setError((e as CommandError).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="settings-block" aria-labelledby="audit-title">
+      <h2 id="audit-title">Registro degli accessi</h2>
+      <p>
+        Esporta l'elenco delle operazioni (aperture di schede e documenti, modifiche, esportazioni) in un file che si apre
+        con Excel. Contiene solo identificativi, non nomi: per un controllo si confrontano con l'archivio. Lascia vuote le
+        date per avere tutto il registro.
+      </p>
+      <AuditStatusBlock />
+      <div className="date-range">
+        <DateField id="audit-from" label="Dal" value="" onChange={setFrom} optional showError={showDateErrors} />
+        <DateField id="audit-to" label="Al" value="" onChange={setTo} optional showError={showDateErrors} />
+      </div>
+      <div aria-live="polite">
+        {error && (
+          <p className="callout danger" role="alert">
+            {error}
+          </p>
+        )}
+        {result && (
+          <>
+            <p className="callout info">
+              Esportate {result.r.rows === 1 ? "1 operazione" : `${result.r.rows} operazioni`} in {result.path}.
+            </p>
+            <p className={`callout ${result.r.auditOk ? "info" : "danger"}`}>
+              {result.r.auditOk
+                ? "Verifica del registro: integro, nessuna alterazione rilevata."
+                : `Verifica del registro: ${(result.r.auditMessage ?? "non integro").replace(/\.$/, "")}.`}
+            </p>
+          </>
+        )}
+      </div>
+      <button type="button" className="button primary" onClick={exportCsv} disabled={busy}>
+        {busy && <span className="spinner" aria-hidden="true" />}
+        Esporta il registro…
+      </button>
+      {savePath.dialog}
+    </section>
+  );
+}
+
+function RecoveryKey() {
+  const { hasRecovery, showRecoveryKey } = useSession();
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function regenerate(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setError(null);
+    if (!password) return setError("Inserisci la password attuale.");
+    setBusy(true);
+    try {
+      const key = await api.regenerateRecoveryKey(password);
+      setPassword("");
+      showRecoveryKey(key); // foglio di emergenza, da confermare prima di proseguire
+    } catch (raw) {
+      setError((raw as CommandError).message);
+      setPassword("");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="settings-block" aria-labelledby="rk-title">
+      <h2 id="rk-title">Chiave di recupero</h2>
+      {hasRecovery ? (
+        <p>
+          C'è una chiave di recupero: serve a rientrare se dimentichi la password. Generane una nuova se hai perso il foglio
+          o se qualcun altro può averlo visto: quella vecchia smetterà subito di funzionare.
+        </p>
+      ) : (
+        <p className="callout warning">
+          Questo archivio non ha ancora una chiave di recupero. Senza, se dimentichi la password i dati non si possono più
+          aprire. Creala adesso e stampala.
+        </p>
+      )}
+      <form onSubmit={regenerate} className="stack narrow" noValidate>
+        <div className="field">
+          <label htmlFor="rk-password">Password attuale</label>
+          <input id="rk-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" readOnly={busy} />
+        </div>
+        {error && (
+          <p className="callout danger" role="alert">
+            {error}
+          </p>
+        )}
+        <div>
+          <button type="submit" className="button primary" disabled={busy} aria-busy={busy}>
+            {busy && <span className="spinner" aria-hidden="true" />}
+            {hasRecovery ? "Genera una nuova chiave" : "Crea la chiave di recupero"}
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
+export function SettingsScreen({ onOpenPatient }: { onOpenPatient: (id: string) => void }) {
+  return (
+    <section className="settings">
+      <h1>Impostazioni</h1>
+      <BackupStatusBlock />
+      <ChangePassword />
+      <RecoveryKey />
+      <PreferencesBlock />
+      <AuditExport />
+      <UpdatesBlock />
+      <details className="advanced">
+        <summary>
+          <h2>Avanzate</h2>
+          <span className="hint">Verifica dell'archivio, quarantena, log per l'assistenza</span>
+        </summary>
+        <VerifyArchiveBlock onOpenPatient={onOpenPatient} />
+        <QuarantineBlock />
+        <ExportLogsBlock />
+        <SystemInfoBlock />
+      </details>
+    </section>
+  );
+}

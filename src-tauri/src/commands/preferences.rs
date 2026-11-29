@@ -1,0 +1,84 @@
+//! Preferenze dell'interfaccia in `preferences.json`, in chiaro nella cartella dati: solo
+//! cose innocue (timeout di inattività, dimensione del testo). Tutto si valida anche qui:
+//! modificare il file a mano non può disattivare il blocco.
+
+use super::*;
+use serde::Deserialize;
+
+pub const PREFERENCES_FILE: &str = "preferences.json";
+/// Scelte offerte; un valore fuori elenco nel file si riporta tra 5 e 30.
+pub const IDLE_TIMEOUT_CHOICES: [u32; 4] = [5, 10, 15, 30];
+const IDLE_MIN: u32 = 5;
+const IDLE_MAX: u32 = 30;
+pub const DEFAULT_IDLE_MINUTES: u32 = 15;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum FontScale {
+    #[default]
+    Normal,
+    Large,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Preferences {
+    pub idle_timeout_minutes: u32,
+    pub font_scale: FontScale,
+    /// Controllo degli aggiornamenti all'avvio (una richiesta a GitHub, senza dati dello studio).
+    pub check_updates_on_start: bool,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal, check_updates_on_start: true }
+    }
+}
+
+impl Preferences {
+    /// File assente o illeggibile: valori di serie. Timeout sempre tra 5 e 30 minuti.
+    pub fn load(path: &Path) -> Preferences {
+        let mut p = fs::read(path)
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Preferences>(&b).ok())
+            .unwrap_or_default();
+        p.idle_timeout_minutes = p.idle_timeout_minutes.clamp(IDLE_MIN, IDLE_MAX);
+        p
+    }
+
+    pub fn idle_timeout(&self) -> Duration {
+        Duration::from_secs(u64::from(self.idle_timeout_minutes) * 60)
+    }
+}
+
+impl AppCore {
+    fn preferences_path(&self) -> PathBuf {
+        self.db_path.parent().unwrap_or(Path::new(".")).join(PREFERENCES_FILE)
+    }
+
+    /// Applica le preferenze salvate (il timeout di inattività). Da chiamare all'avvio.
+    pub fn with_saved_preferences(self) -> Self {
+        let p = Preferences::load(&self.preferences_path());
+        self.keystore.set_idle_timeout(p.idle_timeout());
+        self
+    }
+
+    /// Leggibili anche ad archivio bloccato: la dimensione del testo vale anche per la
+    /// schermata della password.
+    pub fn get_preferences(&self) -> Preferences {
+        Preferences::load(&self.preferences_path())
+    }
+
+    /// Salva e applica subito. Solo ad archivio aperto.
+    pub fn set_preferences(&self, p: Preferences) -> Res<Preferences> {
+        self.auth()?;
+        if !IDLE_TIMEOUT_CHOICES.contains(&p.idle_timeout_minutes) {
+            return Err(CommandError::invalid("Tempo di blocco non valido."));
+        }
+        let json = serde_json::to_vec_pretty(&p).map_err(|_| CommandError::new(ErrorCode::Internal, "Preferenze non salvate."))?;
+        write_replace_synced(&self.preferences_path(), &json)
+            .map_err(|_| CommandError::new(ErrorCode::IoError, "Non è stato possibile salvare le preferenze."))?;
+        self.keystore.set_idle_timeout(p.idle_timeout());
+        Ok(p)
+    }
+}
