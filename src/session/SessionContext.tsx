@@ -128,11 +128,36 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => evs.forEach((e) => window.removeEventListener(e, onInput));
   }, [phase, sessionKey]);
 
-  const afterUnlock = useCallback((info: UnlockInfo) => {
-    setAudit(info);
-    setSessionKey((k) => k + 1);
-    setPhase("unlocked");
-  }, []);
+  // aggiornamenti: un controllo per avvio dell'app, dopo il primo sblocco, in background.
+  // Offline o server lento: nessun messaggio (il controllo a mano è in Impostazioni).
+  const updateChecked = useRef(false);
+  const checkUpdatesOnce = useCallback(() => {
+    if (updateChecked.current) return;
+    updateChecked.current = true;
+    void (async () => {
+      try {
+        if (!(await api.getPreferences()).checkUpdatesOnStart) return;
+        const u = await api.checkUpdate();
+        if (u)
+          pushNotice(
+            "info",
+            `È disponibile la versione ${u.version} di MedNagement (ora c'è la ${u.currentVersion}). Per installarla: Impostazioni → Aggiornamenti.`,
+          );
+      } catch {
+        // silenzioso: non deve mai disturbare il lavoro
+      }
+    })();
+  }, [pushNotice]);
+
+  const afterUnlock = useCallback(
+    (info: UnlockInfo) => {
+      setAudit(info);
+      setSessionKey((k) => k + 1);
+      setPhase("unlocked");
+      checkUpdatesOnce();
+    },
+    [checkUpdatesOnce],
+  );
 
   const setup = useCallback(
     async (password: string) => {

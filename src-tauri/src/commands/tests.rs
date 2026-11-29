@@ -1157,14 +1157,14 @@ fn preferenze_validate_e_applicate_subito() {
     assert_eq!(c.get_preferences(), Preferences::default());
     assert_eq!(c.get_preferences().idle_timeout_minutes, 15);
     // ad archivio bloccato non si cambiano
-    let p = Preferences { idle_timeout_minutes: 5, font_scale: FontScale::Large };
+    let p = Preferences { idle_timeout_minutes: 5, font_scale: FontScale::Large, check_updates_on_start: false };
     assert_eq!(code(c.set_preferences(p.clone())), ErrorCode::Locked);
     c.setup_vault(PW).unwrap();
     assert_eq!(c.set_preferences(p.clone()).unwrap(), p);
     assert_eq!(c.keystore.idle_timeout(), Duration::from_secs(5 * 60));
     assert_eq!(c.get_preferences(), p);
     // solo le scelte offerte
-    let bad = Preferences { idle_timeout_minutes: 0, font_scale: FontScale::Normal };
+    let bad = Preferences { idle_timeout_minutes: 0, ..Preferences::default() };
     assert_eq!(code(c.set_preferences(bad)), ErrorCode::InvalidInput);
     // un file modificato a mano non disattiva il blocco
     fs::write(dir.join(PREFERENCES_FILE), r#"{"idleTimeoutMinutes": 100000, "fontScale": "large"}"#).unwrap();

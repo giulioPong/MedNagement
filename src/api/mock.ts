@@ -49,7 +49,7 @@ documents[documents.length - 1].deletedAt = daysAgo(12);
 withPatient.add("d8");
 documents.find((d) => d.id === "d3")!.deletedAt = daysAgo(25);
 
-const prefs = { idleTimeoutMinutes: 15, fontScale: "normal" as "normal" | "large" };
+const prefs = { idleTimeoutMinutes: 15, fontScale: "normal" as "normal" | "large", checkUpdatesOnStart: true };
 const audit = { ok: true, message: null as string | null, checkedAtMs: Date.now() - 40 * 60_000, events: 1287 };
 const quarantine = [
   { name: "7c9e6679-7425-40de-944b-e07fc1f90ae7.enc", encryptedBytes: 2_310_000, modifiedMs: Date.now() - 5 * 86_400_000, kind: "jpg", readable: true },
@@ -349,6 +349,25 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       documents.push(doc(id, String(a.patientId), filename, mime, a.category as DocumentInfo["categoryTag"], q.encryptedBytes, new Date().toISOString()));
       quarantine.splice(i, 1);
       return id as T;
+    }
+    case "check_update":
+      await wait(700);
+      // `?offline` simula il computer senza rete; `?aggiornato` nessuna versione nuova
+      if (params.has("offline"))
+        fail("IO_ERROR", "Non è stato possibile contattare il server degli aggiornamenti: il computer è offline o il server non risponde.");
+      return (params.has("aggiornato")
+        ? null
+        : { version: "0.2.0", currentVersion: "0.1.0", notes: "- Anteprima delle radiografie più veloce\n- Correzioni minori", date: "2026-12-05" }) as T;
+    case "install_update": {
+      const total = 18_400_000;
+      for (let done = 0; done <= total; done += 2_300_000) {
+        await wait(250);
+        listeners.get("update-progress")?.forEach((h) => h({ done: Math.min(done, total), total }));
+      }
+      // nella simulazione non si installa nulla: si blocca come farebbe la chiusura vera
+      state.unlocked = false;
+      listeners.get("vault-locked")?.forEach((h) => h(null));
+      return ok;
     }
     case "export_logs":
       await wait(300);

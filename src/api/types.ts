@@ -106,6 +106,16 @@ export const IDLE_TIMEOUT_CHOICES = [5, 10, 15, 30] as const;
 export interface Preferences {
   idleTimeoutMinutes: number;
   fontScale: FontScale;
+  /** Controllo degli aggiornamenti dopo lo sblocco (una richiesta a GitHub). */
+  checkUpdatesOnStart: boolean;
+}
+
+export interface UpdateInfo {
+  version: string;
+  currentVersion: string;
+  notes: string | null;
+  /** `YYYY-MM-DD` */
+  date: string | null;
 }
 
 export interface LastBackup {

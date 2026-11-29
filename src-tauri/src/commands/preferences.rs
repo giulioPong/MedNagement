@@ -25,11 +25,13 @@ pub enum FontScale {
 pub struct Preferences {
     pub idle_timeout_minutes: u32,
     pub font_scale: FontScale,
+    /// Controllo degli aggiornamenti all'avvio (una richiesta a GitHub, senza dati dello studio).
+    pub check_updates_on_start: bool,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
-        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal }
+        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal, check_updates_on_start: true }
     }
 }
 

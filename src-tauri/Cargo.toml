@@ -33,6 +33,7 @@ rand = "0.8"
 rusqlite = { version = "0.32", features = ["bundled-sqlcipher-vendored-openssl", "backup"] }
 zip = { version = "0.6", default-features = false, features = ["deflate"] }
 tauri-plugin-dialog = "2"
+tauri-plugin-updater = "2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt", "std"] }
 tracing-appender = "0.2"

@@ -19,6 +19,7 @@ import type {
   Preferences,
   QuarantinedFile,
   SystemInfo,
+  UpdateInfo,
   Status,
   Trash,
   UnlockInfo,
@@ -93,6 +94,10 @@ export const api = {
   restoreQuarantined: (name: string, patientId: string, filename: string, category: CategoryTag) =>
     call<string>("restore_quarantined", { name, patientId, filename, category }),
   exportLogs: (destPath: string) => call<number>("export_logs", { destPath }),
+  /** `null` se non ci sono aggiornamenti. Non scarica nulla. */
+  checkUpdate: () => call<UpdateInfo | null>("check_update"),
+  /** Scarica, verifica la firma, chiude l'archivio e avvia l'installer: l'app si riapre aggiornata. */
+  installUpdate: () => call<void>("install_update"),
 };
 
 /** Eventi emessi da Rust. */
@@ -104,4 +109,5 @@ export const EVENTS = {
   uploadProgress: "upload-progress",
   importProgress: "import-progress",
   verifyProgress: "verify-progress",
+  updateProgress: "update-progress",
 } as const;

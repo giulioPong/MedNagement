@@ -230,7 +230,7 @@ impl Db {
             Err(e) => return Err(e.into()),
         }
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
-        Self::setup(conn, keys, actor, true)
+        Self::setup(conn, keys, actor, true, Some(path))
     }
 
     /// Crea un database NUOVO (errore se il file esiste). Da usare solo al primo avvio,
@@ -240,7 +240,7 @@ impl Db {
         if path.exists() {
             return Err(DbError::AlreadyExists);
         }
-        let result = Connection::open(path).map_err(DbError::from).and_then(|c| Self::setup(c, keys, actor, true));
+        let result = Connection::open(path).map_err(DbError::from).and_then(|c| Self::setup(c, keys, actor, true, None));
         if result.is_err() {
             for suffix in ["", "-wal", "-shm"] {
                 let mut name = path.as_os_str().to_owned();
@@ -252,10 +252,10 @@ impl Db {
     }
 
     pub fn open_in_memory(keys: &Keys, actor: &str) -> Result<Db> {
-        Self::setup(Connection::open_in_memory()?, keys, actor, false)
+        Self::setup(Connection::open_in_memory()?, keys, actor, false, None)
     }
 
-    fn setup(mut conn: Connection, keys: &Keys, actor: &str, wal: bool) -> Result<Db> {
+    fn setup(mut conn: Connection, keys: &Keys, actor: &str, wal: bool, path: Option<&Path>) -> Result<Db> {
         apply_key(&conn, keys)?;
         conn.busy_timeout(Duration::from_secs(5))?;
         if wal {
@@ -266,6 +266,9 @@ impl Db {
             conn.pragma_update(None, "synchronous", "FULL")?;
         }
         conn.pragma_update(None, "foreign_keys", "ON")?;
+        if let Some(path) = path {
+            backup_before_migration(&conn, path, keys)?;
+        }
         migrate(&mut conn)?;
         Ok(Db { conn, audit_key: Zeroizing::new(*keys.audit_key()), actor: actor.to_string() })
     }
@@ -301,6 +304,49 @@ impl Db {
         }
         result
     }
+}
+
+/// `gestionale.db` → `gestionale.db.pre-v1`: copia del database com'era allo schema `version`.
+pub fn pre_migration_path(path: &Path, version: usize) -> std::path::PathBuf {
+    let mut name = path.as_os_str().to_owned();
+    name.push(format!(".pre-v{version}"));
+    std::path::PathBuf::from(name)
+}
+
+/// Prima di aggiornare lo schema si mette da parte una copia cifrata del database così
+/// com'è. Una versione nuova dell'app con un problema si può sostituire con la vecchia, ma
+/// la vecchia non apre un database già migrato (lo rifiuta apposta): apre invece la copia.
+/// Se la copia di quella versione esiste già la si tiene: è la più vicina all'originale.
+/// Se non si riesce a farla, la migrazione non parte.
+fn backup_before_migration(conn: &Connection, path: &Path, keys: &Keys) -> Result<()> {
+    let current: usize = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    if current == 0 || current >= MIGRATIONS.len() {
+        return Ok(()); // database appena creato o già aggiornato
+    }
+    let dest = pre_migration_path(path, current);
+    if dest.exists() {
+        return Ok(());
+    }
+    let mut tmp = dest.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = std::path::PathBuf::from(tmp);
+    let _ = std::fs::remove_file(&tmp);
+    let result = (|| -> Result<()> {
+        {
+            let mut dst = Connection::open(&tmp)?;
+            apply_key(&dst, keys)?; // stessa chiave: la copia è cifrata come l'originale
+            let b = rusqlite::backup::Backup::new(conn, &mut dst)?;
+            b.run_to_completion(64, Duration::from_millis(5), None)?;
+        }
+        // su Windows FlushFileBuffers richiede un handle aperto in scrittura
+        std::fs::OpenOptions::new().write(true).open(&tmp)?.sync_all()?;
+        std::fs::rename(&tmp, &dest)?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
 }
 
 #[cfg(test)]

@@ -185,6 +185,20 @@ fn aggiornamento_da_v1_a_v2_conserva_dati_e_audit() {
     assert_eq!(d.list_documents(&pid, None).unwrap().len(), 1);
     assert_eq!(d.verify_audit_chain(None).unwrap(), events, "catena dell'audit intatta");
 
+    // prima di migrare è stata messa da parte una copia cifrata della V1
+    let copy = pre_migration_path(&path, 1);
+    assert!(copy.exists(), "copia prima della migrazione");
+    let bytes = std::fs::read(&copy).unwrap();
+    assert!(!bytes.starts_with(b"SQLite format 3"), "la copia è cifrata");
+    {
+        let c = Connection::open(&copy).unwrap();
+        apply_key(&c, &k).unwrap();
+        let v: usize = c.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
+        assert_eq!(v, 1, "la copia è ancora allo schema V1");
+        let n: i64 = c.query_row("SELECT count(*) FROM patients", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1);
+    }
+
     // la tabella nuova funziona, e di serie nulla si elimina da solo
     assert_eq!(d.trash_retention_days().unwrap(), None);
     d.set_setting(SETTING_TRASH_RETENTION_DAYS, Some("90")).unwrap();
@@ -199,10 +213,13 @@ fn aggiornamento_da_v1_a_v2_conserva_dati_e_audit() {
     assert_eq!(d.verify_audit_chain(None).unwrap(), events + 1);
     drop(d);
 
-    // riaprirlo non rifà nulla
+    // riaprirlo non rifà nulla, e la copia della V1 resta com'era
+    let before = std::fs::metadata(&copy).unwrap().modified().unwrap();
     let d = Db::open(&path, &k, "admin").unwrap();
     assert_eq!(d.verify_audit_chain(None).unwrap(), events + 1);
     drop(d);
+    assert_eq!(std::fs::metadata(&copy).unwrap().modified().unwrap(), before);
+    assert!(!pre_migration_path(&path, 2).exists(), "nessuna copia se non c'è nulla da migrare");
     std::fs::remove_dir_all(dir).ok();
 }
 

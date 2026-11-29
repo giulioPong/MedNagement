@@ -8,6 +8,7 @@ import { useSession } from "../session/SessionContext";
 import { ExportLogsBlock, QuarantineBlock, SystemInfoBlock, VerifyArchiveBlock } from "./settings/AdvancedBlocks";
 import { PreferencesBlock } from "./settings/SecurityBlocks";
 import { AuditStatusBlock, BackupStatusBlock } from "./settings/StatusBlocks";
+import { UpdatesBlock } from "./settings/UpdatesBlock";
 
 const MIN_CHARS = 10;
 
@@ -227,6 +228,7 @@ export function SettingsScreen({ onOpenPatient }: { onOpenPatient: (id: string) 
       <RecoveryKey />
       <PreferencesBlock />
       <AuditExport />
+      <UpdatesBlock />
       <details className="advanced">
         <summary>
           <h2>Avanzate</h2>

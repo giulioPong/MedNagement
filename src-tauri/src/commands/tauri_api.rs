@@ -35,6 +35,7 @@ use crate::session_watcher::SessionWatcher;
 use std::sync::{Arc, Mutex};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+use tauri_plugin_updater::UpdaterExt;
 
 type Core<'a> = State<'a, Arc<AppCore>>;
 
@@ -353,6 +354,134 @@ pub async fn export_audit_csv(
     blocking("export_audit_csv", move || core.export_audit_csv(Path::new(&dest_path), date_from.as_deref(), date_to.as_deref())).await
 }
 
+// ───────── aggiornamenti ─────────
+
+/// Oltre questo tempo il controllo rinuncia: offline o GitHub lento non devono pesare.
+const UPDATE_TIMEOUT: Duration = Duration::from_secs(8);
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateInfoDto {
+    pub version: String,
+    pub current_version: String,
+    pub notes: Option<String>,
+    /// Data di pubblicazione, `YYYY-MM-DD`.
+    pub date: Option<String>,
+}
+
+fn update_error(what: &str, e: &tauri_plugin_updater::Error) -> CommandError {
+    // nel log solo il tipo di errore: nessun indirizzo, nessun percorso
+    tracing::warn!(error = %update_error_kind(e), "{what}");
+    CommandError::new(
+        ErrorCode::IoError,
+        "Non è stato possibile contattare il server degli aggiornamenti: il computer è offline o il server non risponde.",
+    )
+}
+
+fn update_error_kind(e: &tauri_plugin_updater::Error) -> &'static str {
+    use tauri_plugin_updater::Error as E;
+    match e {
+        E::Reqwest(_) | E::Network(_) => "rete",
+        E::Minisign(_) | E::Base64(_) | E::SignatureUtf8(_) | E::SignedVersionMismatch { .. } => "firma",
+        E::ReleaseNotFound | E::TargetNotFound(_) | E::TargetsNotFound(..) => "rilascio",
+        _ => "altro",
+    }
+}
+
+/// L'updater, se questa build ha la chiave pubblica per verificare gli aggiornamenti.
+fn updater(app: &AppHandle) -> Res<tauri_plugin_updater::UpdaterBuilder> {
+    let configured = app
+        .config()
+        .plugins
+        .0
+        .get("updater")
+        .and_then(|u| u.get("pubkey"))
+        .and_then(|k| k.as_str())
+        .is_some_and(|k| !k.trim().is_empty());
+    if !configured {
+        return Err(CommandError::new(ErrorCode::InvalidState, "Gli aggiornamenti non sono configurati in questa versione."));
+    }
+    Ok(app.updater_builder().timeout(UPDATE_TIMEOUT))
+}
+
+/// C'è una versione più nuova? `None` se no. Non scarica nulla.
+#[tauri::command]
+pub async fn check_update(app: AppHandle) -> Res<Option<UpdateInfoDto>> {
+    let started = Instant::now();
+    let updater = updater(&app)?.build().map_err(|e| update_error("updater non avviato", &e))?;
+    let r = updater.check().await.map_err(|e| update_error("controllo aggiornamenti non riuscito", &e))?;
+    log_command("check_update", started.elapsed(), None);
+    Ok(r.map(|u| UpdateInfoDto {
+        version: u.version.clone(),
+        current_version: u.current_version.clone(),
+        notes: u.body.clone(),
+        date: u.date.map(|d| format!("{:04}-{:02}-{:02}", d.year(), u8::from(d.month()), d.day())),
+    }))
+}
+
+/// Scarica l'aggiornamento (avanzamento: `update-progress` `{ done, total }`), ne verifica la
+/// firma e lo installa. Su Windows l'installer chiude l'app con un'uscita immediata, senza
+/// passare da `RunEvent::Exit`: per questo la chiusura pulita (chiavi azzerate, operazioni
+/// attese, checkpoint e snapshot, log svuotati) si fa qui, in `on_before_exit`, DOPO la
+/// verifica della firma e PRIMA di avviare l'installer.
+#[tauri::command]
+pub async fn install_update(app: AppHandle, core: Core<'_>) -> Res<()> {
+    let core = core.inner().clone();
+    if !core.status().unlocked {
+        return Err(CommandError::locked());
+    }
+    let handle = app.clone();
+    let shutdown_core = core.clone();
+    let updater = updater(&app)?
+        .on_before_exit(move || {
+            let started = Instant::now();
+            match shutdown_core.shutdown(SHUTDOWN_WAIT) {
+                Ok(()) => tracing::info!(duration_ms = started.elapsed().as_millis() as u64, "chiusura per aggiornamento"),
+                Err(e) => tracing::warn!(code = ?e.code, "chiusura per aggiornamento incompleta"),
+            }
+            if let Some(slot) = handle.try_state::<LogGuard>() {
+                drop(slot.0.lock().unwrap_or_else(|e| e.into_inner()).take());
+            }
+        })
+        .build()
+        .map_err(|e| update_error("updater non avviato", &e))?;
+    let update = updater
+        .check()
+        .await
+        .map_err(|e| update_error("controllo aggiornamenti non riuscito", &e))?
+        .ok_or_else(|| CommandError::new(ErrorCode::NotFound, "Nessun aggiornamento disponibile."))?;
+    tracing::info!(from = %update.current_version, to = %update.version, "aggiornamento: download");
+    let mut done: usize = 0;
+    let progress = app.clone();
+    let bytes = update
+        .download(
+            move |chunk, total| {
+                done += chunk;
+                let total = total.map(|t| t as usize).unwrap_or(0);
+                let _ = progress.emit("update-progress", ProgressPayload { done, total });
+            },
+            || {},
+        )
+        .await
+        .map_err(|e| update_error("download dell'aggiornamento non riuscito", &e))?;
+    // verifica della firma, poi `on_before_exit`, poi l'installer (e l'uscita, su Windows)
+    update.install(bytes).map_err(|e| {
+        let err = update_error("installazione dell'aggiornamento non riuscita", &e);
+        if matches!(update_error_kind(&e), "firma") {
+            return CommandError::new(
+                ErrorCode::Corrupted,
+                "L'aggiornamento scaricato non ha una firma valida ed è stato scartato. Non è stato installato nulla.",
+            );
+        }
+        // se la chiusura era già avvenuta, la Lock Screen va mostrata
+        if !core.status().unlocked {
+            let _ = app.emit("vault-locked", ());
+        }
+        err
+    })?;
+    Ok(())
+}
+
 // ───────── impostazioni ─────────
 
 /// Leggibili anche ad archivio bloccato (dimensione del testo nella schermata della password).
@@ -494,6 +623,7 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
             // tenuto per tutta la vita dell'app: `--backup-db` sa che il DB è in uso
             app.manage(lock);
@@ -593,6 +723,8 @@ pub fn run() {
             open_quarantined,
             restore_quarantined,
             export_logs,
+            check_update,
+            install_update,
         ])
         .build(tauri::generate_context!())
         .expect("errore durante l'avvio dell'applicazione");

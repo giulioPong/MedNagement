@@ -1424,6 +1424,11 @@ details.advanced > summary::-webkit-details-marker {
   height: 70vh;
 }
 
+.update-notes {
+  margin: 0.5rem 0 0;
+  white-space: pre-line;
+}
+
 .info-list {
   display: grid;
   grid-template-columns: max-content 1fr;
