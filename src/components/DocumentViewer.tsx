@@ -188,11 +188,15 @@ export function DocumentViewer(props: { docs: DocumentInfo[]; index: number; onI
   const tooBig = doc.sizeBytes > MAX_VIEWER_BYTES;
   const { url, error } = useDocumentUrl(doc, kind !== "none" && !tooBig);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const { onIndex, onClose, index } = props;
   const count = props.docs.length;
   const { lock } = useSession();
 
   useEffect(() => {
+    // <dialog> modale nativo: il Tab resta qui dentro e il resto della pagina è inerte
+    const d = dialogRef.current;
+    if (d && !d.open) d.showModal();
     closeRef.current?.focus();
     // la pagina sotto non deve scorrere né mostrare la sua barra
     const root = document.documentElement;
@@ -200,14 +204,14 @@ export function DocumentViewer(props: { docs: DocumentInfo[]; index: number; onI
     root.style.overflow = "hidden";
     return () => {
       root.style.overflow = prev;
+      d?.close();
     };
   }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).tagName === "INPUT") return;
-      if (e.key === "Escape") onClose();
-      else if (e.key === "ArrowLeft" && index > 0) onIndex(index - 1);
+      if (e.key === "ArrowLeft" && index > 0) onIndex(index - 1);
       else if (e.key === "ArrowRight" && index < count - 1) onIndex(index + 1);
     };
     window.addEventListener("keydown", onKey);
@@ -248,7 +252,15 @@ export function DocumentViewer(props: { docs: DocumentInfo[]; index: number; onI
   }
 
   return (
-    <div className="viewer" role="dialog" aria-modal="true" aria-label={`Documento ${doc.originalFilename}`}>
+    <dialog
+      ref={dialogRef}
+      className="viewer"
+      aria-label={`Documento ${doc.originalFilename}`}
+      onCancel={(e) => {
+        e.preventDefault(); // Esc: chiusura gestita da React, che smonta e revoca l'URL
+        onClose();
+      }}
+    >
       <header className="viewer-bar">
         <div className="viewer-title">
           <strong>{doc.originalFilename}</strong>
@@ -275,6 +287,6 @@ export function DocumentViewer(props: { docs: DocumentInfo[]; index: number; onI
         </button>
       </header>
       <div className="viewer-body">{body}</div>
-    </div>
+    </dialog>
   );
 }

@@ -11,6 +11,8 @@ export function Home(props: {
   onQueryChange: (q: string) => void;
   onOpen: (id: string) => void;
   onNew: () => void;
+  /** Cambia quando si preme Ctrl+F: la ricerca prende il focus con il testo selezionato. */
+  focusSignal?: number;
 }) {
   const { query, onOpen } = props;
   const setQuery = props.onQueryChange;
@@ -20,6 +22,12 @@ export function Home(props: {
   const [searched, setSearched] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
+
+  useEffect(() => {
+    if (!props.focusSignal) return;
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, [props.focusSignal]);
 
   useEffect(() => {
     const q = query.trim();
@@ -95,12 +103,14 @@ export function Home(props: {
         placeholder="Cognome, nome o codice fiscale"
         role="combobox"
         aria-expanded={results.length > 0}
+        aria-autocomplete="list"
+        aria-describedby="search-hint"
         aria-controls={listId}
         aria-activedescendant={results.length > 0 ? `${listId}-${active}` : undefined}
       />
-      <p className="hint">
+      <p className="hint" id="search-hint">
         Bastano le prime lettere, anche di cognome e nome insieme. Frecce per scegliere, Invio per aprire, Esc per
-        ricominciare.
+        ricominciare. Da qualsiasi schermata, Ctrl+F riporta qui.
       </p>
 
       {error && (

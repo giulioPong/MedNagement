@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Patient } from "./api/types";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { AuditBanner, Notices } from "./components/Notices";
 import { Home } from "./screens/Home";
 import { ImportWizard } from "./screens/ImportWizard";
@@ -36,14 +37,32 @@ function UnlockedApp() {
   const { lock } = useSession();
   const [view, setView] = useState<View>({ kind: "home" });
   const [query, setQuery] = useState(""); // resta tornando dalla scheda alla ricerca
+  const [focusSearch, setFocusSearch] = useState(0); // cambia → la ricerca prende il focus
+  const mainRef = useRef<HTMLElement>(null);
 
   const home = () => setView({ kind: "home" });
+
+  // Ctrl+F da qualsiasi schermata: torna alla ricerca, con il testo selezionato. Non con una
+  // finestra modale aperta (viewer, caricamento, conferme): lì il tasto non deve portare via.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "f" || e.altKey) return;
+      e.preventDefault(); // niente barra di ricerca della WebView
+      if (document.querySelector("dialog[open]")) return;
+      setView({ kind: "home" });
+      setFocusSearch((n) => n + 1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const openPatient = (id: string) => setView({ kind: "patient", id });
 
   let content;
   switch (view.kind) {
     case "home":
-      content = <Home query={query} onQueryChange={setQuery} onOpen={openPatient} onNew={() => setView({ kind: "new" })} />;
+      content = (
+        <Home query={query} onQueryChange={setQuery} onOpen={openPatient} onNew={() => setView({ kind: "new" })} focusSignal={focusSearch} />
+      );
       break;
     case "patient":
       content = (
@@ -83,6 +102,16 @@ function UnlockedApp() {
 
   return (
     <div className="app">
+      <a
+        href="#contenuto"
+        className="skip-link"
+        onClick={(e) => {
+          e.preventDefault();
+          mainRef.current?.focus();
+        }}
+      >
+        Salta al contenuto
+      </a>
       <header className="topbar">
         <span className="brand">MedNagement</span>
         <nav aria-label="Sezioni">
@@ -103,9 +132,11 @@ function UnlockedApp() {
         </button>
       </header>
       <AuditBanner />
-      <main className="content">
+      <main className="content" id="contenuto" tabIndex={-1} ref={mainRef}>
         <Notices />
-        {content}
+        <ErrorBoundary resetKey={view.kind === "patient" ? `patient-${view.id}` : view.kind} onReset={home}>
+          {content}
+        </ErrorBoundary>
       </main>
     </div>
   );
@@ -115,7 +146,14 @@ function Root() {
   const { phase, sessionKey, startupError } = useSession();
   switch (phase) {
     case "loading":
-      return <div className="splash" aria-busy="true" />;
+      return (
+        <div className="splash" role="status" aria-live="polite">
+          <p className="brand">MedNagement</p>
+          <p>
+            <span className="spinner" aria-hidden="true" /> Apertura dell'archivio…
+          </p>
+        </div>
+      );
     case "unavailable":
       return (
         <div className="lock">
@@ -136,8 +174,10 @@ function Root() {
 
 export default function App() {
   return (
-    <SessionProvider>
-      <Root />
-    </SessionProvider>
+    <ErrorBoundary>
+      <SessionProvider>
+        <Root />
+      </SessionProvider>
+    </ErrorBoundary>
   );
 }

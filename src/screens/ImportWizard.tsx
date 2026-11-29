@@ -34,10 +34,14 @@ export function ImportWizard({ onOpenPatient }: { onOpenPatient: (id: string) =>
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [progress, setProgress] = useState<Progress | null>(null);
-  const runningRef = useRef<HTMLDivElement>(null);
+  const runningRef = useRef<HTMLDialogElement>(null);
 
+  // pannello modale nativo durante l'import: niente Tab verso la pagina sotto, niente Esc
   useEffect(() => {
-    if (step.kind === "running") runningRef.current?.focus();
+    const d = runningRef.current;
+    if (step.kind !== "running" || !d) return;
+    if (!d.open) d.showModal();
+    return () => d.close();
   }, [step.kind]);
 
   async function preview(root: string) {
@@ -115,14 +119,20 @@ export function ImportWizard({ onOpenPatient }: { onOpenPatient: (id: string) =>
       {step.kind === "preview" && <PreviewStep step={step} busy={busy} onReload={() => preview(step.root)} onChoose={choose} onRun={() => run(step.root)} />}
 
       {step.kind === "running" && (
-        <div className="import-running" role="dialog" aria-modal="true" aria-labelledby="import-running-title" tabIndex={-1} ref={runningRef}>
-          <div className="import-running-panel">
+        <dialog
+          className="import-running"
+          aria-labelledby="import-running-title"
+          tabIndex={-1}
+          ref={runningRef}
+          onCancel={(e) => e.preventDefault()}
+        >
+          <div className="import-running-panel" aria-busy="true">
             <h2 id="import-running-title">Importazione in corso</h2>
             <p>Non chiudere l'applicazione. I file vengono cifrati uno alla volta.</p>
             <progress value={progress?.done ?? 0} max={progress?.total || 1} />
             <p aria-live="polite">{progress ? `${progress.done} di ${progress.total} file` : "Preparazione…"}</p>
           </div>
-        </div>
+        </dialog>
       )}
 
       {step.kind === "done" && (

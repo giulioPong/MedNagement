@@ -326,6 +326,48 @@ label {
 
 .splash {
   min-height: 100vh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.5rem;
+  color: var(--inchiostro-tenue);
+}
+
+.splash p {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0;
+}
+
+.splash .brand {
+  font-size: 2rem;
+}
+
+/* visibile solo con la tastiera: il primo Tab porta qui */
+.skip-link {
+  position: absolute;
+  left: 1rem;
+  top: -4rem;
+  z-index: 50;
+  padding: 0.6rem 1rem;
+  border-radius: var(--raggio-piccolo);
+  background: var(--superficie);
+  color: var(--inchiostro);
+  font-weight: 700;
+}
+
+.skip-link:focus {
+  top: 0.75rem;
+}
+
+main.content:focus {
+  outline: none;
+}
+
+.crash {
+  max-width: 44rem;
+  padding: 2rem;
 }
 
 /* ───── archivio aperto ───── */
@@ -799,11 +841,30 @@ select.doc-category {
 
 /* ───── visualizzatore (negatoscopio) ───── */
 
+/* <dialog> modale a tutta finestra: via margini, bordo e dimensioni predefinite */
+dialog.viewer,
+dialog.import-running {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+dialog.viewer::backdrop {
+  background: var(--pellicola);
+}
+
+dialog.import-running::backdrop {
+  background: rgb(30 30 36 / 0.72);
+}
+
 .viewer {
   position: fixed;
   inset: 0;
   z-index: 30;
-  display: flex;
   flex-direction: column;
   background: var(--pellicola);
   color: var(--text-primary);
@@ -1110,13 +1171,17 @@ select.doc-category {
   margin-top: 1.5rem;
 }
 
+dialog.viewer[open] {
+  display: flex;
+}
+
 .import-running {
-  position: fixed;
-  inset: 0;
-  z-index: 25;
-  display: grid;
   place-items: center;
-  background: rgb(30 30 36 / 0.72);
+  background: transparent;
+}
+
+dialog.import-running[open] {
+  display: grid;
 }
 
 .import-running-panel {
