@@ -6,6 +6,7 @@ use super::*;
 /// Giorni dopo cui il cestino si svuota da solo. Assente = solo eliminazione manuale.
 pub const SETTING_TRASH_RETENTION_DAYS: &str = "trash_retention_days";
 
+#[cfg_attr(not(test), allow(dead_code))]
 const KNOWN_SETTINGS: &[&str] = &[SETTING_TRASH_RETENTION_DAYS];
 
 impl Db {
@@ -22,6 +23,7 @@ impl Db {
     }
 
     /// `None` rimuove l'impostazione (torna al comportamento di serie).
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn set_setting(&self, key: &str, value: Option<&str>) -> Result<()> {
         if !KNOWN_SETTINGS.contains(&key) {
             return Err(DbError::InvalidInput("impostazione sconosciuta"));

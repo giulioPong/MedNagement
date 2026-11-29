@@ -81,6 +81,47 @@
   -webkit-font-smoothing: antialiased;
 }
 
+/* Sfondo chiaro (Impostazioni → Sfondo). Le radiografie restano su fondo nero. */
+:root[data-theme="light"] {
+  --bg-app: #F4F5F9;
+  --bg-surface: #FFFFFF;
+  --bg-surface-hover: #ECEEF5;
+  --bg-input: #FFFFFF;
+
+  --border-subtle: #D2D6E1;
+  --border-focus: #4F46E5;
+
+  --text-primary: #111827;
+  --text-secondary: #4B5563;
+  --text-muted: #6B7280;
+
+  --accent-primary: #4F46E5;
+  --accent-hover: #4338CA;
+  --accent-soft: rgba(79, 70, 229, 0.1);
+
+  --status-safe-bg: rgba(16, 185, 129, 0.12);
+  --status-safe-text: #047857;
+  --status-warn-bg: rgba(245, 158, 11, 0.16);
+  --status-warn-text: #92400E;
+  --status-danger-bg: rgba(239, 68, 68, 0.1);
+  --status-danger-text: #B91C1C;
+
+  --tag-panoramica-bg: rgba(14, 165, 233, 0.14);
+  --tag-panoramica-text: #0369A1;
+  --tag-endorale-bg: rgba(20, 184, 166, 0.14);
+  --tag-endorale-text: #0F766E;
+  --tag-scan3d-bg: rgba(168, 85, 247, 0.14);
+  --tag-scan3d-text: #7E22CE;
+  --tag-consenso-bg: rgba(34, 197, 94, 0.14);
+  --tag-consenso-text: #15803D;
+  --tag-preventivo-bg: rgba(245, 158, 11, 0.18);
+  --tag-preventivo-text: #B45309;
+  --tag-altro-bg: rgba(100, 116, 139, 0.14);
+  --tag-altro-text: #475569;
+
+  color-scheme: light;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -128,6 +169,8 @@ input[type="text"],
 input[type="password"],
 input[type="search"],
 input[type="date"],
+input[type="tel"],
+input[type="email"],
 select,
 textarea {
   width: 100%;
@@ -484,6 +527,45 @@ input.search {
   font-variant-numeric: tabular-nums;
 }
 
+.result-extra {
+  margin-left: auto;
+  color: var(--inchiostro-tenue);
+  font-size: 0.95rem;
+  text-align: right;
+}
+
+.list-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  margin-top: 1.75rem;
+}
+
+.list-head h2 {
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.sort-select {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 700;
+}
+
+.sort-select select {
+  width: auto;
+  min-height: 44px;
+}
+
+.more {
+  display: flex;
+  justify-content: center;
+  margin: 1.25rem 0;
+}
+
 .placeholder {
   display: flex;
   flex-direction: column;
@@ -700,12 +782,108 @@ input.search {
   padding-right: 0.5rem;
 }
 
-select.doc-category {
-  width: auto;
+/* ───── etichette delle categorie: un colore per categoria ───── */
+
+.tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 34px;
+  padding: 0.15rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  white-space: nowrap;
+  background: var(--tag-altro-bg);
+  color: var(--tag-altro-text);
+}
+
+.tag-panoramica { background: var(--tag-panoramica-bg); color: var(--tag-panoramica-text); }
+.tag-endorale { background: var(--tag-endorale-bg); color: var(--tag-endorale-text); }
+.tag-scan3d { background: var(--tag-scan3d-bg); color: var(--tag-scan3d-text); }
+.tag-consenso { background: var(--tag-consenso-bg); color: var(--tag-consenso-text); }
+.tag-preventivo { background: var(--tag-preventivo-bg); color: var(--tag-preventivo-text); }
+.tag-altro { background: var(--tag-altro-bg); color: var(--tag-altro-text); }
+
+.tag-picker-wrap {
+  position: relative;
+}
+
+button.tag-button {
+  cursor: pointer;
   min-height: 40px;
-  padding: 0.2rem 0.6rem;
-  font-size: 0.95rem;
-  border-width: 1px;
+}
+
+button.tag-button:hover {
+  border-color: currentColor;
+}
+
+.tag-caret {
+  font-size: 0.75rem;
+  opacity: 0.8;
+}
+
+.tag-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.35rem);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 11rem;
+  padding: 0.5rem;
+  background: var(--superficie);
+  border: 1px solid var(--linea);
+  border-radius: var(--raggio);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+
+.tag-menu .tag {
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 40px;
+  cursor: pointer;
+}
+
+.tag-menu .tag[aria-checked="true"] {
+  border-color: currentColor;
+}
+
+.tag-menu .tag[aria-checked="true"]::after {
+  content: "✓";
+  margin-left: auto;
+}
+
+/* ───── pulsanti a icona (scarica, cestino) ───── */
+
+.icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--linea);
+  border-radius: var(--raggio-piccolo);
+  background: var(--superficie);
+  color: var(--inchiostro);
+  cursor: pointer;
+}
+
+.icon-button:hover:not(:disabled) {
+  border-color: var(--sala);
+  color: var(--sala);
+}
+
+.icon-button.danger:hover:not(:disabled) {
+  border-color: var(--allarme);
+  color: var(--allarme);
+}
+
+.icon-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .doc-name {
@@ -1020,6 +1198,34 @@ dialog.import-running::backdrop {
 .settings h2 {
   font-size: 1.3rem;
   margin-top: 1.75rem;
+}
+
+.settings h3 {
+  font-size: 1.15rem;
+  margin: 1.75rem 0 0.5rem;
+}
+
+details.advanced[open] {
+  padding-bottom: 0.5rem;
+}
+
+details.advanced .settings-block {
+  padding-left: 1.25rem;
+  border-left: 3px solid var(--linea);
+  border-bottom: 0;
+  margin-bottom: 0.5rem;
+}
+
+details.advanced .settings-block > :last-child {
+  margin-bottom: 0;
+}
+
+details.advanced .info-list {
+  margin: 0 0 1rem;
+}
+
+.idle-never {
+  margin-top: 0.75rem;
 }
 
 .trash-list {
@@ -1622,3 +1828,142 @@ input.recovery-input {
   }
 }
 
+/* ───── note veloci ───── */
+
+.quick-notes {
+  margin: 1.5rem 0 0.5rem;
+}
+
+.quick-notes h2 {
+  margin: 0 0 0.6rem;
+}
+
+.qn-new textarea,
+.qn-edit textarea {
+  min-height: 0;
+  resize: vertical;
+}
+
+.qn-new-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 0.5rem;
+}
+
+.qn-new-actions .hint {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.qn-list {
+  list-style: none;
+  margin: 1rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.qn-item {
+  padding: 0.7rem 1rem;
+  background: var(--superficie);
+  border: 1px solid var(--linea);
+  border-left: 4px solid var(--sala);
+  border-radius: var(--raggio-piccolo);
+}
+
+.qn-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  color: var(--inchiostro-tenue);
+  font-size: 0.9rem;
+}
+
+.qn-head time {
+  font-weight: 700;
+}
+
+.qn-actions {
+  display: inline-flex;
+  gap: 0.35rem;
+  margin-left: auto;
+}
+
+.icon-button.small {
+  width: 36px;
+  height: 36px;
+}
+
+.qn-body {
+  margin: 0.35rem 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.qn-edit {
+  margin-top: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.qn-preview {
+  white-space: pre-wrap;
+  padding: 0.6rem 0.8rem;
+  border-left: 3px solid var(--linea);
+  color: var(--inchiostro-tenue);
+}
+
+/* ───── valori da copiare (cellulare, email) ───── */
+
+.copy-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.copy-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.15rem 0.5rem;
+  margin: -0.15rem -0.5rem;
+  border: 1px solid transparent;
+  border-radius: var(--raggio-piccolo);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.copy-button svg {
+  flex-shrink: 0;
+  color: var(--inchiostro-tenue);
+}
+
+.copy-button:hover {
+  border-color: var(--linea);
+  background: var(--sala-velo);
+}
+
+.copy-button:hover svg {
+  color: var(--sala);
+}
+
+.copy-status {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--status-safe-text);
+}
+
+.copy-status.failed {
+  color: var(--allarme);
+}

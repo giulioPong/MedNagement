@@ -31,10 +31,12 @@ mod audit;
 mod patients;
 mod documents;
 mod settings;
+mod notes;
 
 pub use error::*;
 pub use schema::*;
 pub use audit::*;
+pub use notes::MAX_NOTE_CHARS;
 
 pub use patients::PatientMatch;
 
@@ -96,6 +98,35 @@ pub struct PatientHit {
     pub birth_date: String,
 }
 
+/// Ordinamento dell'elenco dei pazienti.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PatientSort {
+    /// Schede create più di recente prima.
+    Created,
+    /// Schede aperte (VIEW_PATIENT) più di recente prima; mai aperte in fondo.
+    LastOpened,
+    /// Cognome e nome, A-Z.
+    Name,
+    /// Più giovani prima.
+    Youngest,
+    /// Più anziani prima.
+    Oldest,
+}
+
+/// Riga dell'elenco dei pazienti.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PatientListItem {
+    pub id: String,
+    pub first_name: String,
+    pub last_name: String,
+    pub birth_date: String,
+    pub created_at: String,
+    /// Ultima apertura della scheda (dal registro degli accessi), se mai aperta.
+    pub last_opened: Option<String>,
+    /// Documenti fuori dal cestino.
+    pub documents: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DocumentRecord {
     pub id: String,
@@ -120,6 +151,19 @@ pub struct PatientRecord {
     pub notes: String,
     pub created_at: String,
     pub deleted_at: Option<String>,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+}
+
+/// Nota veloce di una scheda.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PatientNote {
+    pub id: String,
+    pub patient_id: String,
+    pub body: String,
+    pub created_at: String,
+    /// Ultima modifica, se modificata.
+    pub updated_at: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -251,6 +295,7 @@ impl Db {
         result
     }
 
+    #[cfg(test)]
     pub fn open_in_memory(keys: &Keys, actor: &str) -> Result<Db> {
         Self::setup(Connection::open_in_memory()?, keys, actor, false, None)
     }
@@ -273,7 +318,9 @@ impl Db {
         Ok(Db { conn, audit_key: Zeroizing::new(*keys.audit_key()), actor: actor.to_string() })
     }
 
+    #[cfg(test)]
     pub fn set_actor(&mut self, actor: &str) { self.actor = actor.to_string(); }
+    #[cfg(test)]
     pub fn conn(&self) -> &Connection { &self.conn }
 
     /// Esegue `f` in una transazione IMMEDIATE: o tutto o niente, audit incluso.

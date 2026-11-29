@@ -13,6 +13,9 @@ import type {
   Patient,
   PatientHit,
   PurgeResult,
+  PatientList,
+  PatientNote,
+  PatientSort,
   AuditStatus,
   BackupStatus,
   IntegrityReport,
@@ -42,10 +45,16 @@ export const api = {
 
   // pazienti
   searchPatients: (query: string, limit = 20) => call<PatientHit[]>("search_patients", { query, limit }),
-  createPatient: (firstName: string, lastName: string, birthDate: string, fiscalCode: string | null) =>
-    call<string>("create_patient", { firstName, lastName, birthDate, fiscalCode }),
-  updatePatient: (p: Pick<Patient, "id" | "firstName" | "lastName" | "birthDate" | "fiscalCode" | "notes">) =>
-    call<void>("update_patient", { ...p }),
+  listPatients: (sort: PatientSort, limit: number, offset = 0) => call<PatientList>("list_patients", { sort, limit, offset }),
+  createPatient: (p: Pick<Patient, "firstName" | "lastName" | "birthDate" | "fiscalCode" | "phone" | "email">) =>
+    call<string>("create_patient", { ...p }),
+  updatePatient: (
+    p: Pick<Patient, "id" | "firstName" | "lastName" | "birthDate" | "fiscalCode" | "notes" | "phone" | "email">,
+  ) => call<void>("update_patient", { ...p }),
+  listNotes: (patientId: string) => call<PatientNote[]>("list_notes", { patientId }),
+  addNote: (patientId: string, body: string) => call<PatientNote>("add_note", { patientId, body }),
+  updateNote: (noteId: string, body: string) => call<PatientNote>("update_note", { noteId, body }),
+  deleteNote: (noteId: string) => call<void>("delete_note", { noteId }),
   /** Apertura esplicita della scheda: registra VIEW_PATIENT. */
   getPatient: (id: string) => call<Patient>("get_patient", { id }),
   deletePatient: (id: string) => call<void>("delete_patient", { id }),
@@ -70,6 +79,8 @@ export const api = {
     call<UploadReport>("upload_documents", { patientId, paths, categoryTag }),
   /** Byte in chiaro: tenerli solo in un Blob e scartarli alla chiusura. */
   openDocument: (id: string) => call<ArrayBuffer>("open_document", { id }),
+  /** Scarica in chiaro un solo documento; restituisce i byte scritti. */
+  exportDocument: (id: string, destPath: string) => call<number>("export_document", { id, destPath }),
   exportPatientZip: (patientId: string, destPath: string) =>
     call<ExportResult>("export_patient_zip", { patientId, destPath }),
 

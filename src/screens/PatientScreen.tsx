@@ -2,6 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api/commands";
 import { pickFiles } from "../api/dialogs";
 import { useSafeSavePath } from "../components/useSafeSavePath";
+import { DownloadIcon, TagBadge, TagPicker, TrashIcon } from "../components/DocTag";
+import { CopyValue } from "../components/CopyValue";
+import { QuickNotes } from "../components/QuickNotes";
 import { CATEGORY_TAGS, type CategoryTag, type CommandError, type DocumentInfo, type Patient, type UploadReport } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { DocumentViewer } from "../components/DocumentViewer";
@@ -127,6 +130,26 @@ export function PatientScreen(props: {
     }
   }
 
+  async function downloadDocument(d: DocumentInfo) {
+    const dot = d.originalFilename.lastIndexOf(".");
+    const ext = dot > 0 ? d.originalFilename.slice(dot + 1).toLowerCase() : "";
+    const dest = await savePath.pick(d.originalFilename, ext, ext ? `file ${ext.toUpperCase()}` : "file");
+    if (!dest) return;
+    setBusy("export");
+    setFeedback(null);
+    try {
+      await api.exportDocument(d.id, dest);
+      setFeedback({
+        tone: "warning",
+        text: `“${d.originalFilename}” salvato in ${dest}. Il file non è cifrato: conservalo con cura e cancellalo quando non serve più.`,
+      });
+    } catch (e) {
+      setFeedback({ tone: "danger", text: (e as CommandError).message });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function trashDocument(d: DocumentInfo) {
     try {
       await api.deleteDocument(d.id);
@@ -221,6 +244,18 @@ export function PatientScreen(props: {
               <dt>Codice fiscale</dt>
               <dd className={patient.fiscalCode ? "mono-ish" : "unset"}>{patient.fiscalCode ?? "non indicato"}</dd>
             </div>
+            <div>
+              <dt>Cellulare</dt>
+              <dd className={patient.phone ? undefined : "unset"}>
+                {patient.phone ? <CopyValue value={patient.phone} label="Cellulare" /> : "non indicato"}
+              </dd>
+            </div>
+            <div>
+              <dt>Email</dt>
+              <dd className={patient.email ? undefined : "unset"}>
+                {patient.email ? <CopyValue value={patient.email} label="Email" /> : "non indicata"}
+              </dd>
+            </div>
           </dl>
         </div>
         {!patient.inTrash && (
@@ -245,6 +280,8 @@ export function PatientScreen(props: {
           <p>{patient.notes}</p>
         </section>
       )}
+
+      <QuickNotes key={patient.id} patientId={patient.id} readOnly={patient.inTrash} />
 
       {feedback && (
         <div className={`callout ${feedback.tone}`} role="status">
@@ -314,26 +351,39 @@ export function PatientScreen(props: {
                   >
                     <span className="doc-name">{d.originalFilename}</span>
                     <span className="doc-meta">
-                      {kindOf(d.mimeType)}
-                      {patient.inTrash && `, ${d.categoryTag}`}, {formatBytes(d.sizeBytes)}, aggiunto il {formatDate(d.createdAt)}
+                      {kindOf(d.mimeType)}, {formatBytes(d.sizeBytes)}, aggiunto il {formatDate(d.createdAt)}
                     </span>
                   </button>
+                  {patient.inTrash && (
+                    <div className="doc-actions">
+                      <TagBadge tag={d.categoryTag} />
+                    </div>
+                  )}
                   {!patient.inTrash && (
                     <div className="doc-actions">
-                      <select
-                        className="doc-category"
-                        value={d.categoryTag}
-                        onChange={(e) => changeCategory(d, e.target.value as CategoryTag)}
-                        aria-label={`Categoria di ${d.originalFilename}`}
+                      <TagPicker
+                        tag={d.categoryTag}
+                        label={`Categoria di ${d.originalFilename}`}
+                        onChange={(t) => changeCategory(d, t)}
+                      />
+                      <button
+                        type="button"
+                        className="icon-button"
+                        onClick={() => downloadDocument(d)}
+                        disabled={busy !== null}
+                        aria-label={`Scarica ${d.originalFilename}`}
+                        title="Scarica il file"
                       >
-                        {CATEGORY_TAGS.map((t) => (
-                          <option key={t} value={t}>
-                            {t}
-                          </option>
-                        ))}
-                      </select>
-                      <button type="button" className="button quiet small" onClick={() => trashDocument(d)}>
-                        Sposta nel cestino
+                        <DownloadIcon />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-button danger"
+                        onClick={() => trashDocument(d)}
+                        aria-label={`Sposta nel cestino ${d.originalFilename}`}
+                        title="Sposta nel cestino"
+                      >
+                        <TrashIcon />
                       </button>
                     </div>
                   )}

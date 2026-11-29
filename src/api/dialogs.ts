@@ -22,7 +22,7 @@ export async function pickSavePath(defaultName: string, ext: string, label: stri
   } catch {
     // cartella Download non trovata: decide la finestra di Windows
   }
-  return d.save({ title: `Salva ${label}`, defaultPath, filters: [{ name: label, extensions: [ext] }] });
+  return d.save({ title: `Salva ${label}`, defaultPath, filters: ext ? [{ name: label, extensions: [ext] }] : undefined });
 }
 
 /** File da caricare (più di uno). Lista vuota se l'utente annulla. */

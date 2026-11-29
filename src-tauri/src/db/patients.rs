@@ -15,6 +15,15 @@ pub enum PatientMatch {
 
 impl Db {
     pub fn create_patient(&self, first: &str, last: &str, birth: &str, fiscal_code: Option<&str>) -> Result<String> {
+        self.create_patient_with_contacts(first, last, birth, fiscal_code, None, None)
+    }
+
+    /// Come `create_patient`, con cellulare ed email (facoltativi, già nello stesso INSERT:
+    /// un solo CREATE_PATIENT nel registro).
+    pub fn create_patient_with_contacts(
+        &self, first: &str, last: &str, birth: &str, fiscal_code: Option<&str>, phone: Option<&str>, email: Option<&str>,
+    ) -> Result<String> {
+        let (phone, email) = normalize_contacts(phone, email)?;
         let (first, last) = (first.trim(), last.trim());
         if first.is_empty() || last.is_empty() {
             return Err(DbError::InvalidInput("nome e cognome obbligatori"));
@@ -34,9 +43,9 @@ impl Db {
             }
             let id = new_uuid();
             c.execute(
-                "INSERT INTO patients (id, first_name, last_name, birth_date, fiscal_code)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![id, first, last, birth, cf],
+                "INSERT INTO patients (id, first_name, last_name, birth_date, fiscal_code, phone, email)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![id, first, last, birth, cf, phone, email],
             )?;
             self.audit_append(c, "CREATE_PATIENT", Some(&id), None)?;
             Ok(id)
@@ -107,9 +116,22 @@ impl Db {
     }
 
     /// Modifica l'anagrafica di un paziente attivo (stessi controlli della creazione).
+    /// Aggiorna i dati lasciando i recapiti com'erano.
+    #[cfg(test)]
     pub fn update_patient(
         &self, id: &str, first: &str, last: &str, birth: &str, fiscal_code: Option<&str>, notes: &str,
     ) -> Result<()> {
+        let current = self.get_patient(id)?;
+        self.update_patient_with_contacts(id, first, last, birth, fiscal_code, notes, current.phone.as_deref(), current.email.as_deref())
+    }
+
+    /// Aggiorna dati e recapiti; un recapito `None` o vuoto viene cancellato.
+    #[allow(clippy::too_many_arguments)]
+    pub fn update_patient_with_contacts(
+        &self, id: &str, first: &str, last: &str, birth: &str, fiscal_code: Option<&str>, notes: &str,
+        phone: Option<&str>, email: Option<&str>,
+    ) -> Result<()> {
+        let (phone, email) = normalize_contacts(phone, email)?;
         let (first, last, cf) = clean_patient_fields(first, last, fiscal_code)?;
         self.tx(|c| {
             let st: Option<Option<String>> = c
@@ -127,9 +149,10 @@ impl Db {
                 }
             }
             c.execute(
-                "UPDATE patients SET first_name = ?1, last_name = ?2, birth_date = ?3, fiscal_code = ?4, notes = ?5
+                "UPDATE patients SET first_name = ?1, last_name = ?2, birth_date = ?3, fiscal_code = ?4, notes = ?5,
+                                     phone = ?7, email = ?8
                  WHERE id = ?6",
-                params![first, last, birth, cf, notes, id],
+                params![first, last, birth, cf, notes, id, phone, email],
             )?;
             self.audit_append(c, "UPDATE_PATIENT", Some(id), None)
         })
@@ -185,18 +208,55 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
+    /// Pazienti fuori dal cestino, ordinati e a pagine. Restituisce anche il totale.
+    pub fn list_patients(&self, sort: PatientSort, limit: u32, offset: u32) -> Result<(Vec<PatientListItem>, u32)> {
+        let order = match sort {
+            PatientSort::Created => "p.created_at DESC, p.id",
+            PatientSort::LastOpened => "v.last IS NULL, v.last DESC, p.created_at DESC, p.id",
+            PatientSort::Name => "p.last_name COLLATE NOCASE, p.first_name COLLATE NOCASE, p.id",
+            PatientSort::Youngest => "p.birth_date DESC, p.last_name COLLATE NOCASE, p.id",
+            PatientSort::Oldest => "p.birth_date ASC, p.last_name COLLATE NOCASE, p.id",
+        };
+        let sql = format!(
+            "SELECT p.id, p.first_name, p.last_name, p.birth_date, p.created_at, v.last,
+                    (SELECT count(*) FROM documents d WHERE d.patient_id = p.id AND d.deleted_at IS NULL)
+             FROM patients p
+             LEFT JOIN (SELECT target_id, max(timestamp) AS last FROM audit_log
+                        WHERE action = 'VIEW_PATIENT' GROUP BY target_id) v ON v.target_id = p.id
+             WHERE p.deleted_at IS NULL
+             ORDER BY {order} LIMIT ?1 OFFSET ?2"
+        );
+        let mut st = self.conn.prepare(&sql)?;
+        let items = st
+            .query_map(params![limit as i64, offset as i64], |r| {
+                Ok(PatientListItem {
+                    id: r.get(0)?,
+                    first_name: r.get(1)?,
+                    last_name: r.get(2)?,
+                    birth_date: r.get(3)?,
+                    created_at: r.get(4)?,
+                    last_opened: r.get(5)?,
+                    documents: r.get::<_, i64>(6)? as u32,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let total: i64 = self.conn.query_row("SELECT count(*) FROM patients WHERE deleted_at IS NULL", [], |r| r.get(0))?;
+        Ok((items, total as u32))
+    }
+
     /// Legge un paziente (anche se nel cestino: `deleted_at` lo dice). Non scrive l'audit:
     /// per VIEW_PATIENT usa `log_audit` dal chiamante quando la scheda viene davvero aperta.
     pub fn get_patient(&self, id: &str) -> Result<PatientRecord> {
         self.conn
             .query_row(
-                "SELECT id, first_name, last_name, birth_date, fiscal_code, notes, created_at, deleted_at
+                "SELECT id, first_name, last_name, birth_date, fiscal_code, notes, created_at, deleted_at, phone, email
                  FROM patients WHERE id = ?1",
                 params![id],
                 |r| {
                     Ok(PatientRecord {
                         id: r.get(0)?, first_name: r.get(1)?, last_name: r.get(2)?, birth_date: r.get(3)?,
                         fiscal_code: r.get(4)?, notes: r.get(5)?, created_at: r.get(6)?, deleted_at: r.get(7)?,
+                        phone: r.get(8)?, email: r.get(9)?,
                     })
                 },
             )
@@ -271,4 +331,47 @@ impl Db {
             Err(e) => Err(e),
         }
     }
+}
+
+/// Cellulare ed email puliti e controllati. Vuoti = `None`.
+/// - telefono: cifre con eventuali spazi, `+` iniziale, `-`, `.`, `/` e parentesi; da 6 a 15 cifre;
+/// - email: una sola `@`, niente spazi, un punto nel dominio, al massimo 254 caratteri.
+pub fn normalize_contacts(phone: Option<&str>, email: Option<&str>) -> Result<(Option<String>, Option<String>)> {
+    let phone = phone.map(str::trim).filter(|p| !p.is_empty());
+    let phone = match phone {
+        None => None,
+        Some(p) => {
+            let digits = p.chars().filter(char::is_ascii_digit).count();
+            let chars_ok = p.chars().enumerate().all(|(i, c)| {
+                c.is_ascii_digit() || matches!(c, ' ' | '-' | '.' | '/' | '(' | ')') || (c == '+' && i == 0)
+            });
+            if !chars_ok || !(6..=15).contains(&digits) || p.chars().count() > 30 {
+                return Err(DbError::InvalidInput("numero di cellulare non valido"));
+            }
+            Some(p.split_whitespace().collect::<Vec<_>>().join(" "))
+        }
+    };
+    let email = email.map(str::trim).filter(|e| !e.is_empty());
+    let email = match email {
+        None => None,
+        Some(e) => {
+            let ok = e.chars().count() <= 254
+                && !e.chars().any(|c| c.is_whitespace() || c.is_control())
+                && match e.split_once('@') {
+                    Some((local, domain)) => {
+                        !local.is_empty()
+                            && !domain.contains('@')
+                            && domain.contains('.')
+                            && !domain.starts_with('.')
+                            && !domain.ends_with('.')
+                    }
+                    None => false,
+                };
+            if !ok {
+                return Err(DbError::InvalidInput("indirizzo email non valido"));
+            }
+            Some(e.to_string())
+        }
+    };
+    Ok((phone, email))
 }

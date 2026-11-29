@@ -1,5 +1,5 @@
 import { api } from "./api/commands";
-import type { FontScale } from "./api/types";
+import type { FontScale, Theme } from "./api/types";
 
 const SCALE: Record<FontScale, string> = { normal: "1", large: "1.15" };
 
@@ -8,10 +8,17 @@ export function applyFontScale(scale: FontScale) {
   document.documentElement.style.setProperty("--font-scale", SCALE[scale] ?? "1");
 }
 
-/** All'avvio: legge le preferenze salvate. Se non ci riesce resta il testo normale. */
+/** Sfondo scuro o chiaro: i colori stanno in `:root` e `:root[data-theme="light"]`. */
+export function applyTheme(theme: Theme) {
+  document.documentElement.dataset.theme = theme === "light" ? "light" : "dark";
+}
+
+/** All'avvio: legge le preferenze salvate. Se non ci riesce restano testo normale e tema scuro. */
 export async function applySavedPreferences() {
   try {
-    applyFontScale((await api.getPreferences()).fontScale);
+    const p = await api.getPreferences();
+    applyFontScale(p.fontScale);
+    applyTheme(p.theme);
   } catch {
     // preferenze non leggibili: valori di serie
   }

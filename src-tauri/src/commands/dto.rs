@@ -53,6 +53,42 @@ pub struct PatientHitDto {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PatientNoteDto {
+    pub id: String,
+    pub patient_id: String,
+    pub body: String,
+    pub created_at: String,
+    pub updated_at: Option<String>,
+}
+
+impl From<crate::db::PatientNote> for PatientNoteDto {
+    fn from(n: crate::db::PatientNote) -> Self {
+        Self { id: n.id, patient_id: n.patient_id, body: n.body, created_at: n.created_at, updated_at: n.updated_at }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PatientListItemDto {
+    pub id: String,
+    pub first_name: String,
+    pub last_name: String,
+    pub birth_date: String,
+    pub created_at: String,
+    pub last_opened: Option<String>,
+    pub documents: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PatientListDto {
+    pub items: Vec<PatientListItemDto>,
+    /// Pazienti in totale (fuori dal cestino), per "mostra altri".
+    pub total: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PatientDto {
     pub id: String,
     pub first_name: String,
@@ -62,6 +98,8 @@ pub struct PatientDto {
     pub notes: String,
     pub created_at: String,
     pub in_trash: bool,
+    pub phone: Option<String>,
+    pub email: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

@@ -1,11 +1,61 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { api } from "../api/commands";
-import type { CommandError, PatientHit } from "../api/types";
+import type { CommandError, PatientHit, PatientListItem, PatientSort } from "../api/types";
 import { formatAge, formatDate } from "../format";
 
 const SEARCH_DELAY_MS = 150;
+const PAGE = 50;
+const SORT_KEY = "mednagement.patientSort";
 
-/** Ricerca pazienti: il primo gesto di ogni giornata. Frecce, Invio ed Esc funzionano sempre. */
+const SORTS: { id: PatientSort; label: string }[] = [
+  { id: "created", label: "Schede più recenti" },
+  { id: "lastOpened", label: "Aperte di recente" },
+  { id: "name", label: "Cognome (A-Z)" },
+  { id: "youngest", label: "Più giovani" },
+  { id: "oldest", label: "Più anziani" },
+];
+
+function loadSort(): PatientSort {
+  try {
+    const v = localStorage.getItem(SORT_KEY);
+    if (SORTS.some((s) => s.id === v)) return v as PatientSort;
+  } catch {
+    // archiviazione del browser non disponibile: si usa l'ordine di serie
+  }
+  return "created";
+}
+
+function saveSort(s: PatientSort) {
+  try {
+    localStorage.setItem(SORT_KEY, s);
+  } catch {
+    // non essenziale
+  }
+}
+
+type Row = PatientHit & Partial<Pick<PatientListItem, "createdAt" | "lastOpened" | "documents">>;
+
+/** Dettaglio a destra di ogni riga: dipende dall'ordinamento scelto. */
+function rowDetail(r: Row, sort: PatientSort, browsing: boolean): string | null {
+  if (!browsing) return null;
+  const docs =
+    r.documents === undefined
+      ? ""
+      : r.documents === 0
+        ? "nessun documento"
+        : r.documents === 1
+          ? "1 documento"
+          : `${r.documents} documenti`;
+  let when = "";
+  if (sort === "lastOpened") when = r.lastOpened ? `aperta il ${formatDate(r.lastOpened)}` : "mai aperta";
+  else if (sort === "created" && r.createdAt) when = `scheda del ${formatDate(r.createdAt)}`;
+  return [docs, when].filter(Boolean).join(", ");
+}
+
+/**
+ * Pagina dei pazienti. Senza ricerca: elenco completo, ordinato come si sceglie (di serie le
+ * schede più recenti). Scrivendo: risultati della ricerca. Frecce, Invio ed Esc funzionano sempre.
+ */
 export function Home(props: {
   query: string;
   onQueryChange: (q: string) => void;
@@ -16,7 +66,12 @@ export function Home(props: {
 }) {
   const { query, onOpen } = props;
   const setQuery = props.onQueryChange;
+  const browsing = query.trim() === "";
   const [results, setResults] = useState<PatientHit[]>([]);
+  const [list, setList] = useState<PatientListItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [sort, setSort] = useState<PatientSort>(loadSort);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [active, setActive] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [searched, setSearched] = useState("");
@@ -29,12 +84,30 @@ export function Home(props: {
     inputRef.current?.select();
   }, [props.focusSignal]);
 
+  // elenco completo, ricaricato quando cambia l'ordinamento o si torna senza ricerca
+  useEffect(() => {
+    if (!browsing) return;
+    let current = true;
+    api.listPatients(sort, PAGE, 0).then(
+      (r) => {
+        if (!current) return;
+        setList(r.items);
+        setTotal(r.total);
+        setActive(0);
+        setError(null);
+      },
+      (e: CommandError) => current && setError(e.message),
+    );
+    return () => {
+      current = false;
+    };
+  }, [browsing, sort]);
+
   useEffect(() => {
     const q = query.trim();
     if (q === "") {
       setResults([]);
       setSearched("");
-      setError(null);
       return;
     }
     let current = true;
@@ -56,16 +129,36 @@ export function Home(props: {
     };
   }, [query]);
 
+  async function loadMore() {
+    setLoadingMore(true);
+    try {
+      const r = await api.listPatients(sort, PAGE, list.length);
+      setList((l) => [...l, ...r.items]);
+      setTotal(r.total);
+    } catch (e) {
+      setError((e as CommandError).message);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  function changeSort(s: PatientSort) {
+    setSort(s);
+    saveSort(s);
+  }
+
+  const rows: Row[] = browsing ? list : results;
+
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
-    if (e.key === "ArrowDown" && results.length > 0) {
+    if (e.key === "ArrowDown" && rows.length > 0) {
       e.preventDefault();
-      setActive((i) => Math.min(i + 1, results.length - 1));
-    } else if (e.key === "ArrowUp" && results.length > 0) {
+      setActive((i) => Math.min(i + 1, rows.length - 1));
+    } else if (e.key === "ArrowUp" && rows.length > 0) {
       e.preventDefault();
       setActive((i) => Math.max(i - 1, 0));
-    } else if (e.key === "Enter" && results[active]) {
+    } else if (e.key === "Enter" && rows[active]) {
       e.preventDefault();
-      onOpen(results[active].id);
+      onOpen(rows[active].id);
     } else if (e.key === "Escape") {
       e.preventDefault();
       setQuery("");
@@ -78,7 +171,7 @@ export function Home(props: {
     document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
   }, [active, listId]);
 
-  const showEmpty = searched !== "" && results.length === 0 && error === null;
+  const showEmpty = !browsing && searched !== "" && results.length === 0 && error === null;
   return (
     <section className="home">
       <div className="home-head">
@@ -102,11 +195,11 @@ export function Home(props: {
         spellCheck={false}
         placeholder="Cognome, nome o codice fiscale"
         role="combobox"
-        aria-expanded={results.length > 0}
+        aria-expanded={rows.length > 0}
         aria-autocomplete="list"
         aria-describedby="search-hint"
         aria-controls={listId}
-        aria-activedescendant={results.length > 0 ? `${listId}-${active}` : undefined}
+        aria-activedescendant={rows.length > 0 ? `${listId}-${active}` : undefined}
       />
       <p className="hint" id="search-hint">
         Bastano le prime lettere, anche di cognome e nome insieme. Frecce per scegliere, Invio per aprire, Esc per
@@ -127,26 +220,71 @@ export function Home(props: {
         </div>
       )}
 
-      <ul className="results" id={listId} role="listbox" aria-label="Pazienti trovati">
-        {results.map((p, i) => (
-          <li
-            key={p.id}
-            id={`${listId}-${i}`}
-            role="option"
-            aria-selected={i === active}
-            className={i === active ? "result active" : "result"}
-            onMouseEnter={() => setActive(i)}
-            onClick={() => onOpen(p.id)}
-          >
-            <span className="result-name">
-              {p.lastName} {p.firstName}
-            </span>
-            <span className="result-meta">
-              {formatDate(p.birthDate)}, {formatAge(p.birthDate)}
-            </span>
-          </li>
-        ))}
+      {browsing && (
+        <div className="list-head">
+          <h2 id="all-patients">
+            {total === 1 ? "1 paziente" : `${total.toLocaleString("it-IT")} pazienti`}
+          </h2>
+          {total > 0 && (
+            <label className="sort-select">
+              <span>Ordina per</span>
+              <select value={sort} onChange={(e) => changeSort(e.target.value as PatientSort)}>
+                {SORTS.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+      )}
+      {browsing && total === 0 && error === null && (
+        <div className="empty">
+          <p>Non ci sono ancora schede di pazienti.</p>
+          <button type="button" className="button primary" onClick={props.onNew}>
+            Crea la prima scheda
+          </button>
+        </div>
+      )}
+
+      <ul
+        className="results"
+        id={listId}
+        role="listbox"
+        aria-label={browsing ? "Tutti i pazienti" : "Pazienti trovati"}
+      >
+        {rows.map((p, i) => {
+          const detail = rowDetail(p, sort, browsing);
+          return (
+            <li
+              key={p.id}
+              id={`${listId}-${i}`}
+              role="option"
+              aria-selected={i === active}
+              className={i === active ? "result active" : "result"}
+              onMouseEnter={() => setActive(i)}
+              onClick={() => onOpen(p.id)}
+            >
+              <span className="result-name">
+                {p.lastName} {p.firstName}
+              </span>
+              <span className="result-meta">
+                {formatDate(p.birthDate)}, {formatAge(p.birthDate)}
+              </span>
+              {detail && <span className="result-extra">{detail}</span>}
+            </li>
+          );
+        })}
       </ul>
+      {browsing && list.length < total && (
+        <div className="more">
+          <button type="button" className="button" onClick={loadMore} disabled={loadingMore}>
+            {loadingMore && <span className="spinner" aria-hidden="true" />}
+            Mostra altri ({(total - list.length).toLocaleString("it-IT")})
+          </button>
+        </div>
+      )}
     </section>
   );
 }

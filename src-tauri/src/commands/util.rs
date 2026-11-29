@@ -25,6 +25,24 @@ pub(super) fn check_export_dest(vault_dir: &Path, dest: &Path, ext: &str) -> Res
     Ok(())
 }
 
+/// Destinazione di un file in chiaro con qualsiasi estensione: cartella esistente, fuori dal vault.
+pub(super) fn check_plain_dest(vault_dir: &Path, dest: &Path) -> Res<()> {
+    if dest.file_name().is_none() {
+        return Err(CommandError::invalid("Scegli un nome per il file."));
+    }
+    let parent = match dest.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
+        _ => PathBuf::from("."),
+    };
+    let parent_canon = fs::canonicalize(&parent).map_err(|_| CommandError::invalid("La cartella di destinazione non esiste."))?;
+    if let Ok(vault) = fs::canonicalize(vault_dir) {
+        if parent_canon.starts_with(&vault) {
+            return Err(CommandError::invalid("Scegli una cartella fuori dall'archivio."));
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn display_name(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.to_string_lossy().into_owned())
 }

@@ -29,7 +29,7 @@ function IssueList({ items, empty }: { items: ImportIssue[]; empty?: string }) {
  * che non scrive nulla, poi l'import; rilanciarlo non crea doppioni (i file già presenti
  * vengono riconosciuti dal contenuto), quindi dopo aver sistemato i nomi si può rifare.
  */
-export function ImportWizard({ onOpenPatient }: { onOpenPatient: (id: string) => void }) {
+export function ImportWizard({ onOpenPatient, onBack }: { onOpenPatient: (id: string) => void; onBack: () => void }) {
   const [step, setStep] = useState<Step>({ kind: "start" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,6 +78,9 @@ export function ImportWizard({ onOpenPatient }: { onOpenPatient: (id: string) =>
 
   return (
     <section className="import">
+      <button type="button" className="button quiet back" onClick={onBack} disabled={busy}>
+        Torna alle impostazioni
+      </button>
       <h1>Importa l'archivio esistente</h1>
 
       {error && (

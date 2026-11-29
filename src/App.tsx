@@ -21,16 +21,17 @@ type View =
   | { kind: "import" }
   | { kind: "settings" };
 
-type Section = "patients" | "trash" | "import" | "settings";
+type Section = "patients" | "trash" | "settings";
 const SECTIONS: { id: Section; label: string }[] = [
   { id: "patients", label: "Pazienti" },
   { id: "trash", label: "Cestino" },
-  { id: "import", label: "Importa archivio" },
   { id: "settings", label: "Impostazioni" },
 ];
 
 function sectionOf(v: View): Section {
-  return v.kind === "trash" || v.kind === "import" || v.kind === "settings" ? v.kind : "patients";
+  // l'importazione si apre dalle Impostazioni: resta evidenziata quella sezione
+  if (v.kind === "import") return "settings";
+  return v.kind === "trash" || v.kind === "settings" ? v.kind : "patients";
 }
 
 /** Interfaccia dell'archivio aperto. Ricreata da zero a ogni sblocco (key = sessionKey). */
@@ -92,10 +93,10 @@ function UnlockedApp() {
       content = <TrashScreen onOpenPatient={openPatient} />;
       break;
     case "import":
-      content = <ImportWizard onOpenPatient={openPatient} />;
+      content = <ImportWizard onOpenPatient={openPatient} onBack={() => setView({ kind: "settings" })} />;
       break;
     case "settings":
-      content = <SettingsScreen onOpenPatient={openPatient} />;
+      content = <SettingsScreen onOpenPatient={openPatient} onImport={() => setView({ kind: "import" })} />;
       break;
   }
   const current = sectionOf(view);
