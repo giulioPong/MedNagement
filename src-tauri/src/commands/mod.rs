@@ -32,7 +32,7 @@
 pub mod tauri_api;
 
 use crate::crypto::{CryptoError, KdfParams, KeyStore, Keys};
-use crate::db::{AuditCheckpoint, Db, DbError, DocumentRecord};
+use crate::db::{AuditCheckpoint, Db, DbError, DocumentRecord, PurgeReport, PurgeScope};
 use crate::storage::{Storage, StorageError, UploadRequest};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -69,7 +69,10 @@ pub const MAX_UPLOAD_BATCH_BYTES: u64 = 20 * 1024 * 1024 * 1024;
 const MAX_DIR_DEPTH: usize = 10;
 const MAX_NAME_CHARS: usize = 100;
 const MAX_NOTES_CHARS: usize = 10_000;
-const TRASH_RETENTION_DAYS: u32 = 30;
+/// Eliminazione automatica del cestino: spenta. La documentazione clinica e radiografica va
+/// conservata per anni (almeno 10), quindi nulla sparisce da solo: dal cestino si elimina solo
+/// a mano, con conferma e password (`purge_trash`). `Some(giorni)` la riaccende.
+const TRASH_RETENTION_DAYS: Option<u32> = None;
 const ORPHAN_MIN_AGE: Duration = Duration::from_secs(300);
 const THROTTLE_FREE_ATTEMPTS: u32 = 5;
 const THROTTLE_BASE_SECS: u64 = 30;
@@ -106,6 +109,7 @@ pub struct AppCore {
     kdf: KdfParams,
     viewer_limit: usize,
     view_audit_interval: Duration,
+    trash_retention: Option<u32>,
 }
 
 struct OpGuard<'a>(&'a AppCore);
@@ -138,6 +142,7 @@ impl AppCore {
             kdf: KdfParams::DEFAULT,
             viewer_limit: MAX_VIEWER_BYTES,
             view_audit_interval: VIEW_AUDIT_INTERVAL,
+            trash_retention: TRASH_RETENTION_DAYS,
         })
     }
 
@@ -156,6 +161,11 @@ impl AppCore {
     }
     pub fn with_view_audit_interval(mut self, d: Duration) -> Self {
         self.view_audit_interval = d;
+        self
+    }
+    /// Riaccende (o spegne) l'eliminazione automatica del cestino scaduto.
+    pub fn with_trash_retention(mut self, days: Option<u32>) -> Self {
+        self.trash_retention = days;
         self
     }
 
@@ -244,7 +254,7 @@ impl AppCore {
         self.start_session(keys, db);
         // nessuna azione nuova nel CHECK dell'audit (V1 è congelata): cambio password via recupero
         if let Err(e) = self.with_db(|db| db.log_audit("CHANGE_PASSWORD", None, Some("recovery=1"))) {
-            eprintln!("[dms] audit del recupero non scritto: {}", e.message);
+            tracing::warn!(code = ?e.code, "audit del recupero non scritto");
         }
         Ok(info)
     }
@@ -368,7 +378,7 @@ impl AppCore {
     /// comando è `Locked`, quindi quello di salvataggio può solo essere registrato.
     fn close_session_logged(&self, ctx: &str) {
         if let Err(e) = self.close_session() {
-            eprintln!("[dms] chiusura sessione ({ctx}): {}", e.message);
+            tracing::warn!(ctx, code = ?e.code, "chiusura sessione: salvataggio non riuscito");
         }
     }
 

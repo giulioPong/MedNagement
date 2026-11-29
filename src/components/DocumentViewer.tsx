@@ -4,15 +4,16 @@ import type { CommandError, DocumentInfo } from "../api/types";
 import { formatBytes, formatDate } from "../format";
 import { useSession } from "../session/SessionContext";
 
-// Tipi che la WebView sa mostrare. TIFF e DICOM (frequenti nei software radiografici) no:
-// per quelli si mostra che l'anteprima non è disponibile, senza nemmeno decifrare il file.
+// Tipi che la WebView sa mostrare così come sono.
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp"]);
+// TIFF e DICOM (frequenti nei software radiografici): Rust li converte in PNG per l'anteprima.
+const CONVERTED_TYPES = new Set(["image/tiff", "application/dicom"]);
 const PDF_TYPE = "application/pdf";
 export const MAX_VIEWER_BYTES = 50 * 1024 * 1024; // come `MAX_VIEWER_BYTES` in Rust
 
 type Kind = "image" | "pdf" | "none";
 function kindOf(d: DocumentInfo): Kind {
-  if (IMAGE_TYPES.has(d.mimeType)) return "image";
+  if (IMAGE_TYPES.has(d.mimeType) || CONVERTED_TYPES.has(d.mimeType)) return "image";
   if (d.mimeType === PDF_TYPE) return "pdf";
   return "none";
 }
@@ -34,7 +35,7 @@ function useDocumentUrl(doc: DocumentInfo, enabled: boolean) {
       .openDocument(doc.id)
       .then((buf) => {
         const bytes = new Uint8Array(buf);
-        const blob = new Blob([bytes], { type: doc.mimeType });
+        const blob = new Blob([bytes], { type: CONVERTED_TYPES.has(doc.mimeType) ? "image/png" : doc.mimeType });
         bytes.fill(0); // il Blob ha la sua copia: questa non serve più
         if (!live) return;
         created = URL.createObjectURL(blob);

@@ -81,10 +81,15 @@ impl Storage {
 
     /// Come `purge_expired`; si ferma tra un elemento e l'altro se `proceed()` è falso.
     pub fn purge_expired_checked(&self, db: &Db, retention_days: u32, proceed: &dyn Fn() -> bool) -> Result<PurgeReport> {
+        self.purge_checked(db, &PurgeScope::Expired { retention_days }, proceed)
+    }
+
+    /// Eliminazione definitiva di ciò che `scope` indica (scaduto o scelto dall'utente).
+    pub fn purge_checked(&self, db: &Db, scope: &PurgeScope, proceed: &dyn Fn() -> bool) -> Result<PurgeReport> {
         self.recover_purging(db)?;
         let staged_path = |name: &str| self.purging_dir().join(name);
-        let report = db.purge_expired(
-            retention_days,
+        let report = db.purge(
+            scope,
             proceed,
             |name| {
                 if !is_enc_name(name) {
@@ -112,6 +117,15 @@ impl Storage {
         sync_dir(&self.root)?;
         sync_dir(&self.purging_dir())?;
         Ok(report)
+    }
+
+    /// Solo il recupero di un purge interrotto (senza eliminare nulla di nuovo): serve a ogni
+    /// sblocco anche quando l'eliminazione automatica è spenta.
+    pub fn recover_interrupted_purge(&self, db: &Db) -> Result<()> {
+        self.recover_purging(db)?;
+        sync_dir(&self.root)?;
+        sync_dir(&self.purging_dir())?;
+        Ok(())
     }
 
     /// File rimasti in `purging/` da un purge interrotto (crash, blackout): se la riga

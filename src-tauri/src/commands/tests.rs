@@ -428,8 +428,9 @@ fn cestino_ripristino_e_riassegnazione_via_comandi() {
 }
 
 #[test]
-fn manutenzione_elimina_il_cestino_scaduto() {
+fn manutenzione_elimina_il_cestino_scaduto_solo_se_attivata() {
     let (dir, c) = core();
+    let c = c.with_trash_retention(Some(30));
     c.setup_vault(PW).unwrap();
     let pid = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
     let f = dir.join("a.jpg");
@@ -933,6 +934,123 @@ fn import_interrotto_dal_blocco_si_completa_rilanciandolo() {
     let r2 = c.import_directory(&root, |_, _| {}).unwrap();
     assert_eq!((r2.uploaded, r2.duplicates.len()), (3, 1));
     assert_eq!(count_rows(&c, "SELECT count(*) FROM documents"), 4);
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn anteprima_di_tiff_e_dicom_in_png() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let img = image::DynamicImage::ImageLuma16(image::ImageBuffer::from_fn(20, 10, |x, _| image::Luma([x as u16 * 100])));
+    let mut tiff = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut tiff, image::ImageFormat::Tiff).unwrap();
+    let tif = dir.join("endorale 36.tif");
+    fs::write(&tif, tiff.get_ref()).unwrap();
+    let dcm = dir.join("rotto.dcm");
+    fs::write(&dcm, data(500)).unwrap();
+    let jpg = dir.join("foto.jpg");
+    fs::write(&jpg, data(300)).unwrap();
+    c.upload_documents(&pid, &[s(&tif), s(&dcm), s(&jpg)], "Endorale", |_, _| {}).unwrap();
+    let docs = c.list_documents(&pid, None).unwrap();
+    let by_name = |n: &str| docs.iter().find(|d| d.original_filename == n).unwrap().id.clone();
+
+    let (meta, png) = c.open_document(&by_name("endorale 36.tif")).unwrap();
+    assert_eq!(meta.mime_type, "image/png");
+    let out = image::load_from_memory_with_format(&png, image::ImageFormat::Png).unwrap();
+    assert_eq!((out.width(), out.height()), (20, 10));
+    // in elenco resta un TIFF: si converte solo per l'anteprima
+    assert_eq!(c.list_documents(&pid, None).unwrap().iter().find(|d| d.original_filename == "endorale 36.tif").unwrap().mime_type, "image/tiff");
+
+    assert_eq!(code(c.open_document(&by_name("rotto.dcm"))), ErrorCode::Corrupted);
+    // gli altri formati passano così come sono
+    let (meta, bytes) = c.open_document(&by_name("foto.jpg")).unwrap();
+    assert_eq!((meta.mime_type.as_str(), &bytes[..]), ("image/jpeg", &data(300)[..]));
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn di_serie_il_cestino_non_si_svuota_da_solo() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let f = dir.join("a.jpg");
+    fs::write(&f, data(300)).unwrap();
+    c.upload_documents(&pid, &[s(&f)], "Altro", |_, _| {}).unwrap();
+    let id = c.list_documents(&pid, None).unwrap()[0].id.clone();
+    c.delete_document(&id).unwrap();
+    c.with_db(|db| {
+        db.conn()
+            .execute("UPDATE documents SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ','now','-4000 days')", [])
+            .unwrap();
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(c.maintenance().unwrap(), MaintenanceReport::default());
+    assert_eq!(c.list_trash().unwrap().documents.len(), 1, "dopo 11 anni è ancora nel cestino");
+    assert!(dir.join("vault").join(format!("{id}.enc")).exists());
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn eliminazione_manuale_dal_cestino_con_password() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let a = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let b = c.create_patient("Anna", "Bianchi", "1975-01-02", None).unwrap();
+    let mut ids = vec![];
+    for (i, p) in [&a, &a, &b, &b].iter().enumerate() {
+        let f = dir.join(format!("f{i}.jpg"));
+        fs::write(&f, data(200 + i)).unwrap();
+        c.upload_documents(p, &[s(&f)], "Altro", |_, _| {}).unwrap();
+    }
+    for p in [&a, &b] {
+        ids.extend(c.list_documents(p, None).unwrap().into_iter().map(|d| d.id));
+    }
+    let enc = |id: &str| dir.join("vault").join(format!("{id}.enc"));
+
+    // un documento attivo non si elimina: non è nel cestino
+    let r = c.purge_trash(PW, &[ids[0].clone()], &[]).unwrap();
+    assert_eq!((r.documents, r.skipped), (0, 0));
+    assert!(enc(&ids[0]).exists());
+
+    c.delete_document(&ids[0]).unwrap();
+    c.delete_patient(&b).unwrap();
+    // password sbagliata: nulla cambia
+    assert_eq!(code(c.purge_trash("sbagliata sbagliata", &[ids[0].clone()], &[])), ErrorCode::WrongPassword);
+    assert!(enc(&ids[0]).exists());
+    assert_eq!(code(c.purge_trash(PW, &[], &[])), ErrorCode::InvalidInput);
+    assert_eq!(code(c.purge_trash(PW, &["../x".into()], &[])), ErrorCode::InvalidInput);
+
+    // un documento singolo
+    let r = c.purge_trash(PW, &[ids[0].clone()], &[]).unwrap();
+    assert_eq!((r.documents, r.patients, r.failed_files), (1, 0, 0));
+    assert!(!enc(&ids[0]).exists() && enc(&ids[1]).exists());
+
+    // la scheda di un paziente si porta via i suoi documenti
+    let r = c.purge_trash(PW, &[], &[b.clone()]).unwrap();
+    assert_eq!((r.documents, r.patients), (2, 1));
+    assert!(!enc(&ids[2]).exists() && !enc(&ids[3]).exists());
+    assert_eq!(code(c.get_patient(&b)), ErrorCode::NotFound);
+    let t = c.list_trash().unwrap();
+    assert!(t.documents.is_empty() && t.patients.is_empty());
+    assert_eq!(c.list_documents(&a, None).unwrap().len(), 1, "l'altro paziente non si tocca");
+
+    let manual: i64 = c
+        .with_db(|db| {
+            Ok(db
+                .conn()
+                .query_row("SELECT count(*) FROM audit_log WHERE action LIKE 'PURGE_%' AND details = 'manual=1'", [], |r| r.get(0))
+                .unwrap())
+        })
+        .unwrap();
+    assert_eq!(manual, 4);
+    c.lock().unwrap();
+    let info = c.unlock(PW).unwrap();
+    assert!(info.audit_ok, "{:?}", info.audit_message);
+
+    c.lock().unwrap();
+    assert_eq!(code(c.purge_trash(PW, &[ids[1].clone()], &[])), ErrorCode::Locked);
     fs::remove_dir_all(dir).ok();
 }
 

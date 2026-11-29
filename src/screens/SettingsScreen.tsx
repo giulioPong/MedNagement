@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from "react";
 import { api } from "../api/commands";
-import { pickSavePath } from "../api/dialogs";
+import { useSafeSavePath } from "../components/useSafeSavePath";
 import type { AuditExportResult, CommandError } from "../api/types";
 import { DateField } from "../components/DateField";
 import { todayIso } from "../dates";
@@ -92,6 +92,7 @@ function AuditExport() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<{ path: string; r: AuditExportResult } | null>(null);
+  const savePath = useSafeSavePath();
 
   async function exportCsv() {
     setError(null);
@@ -102,7 +103,7 @@ function AuditExport() {
     }
     if (from && to && from > to) return setError("La data iniziale è dopo quella finale.");
     const name = `registro-accessi_${from || "inizio"}_${to || todayIso()}.csv`;
-    const dest = await pickSavePath(name, "csv", "registro degli accessi");
+    const dest = await savePath.pick(name, "csv", "registro degli accessi");
     if (!dest) return;
     setBusy(true);
     try {
@@ -149,6 +150,7 @@ function AuditExport() {
         {busy && <span className="spinner" aria-hidden="true" />}
         Esporta il registro…
       </button>
+      {savePath.dialog}
     </section>
   );
 }

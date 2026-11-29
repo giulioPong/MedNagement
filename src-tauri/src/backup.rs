@@ -127,7 +127,7 @@ pub(crate) fn migrate_legacy_data_dir(base: &Path) -> PathBuf {
         // la nuova c'è già: la si usa, a meno che sia rimasta vuota (es. creata da un avvio
         // dopo una rinomina fallita) mentre l'archivio vero è ancora in quella vecchia
         if !has_archive(&current) && has_archive(&legacy) {
-            eprintln!("archivio ancora in {legacy:?} ({current:?} non contiene un archivio): uso la cartella precedente");
+            tracing::warn!("cartella dati nuova senza archivio: uso quella col nome precedente");
             return legacy;
         }
         return current;
@@ -135,7 +135,7 @@ pub(crate) fn migrate_legacy_data_dir(base: &Path) -> PathBuf {
     match fs::rename(&legacy, &current) {
         Ok(()) => current,
         Err(e) => {
-            eprintln!("migrazione cartella dati da {legacy:?} a {current:?} non riuscita ({e}): uso la cartella precedente, riprovo al prossimo avvio");
+            tracing::warn!(kind = ?e.kind(), "rinomina della cartella dati non riuscita: uso quella col nome precedente, riprovo al prossimo avvio");
             legacy
         }
     }
@@ -179,7 +179,7 @@ impl Drop for BackupMarker {
 fn copy_atomic(src: &Path, dest: &Path) -> Result<u64, String> {
     let tmp = dest.with_extension("tmp");
     let _ = fs::remove_file(&tmp);
-    let n = fs::copy(src, &tmp).map_err(|e| format!("copia di {} non riuscita: {e}", src.display()))?;
+    let n = fs::copy(src, &tmp).map_err(|e| format!("copia di {} non riuscita: {e}", src.file_name().unwrap_or_default().to_string_lossy()))?;
     // su Windows FlushFileBuffers richiede un handle aperto in scrittura
     OpenOptions::new()
         .write(true)
@@ -188,7 +188,7 @@ fn copy_atomic(src: &Path, dest: &Path) -> Result<u64, String> {
         .map_err(|e| format!("sincronizzazione non riuscita: {e}"))?;
     fs::rename(&tmp, dest).map_err(|e| {
         let _ = fs::remove_file(&tmp);
-        format!("impossibile sostituire {}: {e}", dest.display())
+        format!("impossibile sostituire {}: {e}", dest.file_name().unwrap_or_default().to_string_lossy())
     })?;
     Ok(n)
 }
@@ -203,7 +203,7 @@ fn write_atomic(dest: &Path, bytes: &[u8]) -> Result<(), String> {
     })();
     r.map_err(|e| {
         let _ = fs::remove_file(&tmp);
-        format!("impossibile scrivere {}: {e}", dest.display())
+        format!("impossibile scrivere {}: {e}", dest.file_name().unwrap_or_default().to_string_lossy())
     })
 }
 
@@ -225,7 +225,7 @@ fn check_no_pending_wal(db: &Path) -> Result<(), String> {
 pub fn backup_db(data_dir: &Path, staging: &Path) -> Result<BackupOutcome, String> {
     let db = data_dir.join(DB_FILE);
     if !db.exists() {
-        return Err(format!("database non trovato in {}", db.display()));
+        return Err(format!("database {DB_FILE} non trovato nella cartella dati"));
     }
     fs::create_dir_all(staging).map_err(|e| format!("cartella di staging non accessibile: {e}"))?;
     if let (Ok(s), Ok(d)) = (fs::canonicalize(staging), fs::canonicalize(data_dir)) {
@@ -327,10 +327,13 @@ pub fn cli_main(args: &[String]) -> Option<i32> {
         },
     };
     if fs::create_dir_all(&staging).is_err() {
-        eprintln!("cartella di staging non accessibile: {}", staging.display());
+        eprintln!("cartella di staging non accessibile");
         return Some(exit::FAILED);
     }
-    match backup_db(&data_dir, &staging) {
+    let started = std::time::Instant::now();
+    let result = backup_db(&data_dir, &staging);
+    let ms = started.elapsed().as_millis();
+    match result {
         Ok(o) => {
             let how = match o.source {
                 BackupSource::LiveDatabase => "app chiusa, database attuale".to_string(),
@@ -339,11 +342,11 @@ pub fn cli_main(args: &[String]) -> Option<i32> {
                     None => "app aperta, snapshot dell'app".to_string(),
                 },
             };
-            log_line(&staging, &format!("OK {} byte ({how})", o.bytes));
+            log_line(&staging, &format!("OK {} byte ({how}) in {ms} ms", o.bytes));
             Some(exit::OK)
         }
         Err(e) => {
-            log_line(&staging, &format!("ERRORE {e}"));
+            log_line(&staging, &format!("ERRORE {e} (dopo {ms} ms)"));
             Some(exit::FAILED)
         }
     }

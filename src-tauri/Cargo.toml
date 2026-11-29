@@ -32,6 +32,15 @@ rand = "0.8"
 rusqlite = { version = "0.32", features = ["bundled-sqlcipher-vendored-openssl", "backup"] }
 zip = { version = "0.6", default-features = false, features = ["deflate"] }
 tauri-plugin-dialog = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt", "std"] }
+tracing-appender = "0.2"
+# Anteprima di TIFF e DICOM: convertiti in PNG in memoria per il viewer (preview.rs)
+image = { version = "0.25", default-features = false, features = ["tiff", "png"] }
+dicom-object = "0.10"
+dicom-dictionary-std = "0.10"
+# "native" = JPEG e RLE, "openjp2" = JPEG 2000: tutto in Rust, niente librerie C
+dicom-pixeldata = { version = "0.10", default-features = false, features = ["image", "native", "openjp2"] }
 
 [target.'cfg(windows)'.dependencies]
 # Solo per il blocco con Win+L e sospensione (session_watcher.rs); stessa versione già usata da Tauri.
@@ -57,3 +66,4 @@ opt-level = 3
 
 [dev-dependencies]
 serde_json = "1"
+dicom-core = "0.10"

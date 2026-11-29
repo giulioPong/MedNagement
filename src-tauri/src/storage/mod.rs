@@ -24,7 +24,7 @@
 //!   del DB sono gli unici originali. Si spostano in `quarantine/`.
 
 use crate::crypto::{self, hex, CryptoError, EncryptedInfo, KdfParams, Keys};
-use crate::db::{new_uuid, Db, DbError, DocumentRecord, NewDocument, PurgeReport, CATEGORY_TAGS};
+use crate::db::{new_uuid, Db, DbError, DocumentRecord, NewDocument, PurgeReport, PurgeScope, CATEGORY_TAGS};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
@@ -150,6 +150,17 @@ impl Storage {
         // conferma: il file scritto deve davvero aprirsi con la password
         crypto::unlock_vault(&fs::read(self.meta_path())?, password)?;
         Ok(nv.keys)
+    }
+
+    /// Controlla la password senza toccare nulla su disco (conferma di operazioni irreversibili).
+    pub fn verify_password(&self, password: &str) -> Result<()> {
+        let meta = match fs::read(self.meta_path()) {
+            Ok(b) => b,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(StorageError::VaultMissing),
+            Err(e) => return Err(e.into()),
+        };
+        crypto::unlock_vault(&meta, password)?;
+        Ok(())
     }
 
     pub fn unlock(&self, password: &str) -> Result<Keys> {

@@ -135,6 +135,20 @@ pub struct ExportDto {
     pub plain_bytes: u64,
 }
 
+/// Esito di `purge_trash`.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PurgeResultDto {
+    pub documents: u32,
+    pub patients: u32,
+    /// File non rimossi: la riga resta nel cestino, si può riprovare.
+    pub failed_files: u32,
+    /// Eliminati, ma con un file da finire di pulire al prossimo sblocco.
+    pub deferred_files: u32,
+    /// Non più nel cestino (ripristinati nel frattempo): lasciati com'erano.
+    pub skipped: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MaintenanceReport {

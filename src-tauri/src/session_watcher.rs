@@ -11,7 +11,7 @@
 //! thread della finestra, in modo sincrono: alla sospensione Windows concede circa due
 //! secondi, e il blocco azzera per prime le chiavi, quindi l'essenziale avviene subito.
 //!
-//! Se la finestra o la registrazione falliscono si scrive un avviso e si va avanti: il
+//! Se la finestra o la registrazione falliscono si scrive un avviso nel log e si va avanti: il
 //! blocco per inattività resta comunque attivo.
 
 /// Perché la sessione di Windows non è più dell'utente davanti al PC.
@@ -174,7 +174,7 @@ mod imp {
             if self.thread.is_finished() {
                 let _ = self.thread.join();
             } else {
-                eprintln!("[dms] blocco con Win+L: il thread non si è chiuso in tempo");
+                tracing::warn!("blocco con Win+L: il thread non si è chiuso in tempo");
             }
         }
 
@@ -215,13 +215,13 @@ mod imp {
                 null(),
             );
             if hwnd.is_null() {
-                eprintln!("[dms] blocco con Win+L non disponibile: finestra non creata (errore {})", GetLastError());
+                tracing::warn!(win32_error = GetLastError(), "blocco con Win+L non disponibile: finestra non creata");
                 let _ = ready.send(None);
                 return;
             }
             if WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION) == 0 {
                 // la sospensione arriva comunque (WM_POWERBROADCAST non richiede registrazione)
-                eprintln!("[dms] blocco con Win+L non disponibile: registrazione fallita (errore {})", GetLastError());
+                tracing::warn!(win32_error = GetLastError(), "blocco con Win+L non disponibile: registrazione fallita");
             }
             hwnd
         };

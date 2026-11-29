@@ -184,6 +184,15 @@ pub struct NewDocument<'a> {
     pub sha256: [u8; 32],
 }
 
+/// Cosa eliminare definitivamente dal cestino.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PurgeScope {
+    /// Tutto ciò che è nel cestino da più di `retention_days` giorni.
+    Expired { retention_days: u32 },
+    /// Gli elementi scelti dall'utente (id di documenti e di pazienti), se ancora nel cestino.
+    Items { documents: Vec<String>, patients: Vec<String> },
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct PurgeReport {
     pub documents: u32,

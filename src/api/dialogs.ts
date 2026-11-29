@@ -8,11 +8,21 @@ async function dialog() {
   return isTauri() ? await import("@tauri-apps/plugin-dialog") : null;
 }
 
-/** Dove salvare un file. `null` se l'utente annulla. */
+/**
+ * Dove salvare un file, proponendo la cartella Download: quasi mai sincronizzata con il cloud,
+ * a differenza di Desktop e Documenti (spesso dentro OneDrive). `null` se l'utente annulla.
+ */
 export async function pickSavePath(defaultName: string, ext: string, label: string): Promise<string | null> {
   const d = await dialog();
-  if (!d) return window.prompt(`[simulazione] Salva ${label} come`, `C:\\Esportazioni\\${defaultName}`) || null;
-  return d.save({ title: `Salva ${label}`, defaultPath: defaultName, filters: [{ name: label, extensions: [ext] }] });
+  if (!d) return window.prompt(`[simulazione] Salva ${label} come`, `C:\\Users\\Studio\\Downloads\\${defaultName}`) || null;
+  let defaultPath = defaultName;
+  try {
+    const { downloadDir, join } = await import("@tauri-apps/api/path");
+    defaultPath = await join(await downloadDir(), defaultName);
+  } catch {
+    // cartella Download non trovata: decide la finestra di Windows
+  }
+  return d.save({ title: `Salva ${label}`, defaultPath, filters: [{ name: label, extensions: [ext] }] });
 }
 
 /** File da caricare (più di uno). Lista vuota se l'utente annulla. */

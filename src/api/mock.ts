@@ -31,6 +31,8 @@ const documents: DocumentInfo[] = [
   doc("d4", "p1", "Consenso informato implantologia.pdf", "application/pdf", "Consenso", 182_000, "2025-01-20T15:05:00Z"),
   doc("d5", "p1", "Arcata superiore.stl", "model/stl", "Scan 3D", 48_200_000, "2025-03-01T11:00:00Z"),
   doc("d6", "p2", "Preventivo ortodonzia.pdf", "application/pdf", "Preventivo", 95_000, "2025-06-10T09:00:00Z"),
+  doc("d10", "p1", "Endorale 11 sensore.tif", "image/tiff", "Endorale", 3_900_000, "2025-04-11T10:00:00Z"),
+  doc("d11", "p1", "Panoramica 2025.dcm", "application/dicom", "Panoramica", 9_400_000, "2025-04-11T10:20:00Z"),
 ];
 
 // cestino simulato: quando è stata cestinata la scheda (e se i documenti erano andati con lei)
@@ -173,6 +175,31 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
             return { ...d, patientFirstName: p.firstName, patientLastName: p.lastName };
           }),
       } as T;
+    case "purge_trash": {
+      await wait(450);
+      if (a.password !== MOCK_PASSWORD) fail("WRONG_PASSWORD", "La password non è corretta.");
+      const docIds = new Set(a.documentIds as string[]);
+      const patIds = new Set(a.patientIds as string[]);
+      let docs = 0;
+      let pats = 0;
+      for (let i = documents.length - 1; i >= 0; i--) {
+        const d = documents[i];
+        if (d.deletedAt && (docIds.has(d.id) || patIds.has(d.patientId))) {
+          documents.splice(i, 1);
+          withPatient.delete(d.id);
+          docs++;
+        }
+      }
+      for (let i = patients.length - 1; i >= 0; i--) {
+        const p = patients[i];
+        if (p.inTrash && patIds.has(p.id) && !documents.some((d) => d.patientId === p.id)) {
+          patients.splice(i, 1);
+          trashedAt.delete(p.id);
+          pats++;
+        }
+      }
+      return { documents: docs, patients: pats, failedFiles: 0, deferredFiles: 0, skipped: 0 } as T;
+    }
     case "change_password":
       await wait(450);
       if (a.oldPassword !== MOCK_PASSWORD) fail("WRONG_PASSWORD", "Password errata.");

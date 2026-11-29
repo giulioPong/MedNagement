@@ -98,8 +98,17 @@ export interface Trash {
   documents: TrashedDocument[];
 }
 
-/** Giorni di permanenza nel cestino prima dell'eliminazione definitiva (come in Rust). */
-export const TRASH_RETENTION_DAYS = 30;
+/** Esito di un'eliminazione definitiva dal cestino. */
+export interface PurgeResult {
+  documents: number;
+  patients: number;
+  /** File non rimossi: restano nel cestino, si può riprovare. */
+  failedFiles: number;
+  /** Eliminati, con un file da finire di pulire al prossimo sblocco. */
+  deferredFiles: number;
+  /** Non più nel cestino (ripristinati nel frattempo). */
+  skipped: number;
+}
 
 export interface UploadReport {
   uploaded: { id: string; name: string }[];

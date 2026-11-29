@@ -1053,6 +1053,23 @@ dialog.import-running::backdrop {
   color: var(--inchiostro-tenue);
 }
 
+.trash-item > .row {
+  flex-shrink: 0;
+}
+
+.cloud-path {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+  color: var(--inchiostro-tenue);
+}
+
+.purge-list {
+  margin: 0 0 1rem;
+  padding-left: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
 /* ───── importazione ───── */
 
 .folder-example {

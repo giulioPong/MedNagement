@@ -38,6 +38,9 @@ use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
 
 type Core<'a> = State<'a, Arc<AppCore>>;
 
+/// Buffer dei log, svuotato per ultimo su `RunEvent::Exit`.
+struct LogGuard(Mutex<Option<tracing_appender::non_blocking::WorkerGuard>>);
+
 /// Il watcher di sessione, fermato su `RunEvent::Exit`.
 struct WatcherSlot(Mutex<Option<SessionWatcher>>);
 
@@ -55,6 +58,7 @@ struct BackupErrorPayload {
 }
 
 fn emit_backup_error(app: &AppHandle, e: &CommandError) {
+    tracing::warn!(code = ?e.code, "checkpoint o snapshot non salvati");
     let _ = app.emit("backup-error", BackupErrorPayload { message: e.message.clone() });
 }
 
@@ -64,14 +68,34 @@ struct ProgressPayload {
     total: usize,
 }
 
-async fn blocking<T, F>(f: F) -> Res<T>
+async fn blocking<T, F>(command: &'static str, f: F) -> Res<T>
 where
     F: FnOnce() -> Res<T> + Send + 'static,
     T: Send + 'static,
 {
-    tauri::async_runtime::spawn_blocking(f)
+    let started = Instant::now();
+    let r = tauri::async_runtime::spawn_blocking(f)
         .await
-        .map_err(|_| CommandError::new(ErrorCode::Internal, "Operazione interrotta."))?
+        .map_err(|_| CommandError::new(ErrorCode::Internal, "Operazione interrotta."))?;
+    log_command(command, started.elapsed(), r.as_ref().err());
+    r
+}
+
+/// Comandi chiamati di continuo (ricerca mentre si scrive, keep-alive, liste): l'esito
+/// positivo va a `debug`, altrimenti 30 giorni di log sarebbero quasi solo questi.
+const FREQUENT: &[&str] = &["status", "keep_alive", "search_patients", "get_patient", "list_documents", "list_trash"];
+
+/// Una riga per comando: nome, durata e, se fallito, solo il codice. Mai il messaggio
+/// (vedi `logging`), mai argomenti o id.
+fn log_command(command: &'static str, elapsed: Duration, err: Option<&CommandError>) {
+    let duration_ms = elapsed.as_millis() as u64;
+    match err {
+        None if FREQUENT.contains(&command) => tracing::debug!(command, duration_ms, "ok"),
+        None => tracing::info!(command, duration_ms, "ok"),
+        // atteso: la UI chiede ancora qualcosa dopo il blocco
+        Some(e) if e.code == ErrorCode::Locked => tracing::debug!(command, code = ?e.code, duration_ms, "failed"),
+        Some(e) => tracing::warn!(command, code = ?e.code, duration_ms, "failed"),
+    }
 }
 
 /// Dopo ogni sblocco: quarantena orfani e purge del cestino, senza bloccare nessuno.
@@ -79,11 +103,21 @@ where
 fn spawn_maintenance(app: AppHandle, core: Arc<AppCore>) {
     tauri::async_runtime::spawn_blocking(move || match core.maintenance() {
         Ok(report) => {
+            tracing::info!(
+                quarantined = report.quarantined_files,
+                purged_documents = report.purged_documents,
+                purged_patients = report.purged_patients,
+                failed = report.failed_files,
+                deferred = report.deferred_files,
+                interrupted = report.interrupted,
+                already_running = report.already_running,
+                "manutenzione"
+            );
             let _ = app.emit("maintenance-report", report);
         }
         Err(e) if e.code == ErrorCode::Locked => {}
         Err(e) => {
-            eprintln!("[dms] manutenzione: {}", e.message);
+            tracing::warn!(code = ?e.code, "manutenzione non riuscita");
             let _ = app.emit("maintenance-error", BackupErrorPayload { message: e.message });
         }
     });
@@ -94,20 +128,20 @@ fn spawn_maintenance(app: AppHandle, core: Arc<AppCore>) {
 #[tauri::command]
 pub async fn status(core: Core<'_>) -> Res<Status> {
     let core = core.inner().clone();
-    blocking(move || Ok(core.status())).await
+    blocking("status", move || Ok(core.status())).await
 }
 
 #[tauri::command]
 pub async fn setup_vault(core: Core<'_>, password: String) -> Res<UnlockInfo> {
     let core = core.inner().clone();
-    blocking(move || core.setup_vault(&password)).await
+    blocking("setup_vault", move || core.setup_vault(&password)).await
 }
 
 #[tauri::command]
 pub async fn unlock(app: AppHandle, core: Core<'_>, password: String) -> Res<UnlockInfo> {
     let core = core.inner().clone();
     let c2 = core.clone();
-    let info = blocking(move || core.unlock(&password)).await?;
+    let info = blocking("unlock", move || core.unlock(&password)).await?;
     spawn_maintenance(app, c2);
     Ok(info)
 }
@@ -117,7 +151,7 @@ pub async fn unlock(app: AppHandle, core: Core<'_>, password: String) -> Res<Unl
 pub async fn recover_vault(app: AppHandle, core: Core<'_>, recovery_key: String, new_password: String) -> Res<UnlockInfo> {
     let core = core.inner().clone();
     let c2 = core.clone();
-    let info = blocking(move || core.recover_vault(&recovery_key, &new_password)).await?;
+    let info = blocking("recover_vault", move || core.recover_vault(&recovery_key, &new_password)).await?;
     spawn_maintenance(app, c2);
     Ok(info)
 }
@@ -126,13 +160,13 @@ pub async fn recover_vault(app: AppHandle, core: Core<'_>, recovery_key: String,
 #[tauri::command]
 pub async fn regenerate_recovery_key(core: Core<'_>, password: String) -> Res<String> {
     let core = core.inner().clone();
-    blocking(move || core.regenerate_recovery_key(&password)).await
+    blocking("regenerate_recovery_key", move || core.regenerate_recovery_key(&password)).await
 }
 
 #[tauri::command]
 pub async fn lock_vault(app: AppHandle, core: Core<'_>) -> Res<()> {
     let core = core.inner().clone();
-    let r = blocking(move || core.lock()).await;
+    let r = blocking("lock_vault", move || core.lock()).await;
     // la sessione è chiusa anche se il salvataggio è fallito: la Lock Screen va mostrata
     let _ = app.emit("vault-locked", ());
     r.map(|_| ())
@@ -143,13 +177,13 @@ pub async fn lock_vault(app: AppHandle, core: Core<'_>) -> Res<()> {
 #[tauri::command]
 pub async fn keep_alive(core: Core<'_>) -> Res<()> {
     let core = core.inner().clone();
-    blocking(move || core.keep_alive()).await
+    blocking("keep_alive", move || core.keep_alive()).await
 }
 
 #[tauri::command]
 pub async fn change_password(core: Core<'_>, old_password: String, new_password: String) -> Res<()> {
     let core = core.inner().clone();
-    blocking(move || core.change_password(&old_password, &new_password)).await
+    blocking("change_password", move || core.change_password(&old_password, &new_password)).await
 }
 
 // ───────── pazienti ─────────
@@ -157,7 +191,7 @@ pub async fn change_password(core: Core<'_>, old_password: String, new_password:
 #[tauri::command]
 pub async fn search_patients(core: Core<'_>, query: String, limit: Option<u32>) -> Res<Vec<PatientHitDto>> {
     let core = core.inner().clone();
-    blocking(move || core.search_patients(&query, limit.unwrap_or(20))).await
+    blocking("search_patients", move || core.search_patients(&query, limit.unwrap_or(20))).await
 }
 
 #[tauri::command]
@@ -169,7 +203,7 @@ pub async fn create_patient(
     fiscal_code: Option<String>,
 ) -> Res<String> {
     let core = core.inner().clone();
-    blocking(move || core.create_patient(&first_name, &last_name, &birth_date, fiscal_code.as_deref())).await
+    blocking("create_patient", move || core.create_patient(&first_name, &last_name, &birth_date, fiscal_code.as_deref())).await
 }
 
 #[tauri::command]
@@ -183,19 +217,19 @@ pub async fn update_patient(
     notes: String,
 ) -> Res<()> {
     let core = core.inner().clone();
-    blocking(move || core.update_patient(&id, &first_name, &last_name, &birth_date, fiscal_code.as_deref(), &notes)).await
+    blocking("update_patient", move || core.update_patient(&id, &first_name, &last_name, &birth_date, fiscal_code.as_deref(), &notes)).await
 }
 
 #[tauri::command]
 pub async fn get_patient(core: Core<'_>, id: String) -> Res<PatientDto> {
     let core = core.inner().clone();
-    blocking(move || core.get_patient(&id)).await
+    blocking("get_patient", move || core.get_patient(&id)).await
 }
 
 #[tauri::command]
 pub async fn delete_patient(core: Core<'_>, id: String) -> Res<()> {
     let core = core.inner().clone();
-    blocking(move || core.delete_patient(&id)).await
+    blocking("delete_patient", move || core.delete_patient(&id)).await
 }
 
 #[tauri::command]
@@ -203,7 +237,7 @@ pub async fn delete_patient(core: Core<'_>, id: String) -> Res<()> {
 /// fiscale, ora assegnato a un'altra scheda attiva.
 pub async fn restore_patient(core: Core<'_>, id: String, clear_fiscal_code: Option<bool>) -> Res<()> {
     let core = core.inner().clone();
-    blocking(move || {
+    blocking("restore_patient", move || {
         if clear_fiscal_code.unwrap_or(false) {
             core.restore_patient_without_fiscal_code(&id)
         } else {
@@ -218,38 +252,38 @@ pub async fn restore_patient(core: Core<'_>, id: String, clear_fiscal_code: Opti
 #[tauri::command]
 pub async fn list_documents(core: Core<'_>, patient_id: String, tag: Option<String>) -> Res<Vec<DocumentDto>> {
     let core = core.inner().clone();
-    blocking(move || core.list_documents(&patient_id, tag.as_deref())).await
+    blocking("list_documents", move || core.list_documents(&patient_id, tag.as_deref())).await
 }
 
 #[tauri::command]
 pub async fn delete_document(core: Core<'_>, id: String) -> Res<()> {
     let core = core.inner().clone();
-    blocking(move || core.delete_document(&id)).await
+    blocking("delete_document", move || core.delete_document(&id)).await
 }
 
 #[tauri::command]
 pub async fn restore_document(core: Core<'_>, id: String) -> Res<()> {
     let core = core.inner().clone();
-    blocking(move || core.restore_document(&id)).await
+    blocking("restore_document", move || core.restore_document(&id)).await
 }
 
 /// Cambia la categoria di un documento (es. dopo un caricamento di file misti).
 #[tauri::command]
 pub async fn update_document_category(core: Core<'_>, doc_id: String, category: String) -> Res<()> {
     let core = core.inner().clone();
-    blocking(move || core.update_document_category(&doc_id, &category)).await
+    blocking("update_document_category", move || core.update_document_category(&doc_id, &category)).await
 }
 
 #[tauri::command]
 pub async fn reassign_document(core: Core<'_>, doc_id: String, new_patient_id: String) -> Res<()> {
     let core = core.inner().clone();
-    blocking(move || core.reassign_document(&doc_id, &new_patient_id)).await
+    blocking("reassign_document", move || core.reassign_document(&doc_id, &new_patient_id)).await
 }
 
 #[tauri::command]
 pub async fn list_trash(core: Core<'_>) -> Res<TrashDto> {
     let core = core.inner().clone();
-    blocking(move || core.list_trash()).await
+    blocking("list_trash", move || core.list_trash()).await
 }
 
 #[tauri::command]
@@ -261,7 +295,7 @@ pub async fn upload_documents(
     category_tag: String,
 ) -> Res<UploadReport> {
     let core = core.inner().clone();
-    blocking(move || {
+    blocking("upload_documents", move || {
         core.upload_documents(&patient_id, &paths, &category_tag, |done, total| {
             let _ = app.emit("upload-progress", ProgressPayload { done, total });
         })
@@ -273,7 +307,7 @@ pub async fn upload_documents(
 #[tauri::command]
 pub async fn open_document(core: Core<'_>, id: String) -> Res<Response> {
     let core = core.inner().clone();
-    blocking(move || {
+    blocking("open_document", move || {
         let (_meta, mut bytes) = core.open_document(&id)?;
         // si sposta il Vec nella risposta invece di copiarlo (fino a 50 MB): il buffer
         // dentro `Zeroizing` resta vuoto, e il Vec passato a Tauri non viene azzerato
@@ -285,21 +319,21 @@ pub async fn open_document(core: Core<'_>, id: String) -> Res<Response> {
 #[tauri::command]
 pub async fn export_patient_zip(core: Core<'_>, patient_id: String, dest_path: String) -> Res<ExportDto> {
     let core = core.inner().clone();
-    blocking(move || core.export_patient_zip(&patient_id, Path::new(&dest_path))).await
+    blocking("export_patient_zip", move || core.export_patient_zip(&patient_id, Path::new(&dest_path))).await
 }
 
 /// Import dello storico: anteprima senza scritture (vedi `commands/import.rs`).
 #[tauri::command]
 pub async fn preview_import(core: Core<'_>, root_path: String) -> Res<ImportPreviewDto> {
     let core = core.inner().clone();
-    blocking(move || core.preview_import(Path::new(&root_path))).await
+    blocking("preview_import", move || core.preview_import(Path::new(&root_path))).await
 }
 
 /// Import dello storico: crea i pazienti mancanti e carica i file, con avanzamento.
 #[tauri::command]
 pub async fn import_directory(app: AppHandle, core: Core<'_>, root_path: String) -> Res<ImportReportDto> {
     let core = core.inner().clone();
-    blocking(move || {
+    blocking("import_directory", move || {
         core.import_directory(Path::new(&root_path), |done, total| {
             let _ = app.emit("import-progress", ProgressPayload { done, total });
         })
@@ -316,13 +350,25 @@ pub async fn export_audit_csv(
     date_to: Option<String>,
 ) -> Res<AuditExportDto> {
     let core = core.inner().clone();
-    blocking(move || core.export_audit_csv(Path::new(&dest_path), date_from.as_deref(), date_to.as_deref())).await
+    blocking("export_audit_csv", move || core.export_audit_csv(Path::new(&dest_path), date_from.as_deref(), date_to.as_deref())).await
+}
+
+/// Eliminazione definitiva dal cestino, scelta dall'utente; serve la password.
+#[tauri::command]
+pub async fn purge_trash(
+    core: Core<'_>,
+    password: String,
+    document_ids: Vec<String>,
+    patient_ids: Vec<String>,
+) -> Res<PurgeResultDto> {
+    let core = core.inner().clone();
+    blocking("purge_trash", move || core.purge_trash(&password, &document_ids, &patient_ids)).await
 }
 
 #[tauri::command]
 pub async fn run_maintenance(core: Core<'_>) -> Res<MaintenanceReport> {
     let core = core.inner().clone();
-    blocking(move || core.maintenance()).await
+    blocking("run_maintenance", move || core.maintenance()).await
 }
 
 // ───────── avvio ─────────
@@ -339,13 +385,20 @@ pub fn run() {
         eprintln!("[dms] cartella dati non accessibile: {e}");
         std::process::exit(1);
     }
+    // svuotato su `RunEvent::Exit`: `app.run` non ritorna, i suoi locali non vengono rilasciati
+    let log_guard = crate::logging::init(&dir);
+    tracing::info!(version = env!("CARGO_PKG_VERSION"), "avvio");
+    if dir.file_name().is_some_and(|n| n == crate::backup::LEGACY_APP_IDENTIFIER) {
+        tracing::warn!("uso la cartella dati col nome precedente (migrazione non completata)");
+    }
     let lock = match InstanceLock::acquire_for_app(&dir, INSTANCE_LOCK_WAIT) {
         Ok(Some(l)) => l,
         Ok(None) => {
-            eprintln!("[dms] l'applicazione è già aperta");
+            tracing::info!("l'applicazione è già aperta: esco");
             return;
         }
         Err(e) => {
+            tracing::error!(kind = ?e.kind(), "lock di istanza non accessibile");
             eprintln!("[dms] lock di istanza non accessibile: {e}");
             std::process::exit(1);
         }
@@ -357,6 +410,7 @@ pub fn run() {
         .setup(move |app| {
             // tenuto per tutta la vita dell'app: `--backup-db` sa che il DB è in uso
             app.manage(lock);
+            app.manage(LogGuard(Mutex::new(log_guard)));
             let core = Arc::new(
                 AppCore::new(&dir.join(VAULT_DIR), &dir.join(DB_FILE), IDLE_TIMEOUT)?
                     .with_snapshot_dir(&dir.join(STAGING_DIR)),
@@ -369,9 +423,7 @@ pub fn run() {
                 let handle = app.handle().clone();
                 SessionWatcher::start(Box::new(move |trigger| match core.lock() {
                     Ok(true) => {
-                        if cfg!(debug_assertions) {
-                            eprintln!("[dms] archivio bloccato: {}", trigger.as_str());
-                        }
+                        tracing::info!(reason = trigger.as_str(), "archivio bloccato");
                         let _ = handle.emit("vault-locked", ());
                     }
                     Ok(false) => {} // già bloccato (es. Win+L e poi sospensione)
@@ -392,6 +444,7 @@ pub fn run() {
                     std::thread::sleep(WATCH_INTERVAL);
                     match core.expire_if_idle() {
                         Ok(true) => {
+                            tracing::info!(reason = "inattività", "archivio bloccato");
                             let _ = handle.emit("vault-locked", ());
                         }
                         Ok(false) => {}
@@ -440,6 +493,7 @@ pub fn run() {
             preview_import,
             import_directory,
             run_maintenance,
+            purge_trash,
         ])
         .build(tauri::generate_context!())
         .expect("errore durante l'avvio dell'applicazione");
@@ -465,11 +519,16 @@ pub fn run() {
         if let Some(core) = handle.try_state::<Arc<AppCore>>() {
             let started = std::time::Instant::now();
             let r = core.shutdown(SHUTDOWN_WAIT);
-            if let Err(e) = &r {
-                eprintln!("[dms] chiusura ({phase}): {}", e.message);
+            let duration_ms = started.elapsed().as_millis() as u64;
+            match &r {
+                Ok(()) => tracing::info!(phase, duration_ms, "chiusura"),
+                Err(e) => tracing::warn!(phase, code = ?e.code, duration_ms, "chiusura incompleta"),
             }
-            if cfg!(debug_assertions) {
-                eprintln!("[dms] chiusura ({phase}) in {:?}", started.elapsed());
+        }
+        if let RunEvent::Exit = event {
+            // ultimo passo: svuota su disco le righe ancora nel buffer
+            if let Some(slot) = handle.try_state::<LogGuard>() {
+                drop(slot.0.lock().unwrap_or_else(|e| e.into_inner()).take());
             }
         }
     });

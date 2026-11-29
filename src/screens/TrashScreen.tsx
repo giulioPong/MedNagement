@@ -1,16 +1,28 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/commands";
-import { TRASH_RETENTION_DAYS, type CommandError, type PatientHit, type Trash, type TrashedPatient } from "../api/types";
+import type { CommandError, PatientHit, PurgeResult, Trash, TrashedDocument, TrashedPatient } from "../api/types";
+import { PurgeDialog } from "../components/PurgeDialog";
 import { formatBytes, formatDate } from "../format";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+/** Cosa sta per essere eliminato definitivamente. */
+interface PurgeTarget {
+  title: string;
+  documents: TrashedDocument[];
+  patients: TrashedPatient[];
+}
 
-/** "tra 12 giorni" / "domani" / "alla prossima apertura dell'archivio". */
-function expiryText(deletedAt: string): string {
-  const left = Math.ceil((new Date(deletedAt).getTime() + TRASH_RETENTION_DAYS * DAY_MS - Date.now()) / DAY_MS);
-  if (left <= 0) return "alla prossima apertura dell'archivio";
-  if (left === 1) return "domani";
-  return `tra ${left} giorni`;
+function plural(n: number, one: string, many: string) {
+  return n === 1 ? `1 ${one}` : `${n} ${many}`;
+}
+
+function purgeSummary(r: PurgeResult): string {
+  const parts = [];
+  if (r.patients > 0) parts.push(plural(r.patients, "scheda", "schede"));
+  if (r.documents > 0) parts.push(plural(r.documents, "documento", "documenti"));
+  let text = parts.length > 0 ? `Eliminati definitivamente: ${parts.join(" e ")}.` : "Nulla da eliminare.";
+  if (r.skipped > 0) text += ` ${plural(r.skipped, "elemento era", "elementi erano")} già stati ripristinati e non sono stati toccati.`;
+  if (r.failedFiles > 0) text += ` ${plural(r.failedFiles, "file non si è potuto", "file non si sono potuti")} eliminare: restano nel cestino, riprova più tardi.`;
+  return text;
 }
 
 interface Conflict {
@@ -21,7 +33,8 @@ interface Conflict {
 
 /**
  * Cestino: schede di pazienti e documenti eliminati singolarmente. Ripristinare è immediato
- * (non distrugge nulla); l'eliminazione definitiva la fa l'archivio da solo dopo 30 giorni.
+ * (non distrugge nulla). Nulla si elimina da solo: la documentazione clinica va conservata
+ * per anni. L'eliminazione definitiva è a mano, con conferma e password.
  */
 export function TrashScreen({ onOpenPatient }: { onOpenPatient: (id: string) => void }) {
   const [trash, setTrash] = useState<Trash | null>(null);
@@ -29,6 +42,9 @@ export function TrashScreen({ onOpenPatient }: { onOpenPatient: (id: string) => 
   const [message, setMessage] = useState<{ text: string; patientId?: string } | null>(null);
   const [conflict, setConflict] = useState<Conflict | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [purge, setPurge] = useState<PurgeTarget | null>(null);
+  const [purgeBusy, setPurgeBusy] = useState(false);
+  const [purgeError, setPurgeError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -85,6 +101,38 @@ export function TrashScreen({ onOpenPatient }: { onOpenPatient: (id: string) => 
     }
   }
 
+  function askPurge(target: PurgeTarget) {
+    setPurgeError(null);
+    setPurge(target);
+  }
+
+  async function confirmPurge(password: string) {
+    if (!purge) return;
+    setPurgeBusy(true);
+    setPurgeError(null);
+    try {
+      const r = await api.purgeTrash(
+        password,
+        purge.documents.map((d) => d.id),
+        purge.patients.map((p) => p.id),
+      );
+      setPurge(null);
+      setMessage({ text: purgeSummary(r) });
+      await load();
+    } catch (raw) {
+      const e = raw as CommandError;
+      if (e.code === "WRONG_PASSWORD" || e.code === "TOO_MANY_ATTEMPTS") {
+        setPurgeError(e.message);
+      } else {
+        setPurge(null);
+        setError(e.message);
+        await load();
+      }
+    } finally {
+      setPurgeBusy(false);
+    }
+  }
+
   if (!trash) {
     return (
       <section className="trash" aria-busy={error === null}>
@@ -99,9 +147,23 @@ export function TrashScreen({ onOpenPatient }: { onOpenPatient: (id: string) => 
     <section className="trash">
       <h1>Cestino</h1>
       <p className="lead">
-        Quello che sposti nel cestino resta qui {TRASH_RETENTION_DAYS} giorni e si può ripristinare. Dopo viene eliminato
-        definitivamente, alla prima apertura dell'archivio.
+        Quello che sposti nel cestino resta qui finché non decidi tu, e si può ripristinare in qualsiasi momento. Nulla viene
+        eliminato da solo: la documentazione clinica va conservata per anni.
       </p>
+      {!empty && (
+        <p>
+          <button
+            type="button"
+            className="button quiet danger-text"
+            onClick={() =>
+              askPurge({ title: "Svuotare il cestino?", documents: trash.documents, patients: trash.patients })
+            }
+            disabled={busy !== null}
+          >
+            Svuota il cestino…
+          </button>
+        </p>
+      )}
 
       <div aria-live="polite">
         {error && (
@@ -164,13 +226,24 @@ export function TrashScreen({ onOpenPatient }: { onOpenPatient: (id: string) => 
                   <span className="trash-meta">
                     Nascita {formatDate(p.birthDate)}
                     {p.documents > 0 && `, ${p.documents === 1 ? "1 documento" : `${p.documents} documenti`}`}. Nel cestino dal{" "}
-                    {formatDate(p.deletedAt)}, eliminata definitivamente {expiryText(p.deletedAt)}.
+                    {formatDate(p.deletedAt)}.
                   </span>
                 </div>
-                <button type="button" className="button" onClick={() => restorePatient(p)} disabled={busy !== null}>
-                  {busy === p.id && <span className="spinner" aria-hidden="true" />}
-                  Ripristina
-                </button>
+                <span className="row">
+                  <button type="button" className="button" onClick={() => restorePatient(p)} disabled={busy !== null}>
+                    {busy === p.id && <span className="spinner" aria-hidden="true" />}
+                    Ripristina
+                  </button>
+                  <button
+                    type="button"
+                    className="button quiet danger-text"
+                    onClick={() => askPurge({ title: "Eliminare definitivamente la scheda?", documents: [], patients: [p] })}
+                    disabled={busy !== null}
+                    aria-label={`Elimina definitivamente la scheda di ${p.lastName} ${p.firstName}`}
+                  >
+                    Elimina definitivamente…
+                  </button>
+                </span>
               </li>
             ))}
           </ul>
@@ -187,18 +260,74 @@ export function TrashScreen({ onOpenPatient }: { onOpenPatient: (id: string) => 
                   <span className="trash-name">{d.originalFilename}</span>
                   <span className="trash-meta">
                     Di {d.patientLastName} {d.patientFirstName}, {d.categoryTag}, {formatBytes(d.sizeBytes)}. Nel cestino dal{" "}
-                    {formatDate(d.deletedAt ?? d.createdAt)}, eliminato definitivamente {expiryText(d.deletedAt ?? d.createdAt)}.
+                    {formatDate(d.deletedAt ?? d.createdAt)}.
                   </span>
                 </div>
-                <button type="button" className="button" onClick={() => restoreDocument(d.id, d.originalFilename)} disabled={busy !== null}>
-                  {busy === d.id && <span className="spinner" aria-hidden="true" />}
-                  Ripristina
-                </button>
+                <span className="row">
+                  <button type="button" className="button" onClick={() => restoreDocument(d.id, d.originalFilename)} disabled={busy !== null}>
+                    {busy === d.id && <span className="spinner" aria-hidden="true" />}
+                    Ripristina
+                  </button>
+                  <button
+                    type="button"
+                    className="button quiet danger-text"
+                    onClick={() => askPurge({ title: "Eliminare definitivamente il documento?", documents: [d], patients: [] })}
+                    disabled={busy !== null}
+                    aria-label={`Elimina definitivamente ${d.originalFilename}`}
+                  >
+                    Elimina definitivamente…
+                  </button>
+                </span>
               </li>
             ))}
           </ul>
         </section>
       )}
+
+      {purge && (
+        <PurgeDialog
+          title={purge.title}
+          busy={purgeBusy}
+          error={purgeError}
+          onConfirm={confirmPurge}
+          onCancel={() => setPurge(null)}
+        >
+          <PurgeList target={purge} />
+        </PurgeDialog>
+      )}
     </section>
+  );
+}
+
+function PurgeList({ target }: { target: PurgeTarget }) {
+  const docsWithPatients = target.patients.reduce((n, p) => n + p.documents, 0);
+  const total = target.documents.length + target.patients.length;
+  return (
+    <>
+      <p>
+        {target.patients.length > 0 && (
+          <>
+            {plural(target.patients.length, "scheda", "schede")}
+            {docsWithPatients > 0 && ` con ${plural(docsWithPatients, "documento", "documenti")}`}
+            {target.documents.length > 0 && " e "}
+          </>
+        )}
+        {target.documents.length > 0 && plural(target.documents.length, "documento", "documenti")}.
+      </p>
+      {total <= 8 && (
+        <ul className="purge-list">
+          {target.patients.map((p) => (
+            <li key={p.id}>
+              Scheda di {p.lastName} {p.firstName}, nascita {formatDate(p.birthDate)}
+            </li>
+          ))}
+          {target.documents.map((d) => (
+            <li key={d.id}>
+              {d.originalFilename} ({d.patientLastName} {d.patientFirstName})
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }

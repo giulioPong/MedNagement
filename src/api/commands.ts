@@ -12,6 +12,7 @@ import type {
   MaintenanceReport,
   Patient,
   PatientHit,
+  PurgeResult,
   Status,
   Trash,
   UnlockInfo,
@@ -55,6 +56,8 @@ export const api = {
   reassignDocument: (docId: string, newPatientId: string) =>
     call<void>("reassign_document", { docId, newPatientId }),
   listTrash: () => call<Trash>("list_trash"),
+  purgeTrash: (password: string, documentIds: string[], patientIds: string[]) =>
+    call<PurgeResult>("purge_trash", { password, documentIds, patientIds }),
   /** Percorsi reali su disco (drag-and-drop nativo o dialog), anche cartelle. */
   uploadDocuments: (patientId: string, paths: string[], categoryTag: CategoryTag) =>
     call<UploadReport>("upload_documents", { patientId, paths, categoryTag }),

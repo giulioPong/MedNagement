@@ -235,7 +235,24 @@ impl AppCore {
         let db = self.heavy_db(&keys)?;
         let (rec, bytes) =
             self.storage.open_document_checked(&db, &keys, id, self.viewer_limit, &|| self.still_current(epoch))?;
-        Ok((rec.into(), bytes))
+        // TIFF e DICOM: la WebView non li mostra, si convertono in PNG (vedi `preview`)
+        let Some(kind) = crate::preview::conversion_for(&rec.mime_type, &bytes) else {
+            return Ok((rec.into(), bytes));
+        };
+        let png = crate::preview::to_png(kind, &bytes).map_err(|e| match e {
+            crate::preview::PreviewError::TooLarge => CommandError::new(
+                ErrorCode::TooLarge,
+                "Immagine troppo grande per l'anteprima. Per aprirla con un altro programma usa “Esporta in ZIP”.",
+            ),
+            crate::preview::PreviewError::Unsupported => CommandError::new(
+                ErrorCode::Corrupted,
+                "Anteprima non disponibile: il file usa una variante del formato che l'app non sa leggere. Per aprirlo con il programma della radiografia usa “Esporta in ZIP”.",
+            ),
+        })?;
+        drop(bytes); // azzerato subito: serve solo il PNG
+        let mut dto: DocumentDto = rec.into();
+        dto.mime_type = "image/png".into();
+        Ok((dto, Zeroizing::new(png)))
     }
 
     /// Esporta in CHIARO. La destinazione deve essere un `.zip` in una cartella esistente e
@@ -249,7 +266,8 @@ impl AppCore {
         Ok(ExportDto { documents: r.documents, plain_bytes: r.plain_bytes })
     }
 
-    /// Quarantena degli orfani (solo file più vecchi di 5 minuti) e purge del cestino scaduto (30 giorni).
+    /// Quarantena degli orfani (solo file più vecchi di 5 minuti) e, se attiva, eliminazione del
+    /// cestino scaduto (`TRASH_RETENTION_DAYS`, spenta di serie).
     /// Una sola alla volta: se ne è già in corso un'altra risponde subito `already_running`.
     /// Si ferma tra un elemento e l'altro se la sessione cambia (blocco), invece di continuare
     /// a spostare file e scrivere audit con la copia delle chiavi della sessione chiusa.
@@ -269,7 +287,14 @@ impl AppCore {
         if !proceed() {
             return Ok(MaintenanceReport { quarantined_files: quarantined.len() as u32, interrupted: true, ..Default::default() });
         }
-        let purge = self.storage.purge_expired_checked(&db, TRASH_RETENTION_DAYS, &proceed)?;
+        let purge = match self.trash_retention {
+            Some(days) => self.storage.purge_expired_checked(&db, days, &proceed)?,
+            None => {
+                // nulla si elimina da solo, ma un'eliminazione manuale interrotta va completata
+                self.storage.recover_interrupted_purge(&db)?;
+                PurgeReport::default()
+            }
+        };
         Ok(MaintenanceReport {
             quarantined_files: quarantined.len() as u32,
             purged_documents: purge.documents,
@@ -278,6 +303,47 @@ impl AppCore {
             deferred_files: purge.deferred_files,
             interrupted: purge.interrupted,
             already_running: false,
+        })
+    }
+
+    /// Eliminazione definitiva, scelta dall'utente, di documenti e schede nel cestino. Serve la
+    /// password: è l'unica operazione dell'app che distrugge dati clinici. Gli elementi non più
+    /// nel cestino (ripristinati nel frattempo) si saltano. Una sola alla volta, come la
+    /// manutenzione, e si ferma se l'archivio viene bloccato.
+    pub fn purge_trash(&self, password: &str, document_ids: &[String], patient_ids: &[String]) -> Res<PurgeResultDto> {
+        if document_ids.is_empty() && patient_ids.is_empty() {
+            return Err(CommandError::invalid("Nessun elemento scelto."));
+        }
+        if document_ids.len() + patient_ids.len() > MAX_FILES_PER_UPLOAD {
+            return Err(CommandError::invalid("Troppi elementi in una volta."));
+        }
+        if document_ids.iter().chain(patient_ids).any(|id| uuid::Uuid::parse_str(id).is_err()) {
+            return Err(CommandError::invalid("Identificativo non valido."));
+        }
+        let _op = self.begin_op();
+        let (keys, epoch) = self.op_session()?;
+        self.lock_throttle().check()?;
+        match self.storage.verify_password(password) {
+            Ok(()) => self.lock_throttle().reset(),
+            Err(StorageError::Crypto(CryptoError::WrongPasswordOrCorrupted)) => {
+                self.lock_throttle().fail();
+                return Err(CommandError::new(ErrorCode::WrongPassword, "La password non è corretta."));
+            }
+            Err(e) => return Err(e.into()),
+        }
+        let _single = self.maintenance_lock.lock().unwrap_or_else(|e| e.into_inner());
+        let db = self.heavy_db(&keys)?;
+        let scope = PurgeScope::Items { documents: document_ids.to_vec(), patients: patient_ids.to_vec() };
+        let r = self.storage.purge_checked(&db, &scope, &|| self.still_current(epoch))?;
+        if r.interrupted {
+            return Err(CommandError::locked());
+        }
+        Ok(PurgeResultDto {
+            documents: r.documents,
+            patients: r.patients,
+            failed_files: r.failed_files,
+            deferred_files: r.deferred_files,
+            skipped: r.skipped,
         })
     }
 }

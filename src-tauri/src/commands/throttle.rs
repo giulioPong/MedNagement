@@ -69,7 +69,7 @@ impl Throttle {
     fn save(&self) {
         let line = format!("{}:{}", self.failures, self.blocked_until.map(unix).unwrap_or(0));
         if let Err(e) = write_replace_synced(&self.path, line.as_bytes()) {
-            eprintln!("[dms] impossibile salvare lo stato dei tentativi di sblocco: {e}");
+            tracing::warn!(kind = ?e.kind(), "impossibile salvare lo stato dei tentativi di sblocco");
         }
     }
 }

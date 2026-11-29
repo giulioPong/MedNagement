@@ -3,6 +3,8 @@ pub mod backup;
 mod commands;
 mod crypto;
 mod db;
+mod logging;
+mod preview;
 mod session_watcher;
 mod storage;
 

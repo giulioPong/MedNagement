@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api/commands";
-import { pickFiles, pickSavePath } from "../api/dialogs";
+import { pickFiles } from "../api/dialogs";
+import { useSafeSavePath } from "../components/useSafeSavePath";
 import { CATEGORY_TAGS, type CategoryTag, type CommandError, type DocumentInfo, type Patient, type UploadReport } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { DocumentViewer } from "../components/DocumentViewer";
@@ -11,6 +12,7 @@ import { formatAge, formatBytes, formatDate } from "../format";
 function kindOf(mime: string): string {
   if (mime.startsWith("image/")) return "Immagine";
   if (mime === "application/pdf") return "PDF";
+  if (mime === "application/dicom") return "Immagine DICOM";
   if (mime.startsWith("model/")) return "Modello 3D";
   return "File";
 }
@@ -35,7 +37,8 @@ export function PatientScreen(props: {
   const [busy, setBusy] = useState<"export" | "delete" | "restore" | null>(null);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const [pendingPaths, setPendingPaths] = useState<string[] | null>(null);
-  const overlayOpen = confirmDelete || viewerIndex !== null || pendingPaths !== null;
+  const savePath = useSafeSavePath();
+  const overlayOpen = confirmDelete || viewerIndex !== null || pendingPaths !== null || savePath.dialog !== null;
   const { hovering } = useFileDrop(patient !== null && !patient.inTrash && !overlayOpen, setPendingPaths);
 
   const load = useCallback(async () => {
@@ -77,7 +80,7 @@ export function PatientScreen(props: {
 
   async function exportZip() {
     if (!patient) return;
-    const dest = await pickSavePath(`${patient.lastName}_${patient.firstName}.zip`.replace(/\s+/g, "_"), "zip", "archivio ZIP");
+    const dest = await savePath.pick(`${patient.lastName}_${patient.firstName}.zip`.replace(/\s+/g, "_"), "zip", "archivio ZIP");
     if (!dest) return;
     setBusy("export");
     setFeedback(null);
@@ -379,10 +382,11 @@ export function PatientScreen(props: {
               : docs.length === 1
                 ? "Con la scheda va nel cestino anche il suo documento."
                 : `Con la scheda vanno nel cestino anche i suoi ${docs.length} documenti.`}{" "}
-            Dal cestino si può ripristinare tutto per 30 giorni; dopo viene eliminato definitivamente.
+            Dal cestino si può ripristinare tutto in qualsiasi momento: nulla viene eliminato da solo.
           </p>
         </ConfirmDialog>
       )}
+      {savePath.dialog}
     </section>
   );
 }

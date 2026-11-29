@@ -100,20 +100,52 @@ impl Db {
     /// ferma. Così un errore del database non lascia mai una riga senza file. I pazienti si
     /// eliminano solo quando non hanno più documenti, con lo stesso ricontrollo. L'audit non
     /// si tocca.
+    #[cfg(test)]
     pub fn purge_expired(
         &self,
         retention_days: u32,
+        proceed: impl FnMut() -> bool,
+        stage: impl FnMut(&str) -> io::Result<bool>,
+        finish: impl FnMut(&str, bool, bool) -> bool,
+    ) -> Result<PurgeReport> {
+        self.purge(&PurgeScope::Expired { retention_days }, proceed, stage, finish)
+    }
+
+    /// Come `purge_expired`, ma su ciò che `scope` indica. Con `PurgeScope::Items` si
+    /// eliminano subito gli elementi scelti, purché siano ancora nel cestino (stesso
+    /// ricontrollo dentro la transazione, con scadenza "adesso"): un paziente si porta via
+    /// tutti i suoi documenti, che sono nel cestino con lui. L'audit registra `manual=1`.
+    pub fn purge(
+        &self,
+        scope: &PurgeScope,
         mut proceed: impl FnMut() -> bool,
         mut stage: impl FnMut(&str) -> io::Result<bool>,
         mut finish: impl FnMut(&str, bool, bool) -> bool,
     ) -> Result<PurgeReport> {
-        let modifier = format!("-{retention_days} days");
+        let (modifier, details) = match scope {
+            PurgeScope::Expired { retention_days } => (format!("-{retention_days} days"), None),
+            // nel cestino da prima di adesso = nel cestino
+            PurgeScope::Items { .. } => ("+0 days".to_string(), Some("manual=1")),
+        };
+        let wanted_doc = |id: &str, patient: &str| match scope {
+            PurgeScope::Expired { .. } => true,
+            PurgeScope::Items { documents, patients } => {
+                documents.iter().any(|d| d == id) || patients.iter().any(|p| p == patient)
+            }
+        };
+        let wanted_patient = |id: &str| match scope {
+            PurgeScope::Expired { .. } => true,
+            PurgeScope::Items { patients, .. } => patients.iter().any(|p| p == id),
+        };
         let mut report = PurgeReport::default();
 
         let docs: Vec<(String, String)> = {
-            let mut st = self.conn.prepare(&format!("SELECT d.id, d.encrypted_path FROM documents d WHERE {DOC_EXPIRED}"))?;
-            let rows = st.query_map(params![modifier], |r| Ok((r.get(0)?, r.get(1)?)))?;
-            rows.collect::<rusqlite::Result<_>>()?
+            let mut st = self
+                .conn
+                .prepare(&format!("SELECT d.id, d.encrypted_path, d.patient_id FROM documents d WHERE {DOC_EXPIRED}"))?;
+            let rows = st.query_map(params![modifier], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
+            let all = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+            all.into_iter().filter(|(id, _, p)| wanted_doc(id, p)).map(|(id, path, _)| (id, path)).collect()
         };
         for (id, path) in docs {
             if !proceed() {
@@ -129,7 +161,7 @@ impl Db {
                 if n == 0 {
                     return Ok(false); // ripristinato nel frattempo: non si tocca
                 }
-                self.audit_append(c, "PURGE_FILE", Some(&id), None)?;
+                self.audit_append(c, "PURGE_FILE", Some(&id), details)?;
                 Ok(true)
             });
             let committed = matches!(r, Ok(true));
@@ -144,8 +176,9 @@ impl Db {
 
         let pats: Vec<String> = {
             let mut st = self.conn.prepare(&format!("SELECT id FROM patients p WHERE {PATIENT_EXPIRED}"))?;
-            let rows = st.query_map(params![modifier], |r| r.get(0))?;
-            rows.collect::<rusqlite::Result<_>>()?
+            let rows = st.query_map(params![modifier], |r| r.get::<_, String>(0))?;
+            let all = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+            all.into_iter().filter(|id| wanted_patient(id)).collect()
         };
         for id in pats {
             if !proceed() {
@@ -157,7 +190,7 @@ impl Db {
                 if n == 0 {
                     return Ok(false);
                 }
-                self.audit_append(c, "PURGE_PATIENT", Some(&id), None)?;
+                self.audit_append(c, "PURGE_PATIENT", Some(&id), details)?;
                 Ok(true)
             })?;
             match done {
