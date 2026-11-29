@@ -14,11 +14,11 @@ const state = { initialized: !params.has("nuovo"), unlocked: false, failures: 0 
 
 const now = new Date().toISOString();
 const patients: Patient[] = [
-  { id: "p1", firstName: "Mario", lastName: "Rossi", birthDate: "1958-03-14", fiscalCode: "RSSMRA58C14H501X", notes: "Allergia alla penicillina.\nPortatore di protesi mobile superiore.", createdAt: now, inTrash: false },
-  { id: "p2", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", notes: "", createdAt: now, inTrash: false },
-  { id: "p3", firstName: "Giovanni", lastName: "Esposito", birthDate: "1990-06-21", fiscalCode: null, notes: "", createdAt: now, inTrash: false },
-  { id: "p4", firstName: "Francesca", lastName: "Romano", birthDate: "2011-01-30", fiscalCode: null, notes: "", createdAt: now, inTrash: false },
-  { id: "p5", firstName: "Luca", lastName: "Rossini", birthDate: "1985-09-09", fiscalCode: null, notes: "", createdAt: now, inTrash: false },
+  { id: "p1", firstName: "Mario", lastName: "Rossi", birthDate: "1958-03-14", fiscalCode: "RSSMRA58C14H501X", notes: "Allergia alla penicillina.\nPortatore di protesi mobile superiore.", createdAt: now, inTrash: false, phone: null, email: null },
+  { id: "p2", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", notes: "", createdAt: now, inTrash: false, phone: null, email: null },
+  { id: "p3", firstName: "Giovanni", lastName: "Esposito", birthDate: "1990-06-21", fiscalCode: null, notes: "", createdAt: now, inTrash: false, phone: null, email: null },
+  { id: "p4", firstName: "Francesca", lastName: "Romano", birthDate: "2011-01-30", fiscalCode: null, notes: "", createdAt: now, inTrash: false, phone: null, email: null },
+  { id: "p5", firstName: "Luca", lastName: "Rossini", birthDate: "1985-09-09", fiscalCode: null, notes: "", createdAt: now, inTrash: false, phone: null, email: null },
 ];
 
 const doc = (id: string, patientId: string, name: string, mime: string, tag: DocumentInfo["categoryTag"], size: number, date: string): DocumentInfo => ({
@@ -37,19 +37,29 @@ const documents: DocumentInfo[] = [
 
 // cestino simulato: quando è stata cestinata la scheda (e se i documenti erano andati con lei)
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+Object.assign(patients.find((p) => p.id === "p1")!, { phone: "+39 333 123 4567", email: "mario.rossi@example.it" });
+// date di apertura delle schede diverse, per vedere gli ordinamenti dell'elenco
+for (const [id, days] of [["p1", 400], ["p2", 120], ["p3", 30], ["p4", 5], ["p5", 60]] as const) {
+  patients.find((p) => p.id === id)!.createdAt = daysAgo(days);
+}
 const trashedAt = new Map<string, string>();
 const withPatient = new Set<string>();
 // vecchia scheda di De Luca con lo stesso codice fiscale della scheda attiva p2: conflitto al ripristino
-patients.push({ id: "p9", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", notes: "", createdAt: now, inTrash: true });
+patients.push({ id: "p9", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", notes: "", createdAt: now, inTrash: true, phone: null, email: null });
 trashedAt.set("p9", daysAgo(3));
-patients.push({ id: "p8", firstName: "Paolo", lastName: "Gallo", birthDate: "1949-07-07", fiscalCode: null, notes: "", createdAt: now, inTrash: true });
+patients.push({ id: "p8", firstName: "Paolo", lastName: "Gallo", birthDate: "1949-07-07", fiscalCode: null, notes: "", createdAt: now, inTrash: true, phone: null, email: null });
 trashedAt.set("p8", daysAgo(12));
 documents.push(doc("d8", "p8", "Panoramica 2019.jpg", "image/jpeg", "Panoramica", 2_100_000, "2019-04-02T09:00:00Z"));
 documents[documents.length - 1].deletedAt = daysAgo(12);
 withPatient.add("d8");
 documents.find((d) => d.id === "d3")!.deletedAt = daysAgo(25);
 
-const prefs = { idleTimeoutMinutes: 15, fontScale: "normal" as "normal" | "large", checkUpdatesOnStart: true };
+const prefs = { idleTimeoutMinutes: 15, fontScale: "normal" as "normal" | "large", checkUpdatesOnStart: true, theme: "dark" as "dark" | "light" };
+const notes: { id: string; patientId: string; body: string; createdAt: string; updatedAt: string | null }[] = [
+  { id: "n1", patientId: "p1", body: "Ha chiamato per spostare il controllo: richiamare lunedì.", createdAt: daysAgo(2), updatedAt: null },
+  { id: "n2", patientId: "p1", body: "Preventivo impianto consegnato, aspetta di parlarne in famiglia.", createdAt: daysAgo(20), updatedAt: null },
+];
+const opened = new Map<string, string>([["p2", daysAgo(1)], ["p1", daysAgo(3)]]);
 const audit = { ok: true, message: null as string | null, checkedAtMs: Date.now() - 40 * 60_000, events: 1287 };
 const quarantine = [
   { name: "7c9e6679-7425-40de-944b-e07fc1f90ae7.enc", encryptedBytes: 2_310_000, modifiedMs: Date.now() - 5 * 86_400_000, kind: "jpg", readable: true },
@@ -123,6 +133,7 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
         .map(({ id, firstName, lastName, birthDate }) => ({ id, firstName, lastName, birthDate })) as T;
     }
     case "get_patient":
+      opened.set(String(a.id), new Date().toISOString());
       return { ...findPatient(a.id) } as T;
     case "create_patient": {
       const fiscalCode = checkCf(a.fiscalCode);
@@ -130,6 +141,7 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
         id: `p${patients.length + 1}-${Date.now()}`,
         firstName: String(a.firstName), lastName: String(a.lastName), birthDate: String(a.birthDate),
         fiscalCode, notes: "", createdAt: new Date().toISOString(), inTrash: false,
+        phone: (a.phone as string | null) || null, email: (a.email as string | null) || null,
       };
       patients.push(p);
       return p.id as T;
@@ -137,7 +149,10 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
     case "update_patient": {
       const p = findPatient(a.id);
       const fiscalCode = checkCf(a.fiscalCode, p.id);
-      Object.assign(p, { firstName: a.firstName, lastName: a.lastName, birthDate: a.birthDate, fiscalCode, notes: a.notes });
+      Object.assign(p, {
+        firstName: a.firstName, lastName: a.lastName, birthDate: a.birthDate, fiscalCode, notes: a.notes,
+        phone: (a.phone as string | null) || null, email: (a.email as string | null) || null,
+      });
       return ok;
     }
     case "delete_patient": {
@@ -293,7 +308,7 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       return { ...prefs } as T;
     case "set_preferences": {
       const p = a.preferences as typeof prefs;
-      if (![5, 10, 15, 30].includes(p.idleTimeoutMinutes)) fail("INVALID_INPUT", "Tempo di blocco non valido.");
+      if (![5, 10, 15, 30, 0].includes(p.idleTimeoutMinutes)) fail("INVALID_INPUT", "Tempo di blocco non valido.");
       Object.assign(prefs, p);
       return { ...prefs } as T;
     }
@@ -312,7 +327,7 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       audit.checkedAtMs = Date.now();
       return { ...audit } as T;
     case "system_info":
-      return { appVersion: "0.1.0", schemaVersion: 2, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" } as T;
+      return { appVersion: "0.1.0", schemaVersion: 4, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" } as T;
     case "verify_archive": {
       const list = documents;
       for (let i = 1; i <= list.length; i++) {
@@ -373,6 +388,55 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       return (a.which === "license"
         ? "                                 Apache License\n                           Version 2.0, January 2004\n\n[simulazione: nell'app c'è il testo completo]"
         : "MedNagement - Avvisi e licenze di terze parti\n\n[simulazione: nell'app ci sono tutti i componenti]\n\nreact 19 (pacchetto npm) - MIT\ntauri 2 (crate Rust) - Apache-2.0 OR MIT") as T;
+    case "list_patients": {
+      const active = patients.filter((p) => !p.inTrash);
+      const by: Record<string, (x: Patient, y: Patient) => number> = {
+        created: (x, y) => y.createdAt.localeCompare(x.createdAt) || x.id.localeCompare(y.id),
+        lastOpened: (x, y) => (opened.get(y.id) ?? "").localeCompare(opened.get(x.id) ?? "") || y.createdAt.localeCompare(x.createdAt),
+        name: (x, y) => x.lastName.localeCompare(y.lastName) || x.firstName.localeCompare(y.firstName),
+        youngest: (x, y) => y.birthDate.localeCompare(x.birthDate),
+        oldest: (x, y) => x.birthDate.localeCompare(y.birthDate),
+      };
+      const sorted = [...active].sort(by[String(a.sort)] ?? fail("INVALID_INPUT", "Ordinamento non valido."));
+      const off = Number(a.offset ?? 0);
+      return {
+        total: sorted.length,
+        items: sorted.slice(off, off + Number(a.limit)).map((p) => ({
+          id: p.id, firstName: p.firstName, lastName: p.lastName, birthDate: p.birthDate, createdAt: p.createdAt,
+          lastOpened: opened.get(p.id) ?? null,
+          documents: documents.filter((d) => d.patientId === p.id && !d.deletedAt).length,
+        })),
+      } as T;
+    }
+    case "export_document": {
+      await wait(400);
+      const d = documents.find((x) => x.id === a.id && !x.deletedAt) ?? fail("NOT_FOUND", "Elemento non trovato.");
+      return d.sizeBytes as T;
+    }
+    case "list_notes":
+      return notes.filter((n) => n.patientId === a.patientId).sort((x, y) => y.createdAt.localeCompare(x.createdAt)) as T;
+    case "add_note": {
+      const p = findPatient(a.patientId);
+      if (p.inTrash) fail("PATIENT_IN_TRASH", "Il paziente è nel cestino.");
+      const body = String(a.body ?? "").trim();
+      if (!body) fail("INVALID_INPUT", "Dato non valido: la nota è vuota.");
+      const n = { id: `n${Date.now()}`, patientId: p.id, body, createdAt: new Date().toISOString(), updatedAt: null };
+      notes.push(n);
+      return { ...n } as T;
+    }
+    case "update_note": {
+      const n = notes.find((x) => x.id === a.noteId) ?? fail("NOT_FOUND", "Elemento non trovato.");
+      const body = String(a.body ?? "").trim();
+      if (!body) fail("INVALID_INPUT", "Dato non valido: la nota è vuota.");
+      Object.assign(n, { body, updatedAt: new Date().toISOString() });
+      return { ...n } as T;
+    }
+    case "delete_note": {
+      const i = notes.findIndex((x) => x.id === a.noteId);
+      if (i < 0) fail("NOT_FOUND", "Elemento non trovato.");
+      notes.splice(i, 1);
+      return ok;
+    }
     case "export_logs":
       await wait(300);
       return 12 as T;

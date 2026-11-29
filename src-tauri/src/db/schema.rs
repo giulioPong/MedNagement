@@ -2,13 +2,14 @@
 
 use super::*;
 
-pub(super) const MIGRATIONS: &[&str] = &[MIGRATION_V1, MIGRATION_V2];
+pub(super) const MIGRATIONS: &[&str] = &[MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4];
 
 /// MIGRATION_V1 è congelata: il test `migration_v1_congelata` fallisce se cambia. Un DB già
 /// creato non la rieseguirebbe, quindi ogni modifica allo schema va in una MIGRATION_V2.
 /// (Ricongelata una volta il 28/11/2026 per aggiungere UPDATE_DOCUMENT, quando l'app non era
 /// ancora stata usata con dati reali: da qui in poi solo nuove migrazioni.)
 /// L'hash è calcolato sul testo con a capo LF (Git su Windows può estrarlo in CRLF).
+#[cfg(test)]
 pub(super) const FROZEN_V1_SHA256: Option<&str> = Some("93cdd6bb6a844075d879909f932bee50ed34d9200845af5e0bc1b5fe0861a6b4");
 
 pub const CATEGORY_TAGS: [&str; 6] = ["Panoramica", "Endorale", "Scan 3D", "Consenso", "Preventivo", "Altro"];
@@ -122,6 +123,27 @@ CREATE TABLE settings (
     key   TEXT PRIMARY KEY NOT NULL CHECK (length(key) BETWEEN 1 AND 64),
     value TEXT NOT NULL CHECK (length(value) <= 1024)
 );
+"#;
+
+/// V3: recapiti del paziente, facoltativi. I vincoli qui sono una rete di sicurezza: il
+/// controllo vero (cifre del telefono, forma dell'email) lo fa `normalize_contacts`.
+pub(super) const MIGRATION_V3: &str = r#"
+ALTER TABLE patients ADD COLUMN phone TEXT
+    CHECK (phone IS NULL OR length(phone) BETWEEN 6 AND 30);
+ALTER TABLE patients ADD COLUMN email TEXT
+    CHECK (email IS NULL OR (length(email) BETWEEN 3 AND 254 AND email LIKE '%_@_%'));
+"#;
+
+/// V4: note veloci della scheda, con data. Si cancellano insieme al paziente (purge).
+pub(super) const MIGRATION_V4: &str = r#"
+CREATE TABLE patient_notes (
+    id          TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 36),
+    patient_id  TEXT NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+    body        TEXT NOT NULL CHECK (length(trim(body)) > 0 AND length(body) <= 5000),
+    created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    updated_at  TEXT
+);
+CREATE INDEX patient_notes_by_patient ON patient_notes(patient_id, created_at);
 "#;
 
 pub(super) fn migrate(conn: &mut Connection) -> Result<()> {

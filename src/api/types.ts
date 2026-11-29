@@ -61,6 +61,19 @@ export interface Patient {
   notes: string;
   createdAt: string;
   inTrash: boolean;
+  /** Cellulare, facoltativo. */
+  phone: string | null;
+  /** Email, facoltativa. */
+  email: string | null;
+}
+
+/** Nota veloce della scheda. */
+export interface PatientNote {
+  id: string;
+  patientId: string;
+  body: string;
+  createdAt: string;
+  updatedAt: string | null;
 }
 
 export const CATEGORY_TAGS = ["Panoramica", "Endorale", "Scan 3D", "Consenso", "Preventivo", "Altro"] as const;
@@ -101,13 +114,34 @@ export interface Trash {
 // ───── impostazioni ─────
 
 export type FontScale = "normal" | "large";
-export const IDLE_TIMEOUT_CHOICES = [5, 10, 15, 30] as const;
+export type Theme = "dark" | "light";
+/** Minuti di inattività prima del blocco; 0 = mai (restano Win+L e sospensione). */
+export const IDLE_TIMEOUT_CHOICES = [5, 10, 15, 30, 0] as const;
+
+export type PatientSort = "created" | "lastOpened" | "name" | "youngest" | "oldest";
+
+export interface PatientListItem {
+  id: string;
+  firstName: string;
+  lastName: string;
+  birthDate: string;
+  createdAt: string;
+  /** Ultima apertura della scheda, se mai aperta. */
+  lastOpened: string | null;
+  documents: number;
+}
+
+export interface PatientList {
+  items: PatientListItem[];
+  total: number;
+}
 
 export interface Preferences {
   idleTimeoutMinutes: number;
   fontScale: FontScale;
   /** Controllo degli aggiornamenti dopo lo sblocco (una richiesta a GitHub). */
   checkUpdatesOnStart: boolean;
+  theme: Theme;
 }
 
 export interface UpdateInfo {

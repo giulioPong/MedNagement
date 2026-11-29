@@ -84,7 +84,8 @@ where
 
 /// Comandi chiamati di continuo (ricerca mentre si scrive, keep-alive, liste): l'esito
 /// positivo va a `debug`, altrimenti 30 giorni di log sarebbero quasi solo questi.
-const FREQUENT: &[&str] = &["status", "keep_alive", "search_patients", "get_patient", "list_documents", "list_trash"];
+const FREQUENT: &[&str] =
+    &["status", "keep_alive", "search_patients", "list_patients", "get_patient", "list_documents", "list_notes", "list_trash"];
 
 /// Una riga per comando: nome, durata e, se fallito, solo il codice. Mai il messaggio
 /// (vedi `logging`), mai argomenti o id.
@@ -202,9 +203,21 @@ pub async fn create_patient(
     last_name: String,
     birth_date: String,
     fiscal_code: Option<String>,
+    phone: Option<String>,
+    email: Option<String>,
 ) -> Res<String> {
     let core = core.inner().clone();
-    blocking("create_patient", move || core.create_patient(&first_name, &last_name, &birth_date, fiscal_code.as_deref())).await
+    blocking("create_patient", move || {
+        core.create_patient_with_contacts(
+            &first_name,
+            &last_name,
+            &birth_date,
+            fiscal_code.as_deref(),
+            phone.as_deref(),
+            email.as_deref(),
+        )
+    })
+    .await
 }
 
 #[tauri::command]
@@ -216,9 +229,23 @@ pub async fn update_patient(
     birth_date: String,
     fiscal_code: Option<String>,
     notes: String,
+    phone: Option<String>,
+    email: Option<String>,
 ) -> Res<()> {
     let core = core.inner().clone();
-    blocking("update_patient", move || core.update_patient(&id, &first_name, &last_name, &birth_date, fiscal_code.as_deref(), &notes)).await
+    blocking("update_patient", move || {
+        core.update_patient(
+            &id,
+            &first_name,
+            &last_name,
+            &birth_date,
+            fiscal_code.as_deref(),
+            &notes,
+            phone.as_deref(),
+            email.as_deref(),
+        )
+    })
+    .await
 }
 
 #[tauri::command]
@@ -315,6 +342,44 @@ pub async fn open_document(core: Core<'_>, id: String) -> Res<Response> {
         Ok(Response::new(std::mem::take(&mut *bytes)))
     })
     .await
+}
+
+#[tauri::command]
+pub async fn list_notes(core: Core<'_>, patient_id: String) -> Res<Vec<PatientNoteDto>> {
+    let core = core.inner().clone();
+    blocking("list_notes", move || core.list_notes(&patient_id)).await
+}
+
+#[tauri::command]
+pub async fn add_note(core: Core<'_>, patient_id: String, body: String) -> Res<PatientNoteDto> {
+    let core = core.inner().clone();
+    blocking("add_note", move || core.add_note(&patient_id, &body)).await
+}
+
+#[tauri::command]
+pub async fn update_note(core: Core<'_>, note_id: String, body: String) -> Res<PatientNoteDto> {
+    let core = core.inner().clone();
+    blocking("update_note", move || core.update_note(&note_id, &body)).await
+}
+
+#[tauri::command]
+pub async fn delete_note(core: Core<'_>, note_id: String) -> Res<()> {
+    let core = core.inner().clone();
+    blocking("delete_note", move || core.delete_note(&note_id)).await
+}
+
+/// Elenco dei pazienti per la pagina iniziale, ordinato e a pagine.
+#[tauri::command]
+pub async fn list_patients(core: Core<'_>, sort: String, limit: u32, offset: u32) -> Res<PatientListDto> {
+    let core = core.inner().clone();
+    blocking("list_patients", move || core.list_patients(&sort, limit, offset)).await
+}
+
+/// Scarica in chiaro un solo documento nel percorso scelto con `save()`.
+#[tauri::command]
+pub async fn export_document(core: Core<'_>, id: String, dest_path: String) -> Res<u64> {
+    let core = core.inner().clone();
+    blocking("export_document", move || core.export_document(&id, Path::new(&dest_path))).await
 }
 
 #[tauri::command]
@@ -728,6 +793,12 @@ pub fn run() {
             upload_documents,
             open_document,
             export_patient_zip,
+            list_patients,
+            list_notes,
+            add_note,
+            update_note,
+            delete_note,
+            export_document,
             export_audit_csv,
             preview_import,
             import_directory,

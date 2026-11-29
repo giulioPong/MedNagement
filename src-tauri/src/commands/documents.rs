@@ -255,6 +255,15 @@ impl AppCore {
         Ok((dto, Zeroizing::new(png)))
     }
 
+    /// Scarica in CHIARO un solo documento nel percorso scelto (fuori dal vault, file nuovo).
+    pub fn export_document(&self, id: &str, dest: &Path) -> Res<u64> {
+        let _op = self.begin_op();
+        let (keys, _) = self.op_session()?;
+        check_plain_dest(&self.vault_dir, dest)?;
+        let db = self.heavy_db(&keys)?;
+        Ok(self.storage.export_document(&db, &keys, id, dest)?)
+    }
+
     /// Esporta in CHIARO. La destinazione deve essere un `.zip` in una cartella esistente e
     /// non dentro il vault (finirebbe nel raggio del backup).
     pub fn export_patient_zip(&self, patient_id: &str, dest: &Path) -> Res<ExportDto> {

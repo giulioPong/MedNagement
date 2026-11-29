@@ -100,6 +100,7 @@ impl Storage {
         Ok(s)
     }
 
+    #[cfg(test)]
     pub fn root(&self) -> &Path { &self.root }
     fn read_lock(&self) -> RwLockReadGuard<'_, ()> {
         self.upload_lock.read().unwrap_or_else(|e| e.into_inner())
@@ -133,10 +134,6 @@ impl Storage {
     }
 
     // ───── vault.meta ─────
-
-    pub fn create_vault(&self, password: &str) -> Result<Keys> {
-        self.create_vault_with_params(password, KdfParams::DEFAULT)
-    }
 
     pub fn create_vault_with_params(&self, password: &str, params: KdfParams) -> Result<Keys> {
         if self.meta_path().exists() {

@@ -86,6 +86,60 @@ impl Storage {
 
     /// Come `export_patient_zip`; `proceed()` si controlla prima di ogni documento e prima
     /// di rinominare il `.part`: se l'archivio è stato bloccato lo ZIP non viene consegnato.
+    /// Scrive in chiaro un solo documento in `dest` (che non deve esistere): decifra in
+    /// streaming in `dest.part`, verifica dimensione e SHA-256 contro il DB, poi rinomina.
+    /// Registra EXPORT_ZIP sul documento con `single_file=1`. Restituisce i byte scritti.
+    pub fn export_document(&self, db: &Db, keys: &Keys, doc_id: &str, dest: &Path) -> Result<u64> {
+        if dest.exists() {
+            return Err(StorageError::DestinationExists);
+        }
+        let rec = db.get_document(doc_id)?;
+        if rec.deleted_at.is_some() {
+            return Err(StorageError::Db(DbError::InvalidState("il documento è nel cestino")));
+        }
+        self.check_file(&rec)?;
+        let mut part_name = dest.as_os_str().to_owned();
+        part_name.push(".part");
+        let part = PathBuf::from(part_name);
+
+        struct Tee<W: Write> {
+            out: W,
+            hasher: Sha256,
+            len: u64,
+        }
+        impl<W: Write> Write for Tee<W> {
+            fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+                let n = self.out.write(data)?;
+                self.hasher.update(&data[..n]);
+                self.len += n as u64;
+                Ok(n)
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                self.out.flush()
+            }
+        }
+
+        let result = (|| -> Result<u64> {
+            let file = OpenOptions::new().write(true).create_new(true).open(&part)?;
+            let mut tee = Tee { out: BufWriter::new(file), hasher: Sha256::new(), len: 0 };
+            crypto::decrypt_stream(keys.files_key(), &rec.id, BufReader::new(File::open(self.enc_path(&rec.id))?), &mut tee)?;
+            if tee.len != rec.size_bytes || hex(&tee.hasher.finalize()) != rec.sha256 {
+                return Err(StorageError::IntegrityMismatch(rec.id.clone()));
+            }
+            let file = tee.out.into_inner().map_err(|e| e.into_error())?;
+            file.sync_all()?;
+            drop(file);
+            rename_no_clobber(&part, dest)?;
+            db.log_audit("EXPORT_ZIP", Some(&rec.id), Some("single_file=1"))?;
+            Ok(rec.size_bytes)
+        })();
+        match result {
+            Ok(n) => Ok(n),
+            // file in chiaro parziale: va tolto, e se non si riesce lo si dice
+            Err(e) => Err(fail_with_cleanup(&part, e)),
+        }
+    }
+
     pub fn export_patient_zip_checked(
         &self, db: &Db, keys: &Keys, patient_id: &str, dest: &Path, proceed: &dyn Fn() -> bool,
     ) -> Result<ExportReport> {

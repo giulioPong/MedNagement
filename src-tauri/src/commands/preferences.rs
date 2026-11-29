@@ -6,8 +6,9 @@ use super::*;
 use serde::Deserialize;
 
 pub const PREFERENCES_FILE: &str = "preferences.json";
-/// Scelte offerte; un valore fuori elenco nel file si riporta tra 5 e 30.
-pub const IDLE_TIMEOUT_CHOICES: [u32; 4] = [5, 10, 15, 30];
+/// Scelte offerte; `0` = mai (resta il blocco con Win+L, cambio utente e sospensione).
+/// Un valore fuori elenco nel file si riporta tra 5 e 30 (0 resta 0).
+pub const IDLE_TIMEOUT_CHOICES: [u32; 5] = [5, 10, 15, 30, 0];
 const IDLE_MIN: u32 = 5;
 const IDLE_MAX: u32 = 30;
 pub const DEFAULT_IDLE_MINUTES: u32 = 15;
@@ -20,6 +21,14 @@ pub enum FontScale {
     Large,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    Dark,
+    Light,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Preferences {
@@ -27,11 +36,13 @@ pub struct Preferences {
     pub font_scale: FontScale,
     /// Controllo degli aggiornamenti all'avvio (una richiesta a GitHub, senza dati dello studio).
     pub check_updates_on_start: bool,
+    /// Sfondo scuro (di serie) o chiaro.
+    pub theme: Theme,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
-        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal, check_updates_on_start: true }
+        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal, check_updates_on_start: true, theme: Theme::Dark }
     }
 }
 
@@ -42,12 +53,18 @@ impl Preferences {
             .ok()
             .and_then(|b| serde_json::from_slice::<Preferences>(&b).ok())
             .unwrap_or_default();
-        p.idle_timeout_minutes = p.idle_timeout_minutes.clamp(IDLE_MIN, IDLE_MAX);
+        if p.idle_timeout_minutes != 0 {
+            p.idle_timeout_minutes = p.idle_timeout_minutes.clamp(IDLE_MIN, IDLE_MAX);
+        }
         p
     }
 
+    /// `0` (mai) diventa un tempo che non scade.
     pub fn idle_timeout(&self) -> Duration {
-        Duration::from_secs(u64::from(self.idle_timeout_minutes) * 60)
+        match self.idle_timeout_minutes {
+            0 => Duration::from_millis(u64::MAX),
+            m => Duration::from_secs(u64::from(m) * 60),
+        }
     }
 }
 

@@ -1157,19 +1157,19 @@ fn preferenze_validate_e_applicate_subito() {
     assert_eq!(c.get_preferences(), Preferences::default());
     assert_eq!(c.get_preferences().idle_timeout_minutes, 15);
     // ad archivio bloccato non si cambiano
-    let p = Preferences { idle_timeout_minutes: 5, font_scale: FontScale::Large, check_updates_on_start: false };
+    let p = Preferences { idle_timeout_minutes: 5, font_scale: FontScale::Large, check_updates_on_start: false, theme: Theme::Dark };
     assert_eq!(code(c.set_preferences(p.clone())), ErrorCode::Locked);
     c.setup_vault(PW).unwrap();
     assert_eq!(c.set_preferences(p.clone()).unwrap(), p);
     assert_eq!(c.keystore.idle_timeout(), Duration::from_secs(5 * 60));
     assert_eq!(c.get_preferences(), p);
     // solo le scelte offerte
-    let bad = Preferences { idle_timeout_minutes: 0, ..Preferences::default() };
+    let bad = Preferences { idle_timeout_minutes: 7, ..Preferences::default() };
     assert_eq!(code(c.set_preferences(bad)), ErrorCode::InvalidInput);
     // un file modificato a mano non disattiva il blocco
     fs::write(dir.join(PREFERENCES_FILE), r#"{"idleTimeoutMinutes": 100000, "fontScale": "large"}"#).unwrap();
     assert_eq!(c.get_preferences().idle_timeout_minutes, 30);
-    fs::write(dir.join(PREFERENCES_FILE), r#"{"idleTimeoutMinutes": 0}"#).unwrap();
+    fs::write(dir.join(PREFERENCES_FILE), r#"{"idleTimeoutMinutes": 3}"#).unwrap();
     assert_eq!(c.get_preferences().idle_timeout_minutes, 5);
     fs::write(dir.join(PREFERENCES_FILE), "non è json").unwrap();
     assert_eq!(c.get_preferences(), Preferences::default());
@@ -1208,7 +1208,7 @@ fn stato_di_backup_registro_e_sistema() {
     assert!(again.checked_at_ms >= a.checked_at_ms);
 
     let info = c.system_info().unwrap();
-    assert_eq!(info.schema_version, 2);
+    assert_eq!(info.schema_version, 4);
     assert_eq!(info.app_version, env!("CARGO_PKG_VERSION"));
     fs::remove_dir_all(dir).ok();
 }
@@ -1334,4 +1334,163 @@ fn export_dei_log_in_zip() {
     assert_eq!(code(c.export_logs(&dir.join("vault").join("x.zip"))), ErrorCode::InvalidInput);
     fs::remove_dir_all(dir).ok();
     fs::remove_dir_all(out).ok();
+}
+
+
+// ── elenco pazienti e download del singolo file ──
+
+#[test]
+fn elenco_pazienti_ordinato_e_a_pagine() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let a = c.create_patient("Mario", "Rossi", "1950-01-01", None).unwrap();
+    std::thread::sleep(Duration::from_millis(5));
+    let b = c.create_patient("Anna", "Bianchi", "1990-06-15", None).unwrap();
+    std::thread::sleep(Duration::from_millis(5));
+    let z = c.create_patient("Luca", "Verdi", "1975-03-03", None).unwrap();
+    let t = c.create_patient("Elena", "Neri", "1980-01-01", None).unwrap();
+    c.delete_patient(&t).unwrap(); // nel cestino: non compare
+    let ids = |sort: &str| c.list_patients(sort, 50, 0).unwrap().items.into_iter().map(|p| p.id).collect::<Vec<_>>();
+
+    assert_eq!(ids("created"), vec![z.clone(), b.clone(), a.clone()]);
+    assert_eq!(ids("name"), vec![b.clone(), a.clone(), z.clone()]);
+    assert_eq!(ids("youngest"), vec![b.clone(), z.clone(), a.clone()]);
+    assert_eq!(ids("oldest"), vec![a.clone(), z.clone(), b.clone()]);
+    // aperte di recente: prima quella aperta, poi le mai aperte (per data di creazione)
+    c.get_patient(&a).unwrap();
+    assert_eq!(ids("lastOpened")[0], a);
+    let l = c.list_patients("lastOpened", 50, 0).unwrap();
+    assert!(l.items[0].last_opened.is_some() && l.items[1].last_opened.is_none());
+
+    let page = c.list_patients("name", 2, 0).unwrap();
+    assert_eq!((page.items.len(), page.total), (2, 3));
+    assert_eq!(c.list_patients("name", 2, 2).unwrap().items.len(), 1);
+    assert_eq!(code(c.list_patients("casuale", 10, 0)), ErrorCode::InvalidInput);
+    c.lock().unwrap();
+    assert_eq!(code(c.list_patients("name", 10, 0)), ErrorCode::Locked);
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn download_di_un_solo_documento() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let f = dir.join("panoramica.jpg");
+    fs::write(&f, data(9000)).unwrap();
+    c.upload_documents(&pid, &[s(&f)], "Panoramica", |_, _| {}).unwrap();
+    let id = c.list_documents(&pid, None).unwrap()[0].id.clone();
+    assert_eq!(c.list_patients("name", 10, 0).unwrap().items[0].documents, 1);
+
+    let out = tmpdir();
+    let dest = out.join("Rossi panoramica.jpg");
+    assert_eq!(c.export_document(&id, &dest).unwrap(), 9000);
+    assert_eq!(fs::read(&dest).unwrap(), data(9000));
+    assert!(!out.join("Rossi panoramica.jpg.part").exists());
+    // non sovrascrive, non dentro l'archivio
+    assert_eq!(code(c.export_document(&id, &dest)), ErrorCode::AlreadyExists);
+    assert_eq!(code(c.export_document(&id, &dir.join("vault").join("x.jpg"))), ErrorCode::InvalidInput);
+    let n: i64 = c
+        .with_db(|db| {
+            Ok(db
+                .conn()
+                .query_row(
+                    "SELECT count(*) FROM audit_log WHERE action = 'EXPORT_ZIP' AND target_id = ?1 AND details = 'single_file=1'",
+                    rusqlite::params![id],
+                    |r| r.get(0),
+                )
+                .unwrap())
+        })
+        .unwrap();
+    assert_eq!(n, 1);
+
+    // file cifrato rovinato: niente file in chiaro a metà
+    let enc = dir.join("vault").join(format!("{id}.enc"));
+    let mut bytes = fs::read(&enc).unwrap();
+    let mid = bytes.len() / 2;
+    bytes[mid] ^= 0xFF;
+    fs::write(&enc, bytes).unwrap();
+    let dest2 = out.join("rovinato.jpg");
+    assert!(c.export_document(&id, &dest2).is_err());
+    assert!(!dest2.exists() && !out.join("rovinato.jpg.part").exists());
+
+    c.delete_document(&id).unwrap();
+    assert_eq!(code(c.export_document(&id, &out.join("cestino.jpg"))), ErrorCode::InvalidState);
+    fs::remove_dir_all(dir).ok();
+    fs::remove_dir_all(out).ok();
+}
+
+#[test]
+fn preferenze_blocco_mai_e_tema() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let p = Preferences { idle_timeout_minutes: 0, theme: Theme::Light, ..Preferences::default() };
+    assert_eq!(c.set_preferences(p.clone()).unwrap(), p);
+    assert!(c.keystore.idle_timeout() > Duration::from_secs(100 * 365 * 24 * 3600), "mai = non scade");
+    assert!(!c.expire_if_idle().unwrap());
+    let back = c.get_preferences();
+    assert_eq!((back.idle_timeout_minutes, back.theme), (0, Theme::Light));
+    // un file vecchio, senza tema: scuro di serie
+    fs::write(dir.join(PREFERENCES_FILE), r#"{"idleTimeoutMinutes": 10}"#).unwrap();
+    assert_eq!(c.get_preferences().theme, Theme::Dark);
+    fs::remove_dir_all(dir).ok();
+}
+
+
+// ── note veloci (V4) ──
+
+#[test]
+fn note_veloci_aggiunta_modifica_eliminazione() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let a = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let b = c.create_patient("Anna", "Bianchi", "1975-01-02", None).unwrap();
+
+    let n1 = c.add_note(&a, "  Controllo tra sei mesi  ").unwrap();
+    assert_eq!(n1.body, "Controllo tra sei mesi");
+    std::thread::sleep(Duration::from_millis(5));
+    let n2 = c.add_note(&a, "Chiamare per il preventivo\nsecondo piano di cura").unwrap();
+    c.add_note(&b, "Nota di un altro paziente").unwrap();
+    let list = c.list_notes(&a).unwrap();
+    assert_eq!(list.iter().map(|n| n.id.clone()).collect::<Vec<_>>(), vec![n2.id.clone(), n1.id.clone()], "dalla più recente");
+
+    let edited = c.update_note(&n1.id, "Controllo tra tre mesi").unwrap();
+    assert_eq!(edited.body, "Controllo tra tre mesi");
+    assert!(edited.updated_at.is_some() && edited.created_at == n1.created_at);
+    c.delete_note(&n2.id).unwrap();
+    assert_eq!(c.list_notes(&a).unwrap().len(), 1);
+
+    assert_eq!(code(c.add_note(&a, "   ")), ErrorCode::InvalidInput);
+    assert_eq!(code(c.add_note(&a, &"x".repeat(5001))), ErrorCode::InvalidInput);
+    assert_eq!(code(c.update_note(&n2.id, "sparita")), ErrorCode::NotFound);
+    assert_eq!(code(c.add_note(&uuid::Uuid::new_v4().to_string(), "chi?")), ErrorCode::NotFound);
+
+    // nel registro: l'evento sul paziente, mai il testo
+    let rows: Vec<(String, String)> = c
+        .with_db(|db| {
+            let mut st = db
+                .conn()
+                .prepare("SELECT target_id, details FROM audit_log WHERE details LIKE 'note_%' ORDER BY id")
+                .unwrap();
+            let r = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().collect::<Result<Vec<_>, _>>().unwrap();
+            Ok(r)
+        })
+        .unwrap();
+    assert_eq!(
+        rows.iter().map(|(_, d)| d.as_str()).collect::<Vec<_>>(),
+        vec!["note_added=1", "note_added=1", "note_added=1", "note_updated=1", "note_deleted=1"]
+    );
+    assert!(rows.iter().all(|(t, _)| t == &a || t == &b));
+
+    // scheda nel cestino: note in sola lettura; eliminata definitivamente: note sparite
+    c.delete_patient(&a).unwrap();
+    assert_eq!(c.list_notes(&a).unwrap().len(), 1);
+    assert_eq!(code(c.add_note(&a, "no")), ErrorCode::PatientInTrash);
+    assert_eq!(code(c.update_note(&n1.id, "no")), ErrorCode::PatientInTrash);
+    c.purge_trash(PW, &[], &[a.clone()]).unwrap();
+    let left: i64 = c
+        .with_db(|db| Ok(db.conn().query_row("SELECT count(*) FROM patient_notes", [], |r| r.get(0)).unwrap()))
+        .unwrap();
+    assert_eq!(left, 1, "resta solo la nota dell'altro paziente");
+    fs::remove_dir_all(dir).ok();
 }

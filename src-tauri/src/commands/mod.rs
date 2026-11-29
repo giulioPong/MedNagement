@@ -66,6 +66,8 @@ pub const ACTOR: &str = "admin";
 pub const MAX_VIEWER_BYTES: usize = 50 * 1024 * 1024;
 pub const MAX_SEARCH_RESULTS: u32 = 100;
 pub const MAX_QUERY_CHARS: usize = 200;
+/// Pazienti per pagina nell'elenco della pagina iniziale.
+pub const MAX_LIST_PAGE: u32 = 200;
 pub const MAX_UPLOAD_FILE_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 pub const MAX_FILES_PER_UPLOAD: usize = 5000;
 /// Tetto complessivo di un singolo import (somma delle dimensioni).
@@ -158,19 +160,23 @@ impl AppCore {
         self.snapshot_dir = Some(dir.to_path_buf());
         self
     }
+    #[cfg(test)]
     pub fn with_kdf_params(mut self, p: KdfParams) -> Self {
         self.kdf = p;
         self
     }
+    #[cfg(test)]
     pub fn with_viewer_limit(mut self, bytes: usize) -> Self {
         self.viewer_limit = bytes;
         self
     }
+    #[cfg(test)]
     pub fn with_view_audit_interval(mut self, d: Duration) -> Self {
         self.view_audit_interval = d;
         self
     }
     /// Riaccende (o spegne) l'eliminazione automatica del cestino scaduto.
+    #[cfg(test)]
     pub fn with_trash_retention(mut self, days: Option<u32>) -> Self {
         self.trash_retention = days;
         self

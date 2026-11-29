@@ -31,6 +31,7 @@ impl Storage {
 
     /// Sposta in `quarantine/` (non cancella) i `.enc` senza riga nel DB più vecchi di
     /// `min_age`. Non fa nulla mentre c'è un upload in corso.
+    #[cfg(test)]
     pub fn quarantine_orphans(&self, db: &Db, min_age: Duration) -> Result<Vec<String>> {
         self.quarantine_orphans_checked(db, min_age, &|| true)
     }
@@ -75,6 +76,7 @@ impl Storage {
     /// Elimina definitivamente il cestino scaduto. Il file passa da `purging/` e si cancella
     /// solo dopo che la riga è stata eliminata; prima si sistemano i resti di un purge
     /// interrotto.
+    #[cfg(test)]
     pub fn purge_expired(&self, db: &Db, retention_days: u32) -> Result<PurgeReport> {
         self.purge_expired_checked(db, retention_days, &|| true)
     }

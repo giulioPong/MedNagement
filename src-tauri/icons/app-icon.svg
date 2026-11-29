@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-<!-- Icona di MedNagement: sorgente per `npm run tauri icon src-tauri/icons/app-icon.svg`.
+<!-- Icona di MedNagement (cartella con un gradiente viola, come il tema dell'app): sorgente per `npm run tauri icon src-tauri/icons/app-icon.svg`.
      Il disegno occupa x 28..404 e y 96..500 (centro 216,298): il gruppo lo porta al centro
      della tela (256,256) e lo ingrandisce un poco, lasciando un margine uniforme. -->
 <defs>
- <linearGradient id="back" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7ddcc0"/><stop offset="1" stop-color="#4fc8a8"/></linearGradient>
+ <linearGradient id="back" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#A47BF5"/><stop offset="1" stop-color="#6D3BDB"/></linearGradient>
  <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f5f5f5"/><stop offset="1" stop-color="#dfe3e3"/></linearGradient>
- <linearGradient id="front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8ee5d0"/><stop offset="1" stop-color="#5dd6b8"/></linearGradient>
+ <linearGradient id="front" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#BB97FA"/><stop offset="1" stop-color="#8150EB"/></linearGradient>
  <linearGradient id="circ" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fffbe0"/><stop offset="1" stop-color="#f7edb0"/></linearGradient>
  <linearGradient id="cross" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#5ed6b6"/><stop offset="1" stop-color="#8fe6d0"/></linearGradient>
 </defs>
@@ -21,7 +21,7 @@
  </g>
  <!-- front panel -->
  <rect x="28" y="243" width="376" height="257" rx="30" fill="url(#front)"/>
- <path d="M28 448 L404 448 L404 470 Q404 500 374 500 L58 500 Q28 500 28 470 Z" fill="#4fc4a3"/>
+ <path d="M28 448 L404 448 L404 470 Q404 500 374 500 L58 500 Q28 500 28 470 Z" fill="#6531CF"/>
  <!-- emblem -->
  <circle cx="216" cy="344" r="72" fill="url(#circ)"/>
  <rect x="174" y="327" width="84" height="34" rx="8" fill="url(#cross)"/>

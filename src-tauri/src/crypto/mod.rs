@@ -191,6 +191,7 @@ fn check_password(password: &str) -> Result<()> {
     if password.chars().count() < MIN_PASSWORD_CHARS { Err(CryptoError::PasswordTooShort) } else { Ok(()) }
 }
 
+#[cfg(test)]
 pub fn create_vault(password: &str) -> Result<NewVault> {
     create_vault_with_params(password, KdfParams::DEFAULT)
 }

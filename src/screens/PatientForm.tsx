@@ -11,6 +11,24 @@ interface Values {
   birthDate: string | null;
   fiscalCode: string;
   notes: string;
+  phone: string;
+  email: string;
+}
+
+/** Stessi controlli di Rust (`normalize_contacts`), per dirlo subito. */
+function phoneError(raw: string): string | null {
+  const p = raw.trim();
+  if (!p) return null;
+  const digits = p.replace(/\D/g, "").length;
+  if (!/^\+?[0-9 ()./-]+$/.test(p) || digits < 6 || digits > 15) return "Il numero di cellulare non è valido.";
+  return null;
+}
+
+function emailError(raw: string): string | null {
+  const e = raw.trim();
+  if (!e) return null;
+  if (!/^[^\s@]+@[^\s@.][^\s@]*\.[^\s@]*[^\s@.]$/.test(e)) return "L'indirizzo email non è valido.";
+  return null;
 }
 
 /** Codice fiscale già usato da un'altra scheda attiva. */
@@ -37,6 +55,8 @@ export function PatientForm(props: {
     birthDate: props.patient?.birthDate ?? "",
     fiscalCode: props.patient?.fiscalCode ?? "",
     notes: props.patient?.notes ?? "",
+    phone: props.patient?.phone ?? "",
+    email: props.patient?.email ?? "",
   });
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<CfConflict | null>(null);
@@ -59,6 +79,10 @@ export function PatientForm(props: {
     }
     const birthDate = values.birthDate;
     if (cf && !/^[A-Z0-9]{16}$/.test(cf)) return setError("Il codice fiscale deve avere 16 lettere e cifre.");
+    const contactError = phoneError(values.phone) ?? emailError(values.email);
+    if (contactError) return setError(contactError);
+    const phone = values.phone.trim() || null;
+    const email = values.email.trim() || null;
     inFlight.current = true;
     setBusy(true);
     try {
@@ -71,10 +95,21 @@ export function PatientForm(props: {
           birthDate,
           fiscalCode,
           notes: values.notes,
+          phone,
+          email,
         });
         props.onSaved(props.patient!.id);
       } else {
-        props.onSaved(await api.createPatient(values.firstName.trim(), values.lastName.trim(), birthDate, fiscalCode));
+        props.onSaved(
+          await api.createPatient({
+            firstName: values.firstName.trim(),
+            lastName: values.lastName.trim(),
+            birthDate,
+            fiscalCode,
+            phone,
+            email,
+          }),
+        );
       }
     } catch (raw) {
       const e = raw as CommandError;
@@ -134,6 +169,36 @@ export function PatientForm(props: {
             spellCheck={false}
             autoComplete="off"
             className="mono-ish"
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="pf-phone">
+            Cellulare <span className="optional">(facoltativo)</span>
+          </label>
+          <input
+            id="pf-phone"
+            type="tel"
+            inputMode="tel"
+            value={v.phone}
+            onChange={(e) => set("phone")(e.target.value)}
+            maxLength={30}
+            autoComplete="off"
+            placeholder="333 123 4567"
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="pf-email">
+            Email <span className="optional">(facoltativa)</span>
+          </label>
+          <input
+            id="pf-email"
+            type="email"
+            value={v.email}
+            onChange={(e) => set("email")(e.target.value)}
+            maxLength={254}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="nome@esempio.it"
           />
         </div>
         {editing && (

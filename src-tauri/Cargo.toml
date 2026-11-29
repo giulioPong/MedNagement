@@ -57,8 +57,11 @@ windows-sys = { version = "0.61", features = [
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
-codegen-units = 1
-lto = true
+# LTO "thin" e unità parallele: la fase finale usa tutti i core invece di uno solo (con
+# lto = true e codegen-units = 1 restava ferma più di 10 minuti su "602/604: mednagement"),
+# con differenze di dimensione e velocità trascurabili per questa app.
+codegen-units = 16
+lto = "thin"
 opt-level = 3
 panic = "abort"
 strip = true

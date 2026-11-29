@@ -219,7 +219,23 @@ function RecoveryKey() {
   );
 }
 
-export function SettingsScreen({ onOpenPatient }: { onOpenPatient: (id: string) => void }) {
+/** Porta nell'archivio le cartelle dei pazienti già presenti sul computer. */
+function ImportBlock({ onImport }: { onImport: () => void }) {
+  return (
+    <section className="settings-block" aria-labelledby="import-title">
+      <h2 id="import-title">Importa un archivio esistente</h2>
+      <p>
+        Porta in MedNagement le cartelle dei pazienti che hai già sul computer o su un disco, con i loro documenti. Prima
+        di scrivere qualcosa mostra cosa verrà importato; ripeterla sulla stessa cartella non crea doppioni.
+      </p>
+      <button type="button" className="button" onClick={onImport}>
+        Importa un archivio…
+      </button>
+    </section>
+  );
+}
+
+export function SettingsScreen({ onOpenPatient, onImport }: { onOpenPatient: (id: string) => void; onImport: () => void }) {
   return (
     <section className="settings">
       <h1>Impostazioni</h1>
@@ -229,6 +245,7 @@ export function SettingsScreen({ onOpenPatient }: { onOpenPatient: (id: string) 
       <PreferencesBlock />
       <AuditExport />
       <UpdatesBlock />
+      <ImportBlock onImport={onImport} />
       <details className="advanced">
         <summary>
           <h2>Avanzate</h2>

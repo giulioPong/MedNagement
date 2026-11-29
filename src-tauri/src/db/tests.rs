@@ -151,7 +151,7 @@ fn migrazioni_idempotenti() {
 }
 
 #[test]
-fn aggiornamento_da_v1_a_v2_conserva_dati_e_audit() {
+fn aggiornamento_da_v1_conserva_dati_e_audit() {
     let dir = tmpdir();
     let path = dir.join("v1.db");
     let k = keys();
@@ -169,7 +169,15 @@ fn aggiornamento_da_v1_a_v2_conserva_dati_e_audit() {
             .unwrap();
         assert_eq!(no_settings, 0);
         let d = Db { conn, audit_key: Zeroizing::new(*k.audit_key()), actor: "admin".into() };
-        let pid = patient(&d, "Mario", "Rossi", "1980-05-12");
+        // come la scriveva la versione V1 (le colonne dei recapiti non esistono ancora)
+        let pid = new_uuid();
+        d.conn
+            .execute(
+                "INSERT INTO patients (id, first_name, last_name, birth_date) VALUES (?1, 'Mario', 'Rossi', '1980-05-12')",
+                params![pid],
+            )
+            .unwrap();
+        d.log_audit("CREATE_PATIENT", Some(&pid), None).unwrap();
         doc(&d, &pid, "Panoramica");
         d.log_audit("VIEW_PATIENT", Some(&pid), None).unwrap();
         let events = d.verify_audit_chain(None).unwrap();
@@ -180,8 +188,10 @@ fn aggiornamento_da_v1_a_v2_conserva_dati_e_audit() {
     // l'app nuova lo apre: la migrazione V2 parte da sola
     let d = Db::open(&path, &k, "admin").unwrap();
     let v: usize = d.conn.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap();
-    assert_eq!(v, 2);
-    assert_eq!(d.get_patient(&pid).unwrap().last_name, "Rossi");
+    assert_eq!(v, MIGRATIONS.len());
+    let p = d.get_patient(&pid).unwrap();
+    assert_eq!(p.last_name, "Rossi");
+    assert_eq!((p.phone, p.email), (None, None), "recapiti (V3) presenti e vuoti");
     assert_eq!(d.list_documents(&pid, None).unwrap().len(), 1);
     assert_eq!(d.verify_audit_chain(None).unwrap(), events, "catena dell'audit intatta");
 
@@ -902,3 +912,43 @@ fn purge_non_elimina_un_paziente_ripristinato_nel_frattempo_e_si_ferma_al_blocco
     assert!(d.get_patient(&q).is_ok() && d.get_document(&qd).is_ok());
 }
 
+
+
+// ── recapiti (V3) ──
+
+#[test]
+fn recapiti_validati_e_salvati() {
+    let d = db();
+    let id = d
+        .create_patient_with_contacts("Mario", "Rossi", "1980-05-12", None, Some(" +39 333  123 4567 "), Some("mario.rossi@example.it"))
+        .unwrap();
+    let p = d.get_patient(&id).unwrap();
+    assert_eq!((p.phone.as_deref(), p.email.as_deref()), (Some("+39 333 123 4567"), Some("mario.rossi@example.it")));
+
+    // update_patient (senza recapiti) li lascia com'erano
+    d.update_patient(&id, "Mario", "Rossi", "1980-05-12", None, "nota").unwrap();
+    assert_eq!(d.get_patient(&id).unwrap().phone.as_deref(), Some("+39 333 123 4567"));
+    // vuoti = cancellati
+    d.update_patient_with_contacts(&id, "Mario", "Rossi", "1980-05-12", None, "", Some("  "), None).unwrap();
+    let p = d.get_patient(&id).unwrap();
+    assert_eq!((p.phone, p.email), (None, None));
+
+    for bad in ["12345", "333-abc-4567", "+39 333 + 1234567", "1234567890123456"] {
+        assert!(matches!(patients::normalize_contacts(Some(bad), None), Err(DbError::InvalidInput(_))), "{bad}");
+    }
+    for bad in ["mario", "mario@", "@example.it", "mario@example", "ma rio@example.it", "a@b@c.it", "mario@.it"] {
+        assert!(matches!(patients::normalize_contacts(None, Some(bad)), Err(DbError::InvalidInput(_))), "{bad}");
+    }
+    for ok in ["333 1234567", "(06) 1234-5678", "+41 79 123 45 67", "06/12345678"] {
+        assert!(patients::normalize_contacts(Some(ok), None).is_ok(), "{ok}");
+    }
+    // i vincoli del database tengono anche aggirando la validazione
+    assert!(d.conn.execute("UPDATE patients SET email = 'senza-chiocciola' WHERE id = ?1", params![id]).is_err());
+    assert!(d.conn.execute("UPDATE patients SET phone = '12' WHERE id = ?1", params![id]).is_err());
+    // l'audit registra un solo evento per creazione
+    let n: i64 = d
+        .conn
+        .query_row("SELECT count(*) FROM audit_log WHERE action = 'CREATE_PATIENT' AND target_id = ?1", params![id], |r| r.get(0))
+        .unwrap();
+    assert_eq!(n, 1);
+}
