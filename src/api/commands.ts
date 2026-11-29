@@ -24,6 +24,10 @@ export const api = {
   setupVault: (password: string) => call<UnlockInfo>("setup_vault", { password }),
   unlock: (password: string) => call<UnlockInfo>("unlock", { password }),
   lock: () => call<void>("lock_vault"),
+  /** Password dimenticata: nuova password con la chiave di recupero (apre la sessione). */
+  recoverVault: (recoveryKey: string, newPassword: string) => call<UnlockInfo>("recover_vault", { recoveryKey, newPassword }),
+  /** Nuova chiave di recupero: la precedente smette di valere. Serve la password attuale. */
+  regenerateRecoveryKey: (password: string) => call<string>("regenerate_recovery_key", { password }),
   keepAlive: () => call<void>("keep_alive"),
   changePassword: (oldPassword: string, newPassword: string) =>
     call<void>("change_password", { oldPassword, newPassword }),

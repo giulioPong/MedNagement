@@ -39,11 +39,11 @@ fn count(actions: &[String], a: &str) -> usize {
 #[test]
 fn flusso_completo_e_sblocco_successivo() {
     let (dir, c) = core();
-    assert_eq!(c.status(), Status { initialized: false, unlocked: false });
+    assert_eq!(c.status(), Status { initialized: false, unlocked: false, has_recovery: false });
     assert_eq!(code(c.search_patients("ross", 10)), ErrorCode::Locked);
 
     assert!(c.setup_vault(PW).unwrap().audit_ok);
-    assert_eq!(c.status(), Status { initialized: true, unlocked: true });
+    assert_eq!(c.status(), Status { initialized: true, unlocked: true, has_recovery: true });
     assert_eq!(code(c.setup_vault(PW)), ErrorCode::AlreadyInitialized);
 
     let pid = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
@@ -66,7 +66,7 @@ fn flusso_completo_e_sblocco_successivo() {
     assert_eq!(c.get_patient(&pid).unwrap().last_name, "Rossi");
 
     assert!(c.lock().unwrap());
-    assert_eq!(c.status(), Status { initialized: true, unlocked: false });
+    assert_eq!(c.status(), Status { initialized: true, unlocked: false, has_recovery: true });
     assert_eq!(code(c.open_document(&docs[0].id)), ErrorCode::Locked);
     assert_eq!(code(c.unlock("password sbagliata")), ErrorCode::WrongPassword);
     let info = c.unlock(PW).unwrap();
@@ -213,7 +213,7 @@ fn setup_fallito_non_lascia_un_vault_senza_database() {
     fs::write(dir.join("gestionale.db"), b"qualcosa").unwrap(); // un file occupa già il posto del DB
     assert!(c.setup_vault(PW).is_err());
     assert!(!dir.join("vault").join("vault.meta").exists());
-    assert_eq!(c.status(), Status { initialized: false, unlocked: false });
+    assert_eq!(c.status(), Status { initialized: false, unlocked: false, has_recovery: false });
     fs::remove_dir_all(dir).ok();
 }
 
@@ -329,7 +329,7 @@ fn shutdown_aspetta_le_operazioni_pesanti() {
         c.shutdown(Duration::from_secs(5)).unwrap();
     });
     assert!(start.elapsed() >= Duration::from_millis(300));
-    assert_eq!(c.status(), Status { initialized: true, unlocked: false });
+    assert_eq!(c.status(), Status { initialized: true, unlocked: false, has_recovery: true });
     assert_eq!(code(c.search_patients("x", 1)), ErrorCode::Locked);
     fs::remove_dir_all(dir).ok();
 }
@@ -522,7 +522,7 @@ fn errori_serializzati_senza_dettagli_interni() {
     for c in [ErrorCode::TooManyAttempts, ErrorCode::DbMissing, ErrorCode::AuditTampered] {
         assert!(serde_json::to_string(&c).unwrap().chars().all(|ch| ch == '"' || ch == '_' || ch.is_ascii_uppercase()));
     }
-    let dto = serde_json::to_value(&Status { initialized: true, unlocked: false }).unwrap();
+    let dto = serde_json::to_value(&Status { initialized: true, unlocked: false, has_recovery: true }).unwrap();
     assert_eq!(dto["initialized"], true); // camelCase per il frontend
     let up = serde_json::to_value(&UploadedDto { id: "1".into(), name: "a".into() }).unwrap();
     assert!(up.get("id").is_some());
@@ -953,3 +953,80 @@ fn una_sola_manutenzione_alla_volta() {
     fs::remove_dir_all(dir).ok();
 }
 
+
+// ── chiave di recupero ──
+
+#[test]
+fn chiave_di_recupero_dalla_creazione_al_recupero() {
+    let (dir, c) = core();
+    let info = c.setup_vault(PW).unwrap();
+    let key = info.recovery_key.expect("la chiave si mostra alla creazione");
+    assert_eq!(key.len(), 39);
+    assert!(c.status().has_recovery);
+    let pid = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let f = dir.join("rx.jpg");
+    fs::write(&f, data(3000)).unwrap();
+    c.upload_documents(&pid, &[s(&f)], "Panoramica", |_, _| {}).unwrap();
+
+    // ad archivio aperto non si usa
+    assert_eq!(code(c.recover_vault(&key, "nuova password lunga")), ErrorCode::InvalidState);
+    c.lock().unwrap();
+
+    // battitura sbagliata: messaggio chiaro, non conta come tentativo
+    assert_eq!(code(c.recover_vault("ABCD-1234", "nuova password lunga")), ErrorCode::InvalidInput);
+    // chiave plausibile ma errata: conta
+    let wrong = "0000-0000-0000-0000-0000-0000-0000-0000";
+    assert_eq!(code(c.recover_vault(wrong, "nuova password lunga")), ErrorCode::WrongPassword);
+    assert_eq!(code(c.recover_vault(&key, "corta")), ErrorCode::InvalidInput);
+
+    // la chiave scritta a mano, in minuscolo e senza trattini, funziona
+    let typed = key.to_lowercase().replace('-', " ");
+    let info = c.recover_vault(&typed, "nuova password lunga").unwrap();
+    assert!(info.audit_ok && info.recovery_key.is_none());
+    // stessa master key: i documenti si aprono
+    let docs = c.list_documents(&pid, None).unwrap();
+    assert_eq!(&c.open_document(&docs[0].id).unwrap().1[..], &data(3000)[..]);
+    let g = c.lock_session();
+    let details: String = g.as_ref().unwrap().db.conn()
+        .query_row("SELECT details FROM audit_log WHERE action = 'CHANGE_PASSWORD' ORDER BY id DESC", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(details, "recovery=1");
+    drop(g);
+    c.lock().unwrap();
+
+    // vecchia password non più valida, nuova sì; la chiave di recupero resta valida
+    assert_eq!(code(c.unlock(PW)), ErrorCode::WrongPassword);
+    c.unlock("nuova password lunga").unwrap();
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn rigenerare_la_chiave_invalida_la_precedente() {
+    let (dir, c) = core();
+    let old = c.setup_vault(PW).unwrap().recovery_key.unwrap();
+    assert_eq!(code(c.regenerate_recovery_key("password sbagliata")), ErrorCode::WrongPassword);
+    let new = c.regenerate_recovery_key(PW).unwrap();
+    assert_ne!(old, new);
+    c.lock().unwrap();
+    assert_eq!(code(c.recover_vault(&old, "altra password lunga")), ErrorCode::WrongPassword);
+    c.recover_vault(&new, "altra password lunga").unwrap();
+    // bloccato: niente rigenerazione
+    c.lock().unwrap();
+    assert_eq!(code(c.regenerate_recovery_key("altra password lunga")), ErrorCode::Locked);
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn archivio_senza_chiave_di_recupero() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    c.lock().unwrap();
+    fs::remove_file(dir.join("vault").join("vault.recovery")).unwrap(); // archivio "vecchio"
+    assert!(!c.status().has_recovery);
+    assert_eq!(code(c.recover_vault("0000-0000-0000-0000-0000-0000-0000-0000", "nuova password lunga")), ErrorCode::NotFound);
+    // dopo lo sblocco si può creare dalle Impostazioni
+    c.unlock(PW).unwrap();
+    c.regenerate_recovery_key(PW).unwrap();
+    assert!(c.status().has_recovery);
+    fs::remove_dir_all(dir).ok();
+}

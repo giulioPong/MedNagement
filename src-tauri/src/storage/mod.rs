@@ -40,6 +40,7 @@ mod fsutil;
 mod upload;
 mod export;
 mod maintenance;
+mod recovery;
 
 pub use error::*;
 use fsutil::*;
@@ -108,6 +109,9 @@ impl Storage {
     fn meta_path(&self) -> PathBuf { self.root.join("vault.meta") }
     fn meta_tmp(&self) -> PathBuf { self.root.join("vault.meta.tmp") }
     fn meta_bak(&self) -> PathBuf { self.root.join("vault.meta.bak") }
+    fn recovery_path(&self) -> PathBuf { self.root.join("vault.recovery") }
+    fn recovery_tmp(&self) -> PathBuf { self.root.join("vault.recovery.tmp") }
+    fn recovery_bak(&self) -> PathBuf { self.root.join("vault.recovery.bak") }
 
     fn list_enc_ids(&self) -> io::Result<Vec<String>> {
         let mut ids = Vec::new();
@@ -162,6 +166,10 @@ impl Storage {
                 // riesce a rimuoverlo lo sblocco fallisce: meglio saperlo subito.
                 remove_if_exists(&self.meta_bak())?;
                 remove_if_exists(&self.meta_tmp())?;
+                // stesso discorso per una rigenerazione della chiave di recupero interrotta:
+                // il `.bak` avvolgerebbe la master key con la chiave vecchia
+                remove_if_exists(&self.recovery_bak())?;
+                remove_if_exists(&self.recovery_tmp())?;
                 sync_dir(&self.root)?;
                 Ok(keys)
             }

@@ -30,8 +30,15 @@ interface Session {
   audit: UnlockInfo | null;
   notices: Notice[];
   startupError: string | null;
+  /** Esiste una chiave di recupero per questo archivio. */
+  hasRecovery: boolean;
+  /** Chiave di recupero appena generata, da mostrare (una volta) finché non è confermata. */
+  pendingRecoveryKey: string | null;
+  showRecoveryKey: (key: string) => void;
+  confirmRecoveryKey: () => void;
   setup: (password: string) => Promise<void>;
   unlock: (password: string) => Promise<void>;
+  recover: (recoveryKey: string, newPassword: string) => Promise<void>;
   lock: () => Promise<void>;
   dismissNotice: (id: number) => void;
 }
@@ -46,6 +53,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [audit, setAudit] = useState<UnlockInfo | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [startupError, setStartupError] = useState<string | null>(null);
+  const [hasRecovery, setHasRecovery] = useState(false);
+  const [pendingRecoveryKey, setPendingRecoveryKey] = useState<string | null>(null);
   const nextNotice = useRef(1);
 
   const pushNotice = useCallback((tone: Notice["tone"], text: string) => {
@@ -55,6 +64,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const goLocked = useCallback(() => {
     setAudit(null);
+    setPendingRecoveryKey(null); // mai a schermo ad archivio bloccato
     setPhase((p) => (p === "setup" ? p : "locked"));
     setSessionKey((k) => k + 1);
   }, []);
@@ -69,6 +79,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const s = await api.status();
         if (!alive) return;
         setPhase(!s.initialized ? "setup" : "locked");
+        setHasRecovery(s.hasRecovery);
         if (s.unlocked) await api.lock().catch(() => {}); // riavvio della finestra: si riparte bloccati
       } catch (e) {
         if (!alive) return;
@@ -123,8 +134,40 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setPhase("unlocked");
   }, []);
 
-  const setup = useCallback(async (password: string) => afterUnlock(await api.setupVault(password)), [afterUnlock]);
-  const unlock = useCallback(async (password: string) => afterUnlock(await api.unlock(password)), [afterUnlock]);
+  const setup = useCallback(
+    async (password: string) => {
+      const info = await api.setupVault(password);
+      afterUnlock(info);
+      if (info.recoveryKey) {
+        setHasRecovery(true);
+        setPendingRecoveryKey(info.recoveryKey);
+      }
+    },
+    [afterUnlock],
+  );
+  const unlock = useCallback(
+    async (password: string) => {
+      afterUnlock(await api.unlock(password));
+      if (!hasRecovery)
+        pushNotice("warning", "Questo archivio non ha una chiave di recupero: creala in Impostazioni, così potrai rientrare anche se dimentichi la password.");
+    },
+    [afterUnlock, hasRecovery, pushNotice],
+  );
+  const recover = useCallback(
+    async (recoveryKey: string, newPassword: string) => {
+      afterUnlock(await api.recoverVault(recoveryKey, newPassword));
+      pushNotice(
+        "info",
+        "Password cambiata con la chiave di recupero. La chiave resta valida: se qualcun altro può averla vista, generane una nuova in Impostazioni.",
+      );
+    },
+    [afterUnlock, pushNotice],
+  );
+  const showRecoveryKey = useCallback((key: string) => {
+    setHasRecovery(true);
+    setPendingRecoveryKey(key);
+  }, []);
+  const confirmRecoveryKey = useCallback(() => setPendingRecoveryKey(null), []);
 
   const lock = useCallback(async () => {
     goLocked(); // prima si nasconde tutto, poi si chiede a Rust di chiudere
@@ -139,8 +182,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const dismissNotice = useCallback((id: number) => setNotices((n) => n.filter((x) => x.id !== id)), []);
 
   const value = useMemo(
-    () => ({ phase, sessionKey, audit, notices, startupError, setup, unlock, lock, dismissNotice }),
-    [phase, sessionKey, audit, notices, startupError, setup, unlock, lock, dismissNotice],
+    () => ({
+      phase, sessionKey, audit, notices, startupError, hasRecovery, pendingRecoveryKey,
+      showRecoveryKey, confirmRecoveryKey, setup, unlock, recover, lock, dismissNotice,
+    }),
+    [
+      phase, sessionKey, audit, notices, startupError, hasRecovery, pendingRecoveryKey,
+      showRecoveryKey, confirmRecoveryKey, setup, unlock, recover, lock, dismissNotice,
+    ],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

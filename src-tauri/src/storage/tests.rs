@@ -598,3 +598,29 @@ fn coerenza_segnala_file_illeggibili_e_purge_riporta_pulizie_in_sospeso() {
     fs::remove_dir_all(dir).ok();
 }
 
+
+#[test]
+fn recupero_anche_con_vault_meta_perso_e_pulizia_dei_residui() {
+    let (dir, st, _db, keys) = setup();
+    let key = st.create_recovery(PW).unwrap();
+    assert!(st.has_recovery());
+    assert!(matches!(st.create_recovery("password sbagliata"), Err(StorageError::Crypto(CryptoError::WrongPasswordOrCorrupted))));
+    assert!(st.has_recovery()); // il tentativo fallito non tocca il file esistente
+
+    // vault.meta perso: la chiave di recupero lo ricrea, con le stesse chiavi
+    fs::remove_file(st.meta_path()).unwrap();
+    let k2 = st.recover(&key, PW2).unwrap();
+    assert_eq!(k2.files_key(), keys.files_key());
+    assert_eq!(st.unlock(PW2).unwrap().files_key(), keys.files_key());
+    // vault.meta rovinato: idem
+    fs::write(st.meta_path(), b"rovinato").unwrap();
+    st.recover(&key, PW).unwrap();
+    assert!(st.unlock(PW).is_ok());
+
+    // crash durante una rigenerazione: il .bak con la chiave vecchia sparisce allo sblocco
+    fs::copy(st.recovery_path(), st.recovery_bak()).unwrap();
+    st.unlock(PW).unwrap();
+    assert!(!st.recovery_bak().exists());
+    assert!(files_in(st.root()).iter().all(|n| !n.ends_with(".tmp")));
+    fs::remove_dir_all(dir).ok();
+}

@@ -33,12 +33,16 @@ export interface CommandError {
 export interface Status {
   initialized: boolean;
   unlocked: boolean;
+  /** Esiste una chiave di recupero (`vault.recovery`). */
+  hasRecovery: boolean;
 }
 
 export interface UnlockInfo {
   auditOk: boolean;
   auditMessage: string | null;
   auditRowId: number | null;
+  /** Solo alla creazione dell'archivio: la chiave di recupero da stampare, mostrata una volta. */
+  recoveryKey?: string;
 }
 
 export interface PatientHit {

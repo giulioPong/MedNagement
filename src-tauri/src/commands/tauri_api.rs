@@ -107,6 +107,23 @@ pub async fn unlock(app: AppHandle, core: Core<'_>, password: String) -> Res<Unl
     Ok(info)
 }
 
+/// Password dimenticata: nuova password con la chiave di recupero. Apre la sessione.
+#[tauri::command]
+pub async fn recover_vault(app: AppHandle, core: Core<'_>, recovery_key: String, new_password: String) -> Res<UnlockInfo> {
+    let core = core.inner().clone();
+    let c2 = core.clone();
+    let info = blocking(move || core.recover_vault(&recovery_key, &new_password)).await?;
+    spawn_maintenance(app, c2);
+    Ok(info)
+}
+
+/// Nuova chiave di recupero (la precedente smette di valere). Serve la password attuale.
+#[tauri::command]
+pub async fn regenerate_recovery_key(core: Core<'_>, password: String) -> Res<String> {
+    let core = core.inner().clone();
+    blocking(move || core.regenerate_recovery_key(&password)).await
+}
+
 #[tauri::command]
 pub async fn lock_vault(app: AppHandle, core: Core<'_>) -> Res<()> {
     let core = core.inner().clone();
@@ -375,6 +392,8 @@ pub fn run() {
             setup_vault,
             unlock,
             lock_vault,
+            recover_vault,
+            regenerate_recovery_key,
             keep_alive,
             change_password,
             search_patients,

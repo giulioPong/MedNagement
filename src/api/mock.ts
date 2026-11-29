@@ -8,6 +8,7 @@
 import type { CommandError, DocumentInfo, Patient } from "./types";
 
 const MOCK_PASSWORD = "prova prova 123";
+const MOCK_RECOVERY_KEY = "ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789";
 const params = new URLSearchParams(location.search);
 const state = { initialized: !params.has("nuovo"), unlocked: false, failures: 0 };
 
@@ -67,15 +68,15 @@ function checkCf(cf: unknown, exceptId?: string): string | null {
 
 export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}): Promise<T> {
   await wait(cmd === "unlock" || cmd === "setup_vault" ? 450 : cmd === "export_patient_zip" ? 900 : 60);
-  if (!["status", "setup_vault", "unlock", "lock_vault"].includes(cmd)) requireUnlocked();
+  if (!["status", "setup_vault", "unlock", "lock_vault", "recover_vault"].includes(cmd)) requireUnlocked();
   const ok = undefined as T;
   switch (cmd) {
     case "status":
-      return { initialized: state.initialized, unlocked: state.unlocked } as T;
+      return { initialized: state.initialized, unlocked: state.unlocked, hasRecovery: state.initialized } as T;
     case "setup_vault":
       if ([...String(a.password ?? "")].length < 10) fail("INVALID_INPUT", "Password troppo corta (minimo 10 caratteri).");
       Object.assign(state, { initialized: true, unlocked: true });
-      return { auditOk: true, auditMessage: null, auditRowId: null } as T;
+      return { auditOk: true, auditMessage: null, auditRowId: null, recoveryKey: MOCK_RECOVERY_KEY } as T;
     case "unlock":
       if (state.failures >= 5) fail("TOO_MANY_ATTEMPTS", "Troppi tentativi: riprova tra 30 secondi.", "30");
       if (a.password !== MOCK_PASSWORD) {
@@ -92,6 +93,18 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       return ok;
     case "keep_alive":
       return ok;
+    case "recover_vault":
+      if (state.unlocked) fail("INVALID_STATE", "L'archivio è già aperto: cambia la password dalle Impostazioni.");
+      if (String(a.recoveryKey).replace(/[^0-9A-Za-z]/g, "").length !== 32)
+        fail("INVALID_INPUT", "Chiave di recupero non valida: controlla di averla copiata tutta (32 lettere e cifre, a gruppi di 4).");
+      if (String(a.recoveryKey).toUpperCase() !== MOCK_RECOVERY_KEY) fail("WRONG_PASSWORD", "Chiave di recupero errata.");
+      if ([...String(a.newPassword ?? "")].length < 10) fail("INVALID_INPUT", "Password troppo corta (minimo 10 caratteri).");
+      state.unlocked = true;
+      return { auditOk: true, auditMessage: null, auditRowId: null } as T;
+    case "regenerate_recovery_key":
+      await wait(450);
+      if (a.password !== MOCK_PASSWORD) fail("WRONG_PASSWORD", "La password non è corretta.");
+      return "7K3Q-9XMT-0P2A-H6WN-4RZB-8CJD-1FVE-5GSY" as T;
 
     case "search_patients": {
       const terms = String(a.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Patient } from "./api/types";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { RecoveryKeyDialog } from "./components/RecoveryKeyDialog";
 import { AuditBanner, Notices } from "./components/Notices";
 import { Home } from "./screens/Home";
 import { ImportWizard } from "./screens/ImportWizard";
@@ -34,7 +35,7 @@ function sectionOf(v: View): Section {
 
 /** Interfaccia dell'archivio aperto. Ricreata da zero a ogni sblocco (key = sessionKey). */
 function UnlockedApp() {
-  const { lock } = useSession();
+  const { lock, pendingRecoveryKey, confirmRecoveryKey } = useSession();
   const [view, setView] = useState<View>({ kind: "home" });
   const [query, setQuery] = useState(""); // resta tornando dalla scheda alla ricerca
   const [focusSearch, setFocusSearch] = useState(0); // cambia → la ricerca prende il focus
@@ -138,6 +139,7 @@ function UnlockedApp() {
           {content}
         </ErrorBoundary>
       </main>
+      {pendingRecoveryKey && <RecoveryKeyDialog recoveryKey={pendingRecoveryKey} onConfirm={confirmRecoveryKey} />}
     </div>
   );
 }

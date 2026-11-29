@@ -64,10 +64,12 @@ use zeroize::Zeroizing;
 mod error;
 mod keystore;
 mod file_enc;
+mod recovery;
 
 pub use error::*;
 pub use keystore::*;
 pub use file_enc::*;
+pub use recovery::*;
 
 // ───────── Costanti ─────────
 

@@ -68,6 +68,9 @@ impl From<CryptoError> for CommandError {
             Locked => Self::locked(),
             PasswordTooShort => Self::invalid("Password troppo corta (minimo 10 caratteri)."),
             WrongPasswordOrCorrupted => Self::new(ErrorCode::WrongPassword, "Password errata."),
+            InvalidRecoveryKey => Self::invalid(
+                "Chiave di recupero non valida: controlla di averla copiata tutta (32 lettere e cifre, a gruppi di 4).",
+            ),
             InvalidMeta(_) => Self::new(ErrorCode::Corrupted, "File di configurazione del vault non valido."),
             FileCorrupted | InvalidFormat(_) | SizeMismatch { .. } => {
                 Self::new(ErrorCode::Corrupted, "File cifrato danneggiato o non coerente con l'archivio.")
@@ -116,6 +119,10 @@ impl From<StorageError> for CommandError {
             Io(_) | Zip(_) => Self::new(ErrorCode::IoError, "Errore di lettura o scrittura su disco."),
             VaultAlreadyExists => Self::new(ErrorCode::AlreadyInitialized, "L'archivio è già stato creato."),
             VaultMissing => Self::new(ErrorCode::VaultMissing, "File vault.meta mancante: ripristina dal backup."),
+            RecoveryMissing => Self::new(
+                ErrorCode::NotFound,
+                "Questo archivio non ha una chiave di recupero. Senza la password i dati non si possono aprire.",
+            ),
             VaultNotEmpty => Self::new(
                 ErrorCode::VaultNotEmpty,
                 "La cartella contiene documenti cifrati ma manca vault.meta: non si crea un nuovo archivio.",

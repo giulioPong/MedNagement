@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import type { CommandError } from "../api/types";
 import { useSession } from "../session/SessionContext";
 import { Notices } from "../components/Notices";
+import { formatRecoveryInput, recoveryInputLength, RECOVERY_KEY_CHARS } from "../recovery";
 
 const MIN_CHARS = 10;
 
@@ -40,8 +41,10 @@ function PasswordField(props: {
   );
 }
 
-export function LockScreen({ mode }: { mode: "setup" | "unlock" }) {
-  const { setup, unlock } = useSession();
+export function LockScreen({ mode: initialMode }: { mode: "setup" | "unlock" }) {
+  const { setup, unlock, recover, hasRecovery } = useSession();
+  const [mode, setMode] = useState<"setup" | "unlock" | "recover">(initialMode);
+  const [recoveryKey, setRecoveryKey] = useState("");
   const [password, setPassword] = useState("");
   const [repeat, setRepeat] = useState("");
   const [busy, setBusy] = useState(false);
@@ -65,7 +68,10 @@ export function LockScreen({ mode }: { mode: "setup" | "unlock" }) {
     e.preventDefault();
     if (inFlight.current || secondsLeft > 0) return; // niente doppi invii
     setError(null);
-    if (mode === "setup") {
+    if (mode === "recover" && recoveryInputLength(recoveryKey) !== RECOVERY_KEY_CHARS) {
+      return setError(`La chiave di recupero ha ${RECOVERY_KEY_CHARS} lettere e cifre: controlla di averla scritta tutta.`);
+    }
+    if (mode === "setup" || mode === "recover") {
       if ([...password].length < MIN_CHARS) return setError(`La password deve avere almeno ${MIN_CHARS} caratteri.`);
       if (password !== repeat) return setError("Le due password non coincidono.");
     } else if (password.length === 0) {
@@ -74,7 +80,7 @@ export function LockScreen({ mode }: { mode: "setup" | "unlock" }) {
     inFlight.current = true;
     setBusy(true);
     try {
-      await (mode === "setup" ? setup(password) : unlock(password));
+      await (mode === "setup" ? setup(password) : mode === "recover" ? recover(recoveryKey, password) : unlock(password));
       // se riesce questa schermata viene smontata: niente da aggiornare qui
     } catch (raw) {
       const err = raw as CommandError;
@@ -84,7 +90,9 @@ export function LockScreen({ mode }: { mode: "setup" | "unlock" }) {
         setNow(Date.now());
         setError(null);
       } else {
-        setError(err.code === "WRONG_PASSWORD" ? "Password errata. Controlla le maiuscole e riprova." : err.message);
+        setError(
+          err.code === "WRONG_PASSWORD" && mode === "unlock" ? "Password errata. Controlla le maiuscole e riprova." : err.message,
+        );
       }
       setPassword("");
       setRepeat("");
@@ -104,6 +112,14 @@ export function LockScreen({ mode }: { mode: "setup" | "unlock" }) {
             <h1>MedNagement</h1>
             <p className="lead">Inserisci la password per aprire le schede dei pazienti.</p>
           </>
+        ) : mode === "recover" ? (
+          <>
+            <h1>Recupera l'accesso</h1>
+            <p className="lead">
+              Scrivi la chiave di recupero del foglio stampato e scegli una nuova password. Schede e documenti restano come
+              sono.
+            </p>
+          </>
         ) : (
           <>
             <h1>Crea l'archivio dello studio</h1>
@@ -112,24 +128,41 @@ export function LockScreen({ mode }: { mode: "setup" | "unlock" }) {
               ricordare, di almeno {MIN_CHARS} caratteri.
             </p>
             <p className="callout warning" id="pw-warning">
-              La password non si può recuperare. Se la perdi, i dati non sono più leggibili da nessuno: scrivila e
-              conservala in un posto sicuro.
+              Subito dopo riceverai una chiave di recupero da stampare: è l'unico modo per rientrare se dimentichi la
+              password. Senza password e senza chiave i dati non sono più leggibili da nessuno.
             </p>
           </>
         )}
 
-        <form onSubmit={submit} className="stack" noValidate>
+        <form onSubmit={submit} className="stack" noValidate key={mode}>
+          {mode === "recover" && (
+            <div className="field">
+              <label htmlFor="recovery-key">Chiave di recupero</label>
+              <input
+                id="recovery-key"
+                type="text"
+                className="recovery-input"
+                value={recoveryKey}
+                onChange={(e) => setRecoveryKey(formatRecoveryInput(e.target.value))}
+                autoFocus
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
+                readOnly={busy}
+              />
+            </div>
+          )}
           <PasswordField
             id="password"
-            label={mode === "setup" ? "Nuova password" : "Password"}
+            label={mode === "unlock" ? "Password" : "Nuova password"}
             value={password}
             onChange={setPassword}
-            autoFocus
-            autoComplete={mode === "setup" ? "new-password" : "current-password"}
+            autoFocus={mode !== "recover"}
+            autoComplete={mode === "unlock" ? "current-password" : "new-password"}
             describedBy={mode === "setup" ? "pw-warning" : undefined}
             readOnly={busy}
           />
-          {mode === "setup" && (
+          {mode !== "unlock" && (
             <PasswordField
               id="repeat"
               label="Ripeti la password"
@@ -152,11 +185,24 @@ export function LockScreen({ mode }: { mode: "setup" | "unlock" }) {
               </>
             ) : mode === "setup" ? (
               "Crea l'archivio"
+            ) : mode === "recover" ? (
+              "Imposta la nuova password e apri"
             ) : (
               "Apri l'archivio"
             )}
           </button>
         </form>
+
+        {mode === "unlock" && hasRecovery && (
+          <button type="button" className="button quiet small recover-link" onClick={() => { setMode("recover"); setError(null); setPassword(""); }}>
+            Password dimenticata? Usa la chiave di recupero
+          </button>
+        )}
+        {mode === "recover" && (
+          <button type="button" className="button quiet small recover-link" onClick={() => { setMode("unlock"); setError(null); setPassword(""); setRepeat(""); }} disabled={busy}>
+            Torna alla password
+          </button>
+        )}
       </div>
     </div>
   );

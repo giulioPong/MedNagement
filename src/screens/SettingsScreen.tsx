@@ -4,6 +4,7 @@ import { pickSavePath } from "../api/dialogs";
 import type { AuditExportResult, CommandError } from "../api/types";
 import { DateField } from "../components/DateField";
 import { todayIso } from "../dates";
+import { useSession } from "../session/SessionContext";
 
 const MIN_CHARS = 10;
 
@@ -152,11 +153,71 @@ function AuditExport() {
   );
 }
 
+function RecoveryKey() {
+  const { hasRecovery, showRecoveryKey } = useSession();
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function regenerate(e: FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setError(null);
+    if (!password) return setError("Inserisci la password attuale.");
+    setBusy(true);
+    try {
+      const key = await api.regenerateRecoveryKey(password);
+      setPassword("");
+      showRecoveryKey(key); // foglio di emergenza, da confermare prima di proseguire
+    } catch (raw) {
+      setError((raw as CommandError).message);
+      setPassword("");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="settings-block" aria-labelledby="rk-title">
+      <h2 id="rk-title">Chiave di recupero</h2>
+      {hasRecovery ? (
+        <p>
+          C'è una chiave di recupero: serve a rientrare se dimentichi la password. Generane una nuova se hai perso il foglio
+          o se qualcun altro può averlo visto: quella vecchia smetterà subito di funzionare.
+        </p>
+      ) : (
+        <p className="callout warning">
+          Questo archivio non ha ancora una chiave di recupero. Senza, se dimentichi la password i dati non si possono più
+          aprire. Creala adesso e stampala.
+        </p>
+      )}
+      <form onSubmit={regenerate} className="stack narrow" noValidate>
+        <div className="field">
+          <label htmlFor="rk-password">Password attuale</label>
+          <input id="rk-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" readOnly={busy} />
+        </div>
+        {error && (
+          <p className="callout danger" role="alert">
+            {error}
+          </p>
+        )}
+        <div>
+          <button type="submit" className="button primary" disabled={busy} aria-busy={busy}>
+            {busy && <span className="spinner" aria-hidden="true" />}
+            {hasRecovery ? "Genera una nuova chiave" : "Crea la chiave di recupero"}
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
 export function SettingsScreen() {
   return (
     <section className="settings">
       <h1>Impostazioni</h1>
       <ChangePassword />
+      <RecoveryKey />
       <AuditExport />
     </section>
   );

@@ -10,6 +10,8 @@ pub enum StorageError {
     Zip(zip::result::ZipError),
     VaultAlreadyExists,
     VaultMissing,
+    /// Non c'è una chiave di recupero (archivio creato prima di questa funzione, o mai generata).
+    RecoveryMissing,
     /// La cartella contiene già file `.enc` ma manca `vault.meta`: creare un nuovo
     /// vault li renderebbe illeggibili per sempre.
     VaultNotEmpty,
@@ -33,6 +35,7 @@ impl std::fmt::Display for StorageError {
             Self::Zip(e) => write!(f, "errore ZIP: {e}"),
             Self::VaultAlreadyExists => write!(f, "vault già esistente"),
             Self::VaultMissing => write!(f, "vault.meta non trovato"),
+            Self::RecoveryMissing => write!(f, "vault.recovery non trovato"),
             Self::VaultNotEmpty => write!(f, "la cartella contiene già documenti cifrati ma manca vault.meta"),
             Self::FileMissing(id) => write!(f, "file cifrato mancante per il documento {id}"),
             Self::IntegrityMismatch(id) => write!(f, "il documento {id} non corrisponde ai dati registrati"),

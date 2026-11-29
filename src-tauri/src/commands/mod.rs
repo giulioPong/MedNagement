@@ -180,30 +180,91 @@ impl AppCore {
             // scaduta: la connessione non deve restare aperta
             self.close_session_logged("status");
         }
-        Status { initialized: self.meta_path().exists(), unlocked }
+        Status { initialized: self.meta_path().exists(), unlocked, has_recovery: self.storage.has_recovery() }
     }
 
-    /// Primo avvio: crea `vault.meta` e il database. Se la creazione del DB fallisce,
-    /// `vault.meta` viene rimosso (è sicuro: `create_vault` rifiuta se esistono già `.enc`).
+    /// Primo avvio: crea `vault.meta`, la chiave di recupero e il database. Se qualcosa
+    /// fallisce, `vault.meta` e `vault.recovery` vengono rimossi (è sicuro: `create_vault`
+    /// rifiuta se esistono già `.enc`). La chiave di recupero torna una volta sola, in
+    /// `UnlockInfo::recovery_key`: va stampata o trascritta subito.
     pub fn setup_vault(&self, password: &str) -> Res<UnlockInfo> {
         if self.meta_path().exists() {
             return Err(CommandError::new(ErrorCode::AlreadyInitialized, "L'archivio è già stato creato."));
         }
         let keys = self.storage.create_vault_with_params(password, self.kdf)?;
+        let undo = || {
+            let _ = fs::remove_file(self.meta_path());
+            let _ = fs::remove_file(self.vault_dir.join("vault.recovery"));
+        };
+        let recovery = match self.storage.create_recovery(password) {
+            Ok(k) => k,
+            Err(e) => {
+                undo();
+                return Err(e.into());
+            }
+        };
         let db = match Db::create(&self.db_path, &keys, ACTOR) {
             Ok(d) => d,
             Err(e) => {
-                let _ = fs::remove_file(self.meta_path());
+                undo();
                 return Err(e.into());
             }
         };
         // checkpoint subito: da qui in poi un checkpoint mancante è un'anomalia
         let cp = self.write_checkpoint(&db);
         self.start_session(keys, db);
-        Ok(match cp {
+        let mut info = match cp {
             Ok(()) => UnlockInfo::ok(),
             Err(e) => UnlockInfo::warn(e.message, None),
-        })
+        };
+        info.recovery_key = Some(recovery.formatted().to_string());
+        Ok(info)
+    }
+
+    /// Password dimenticata: con la chiave di recupero imposta una nuova password e apre la
+    /// sessione. Solo ad archivio bloccato; i tentativi errati contano come quelli della
+    /// password. La master key non cambia: DB e documenti restano come sono.
+    pub fn recover_vault(&self, recovery_key: &str, new_password: &str) -> Res<UnlockInfo> {
+        if self.keystore.is_unlocked() {
+            return Err(CommandError::new(ErrorCode::InvalidState, "L'archivio è già aperto: cambia la password dalle Impostazioni."));
+        }
+        self.lock_throttle().check()?;
+        let key = crate::crypto::RecoveryKey::parse(recovery_key)?; // errori di battitura: non contano come tentativi
+        let keys = match self.storage.recover(&key, new_password) {
+            Ok(k) => k,
+            Err(StorageError::Crypto(CryptoError::WrongPasswordOrCorrupted)) => {
+                self.lock_throttle().fail();
+                return Err(CommandError::new(ErrorCode::WrongPassword, "Chiave di recupero errata."));
+            }
+            Err(e) => return Err(e.into()),
+        };
+        let db = Db::open(&self.db_path, &keys, ACTOR)?;
+        self.lock_throttle().reset();
+        let info = self.audit_info(&db);
+        self.start_session(keys, db);
+        // nessuna azione nuova nel CHECK dell'audit (V1 è congelata): cambio password via recupero
+        if let Err(e) = self.with_db(|db| db.log_audit("CHANGE_PASSWORD", None, Some("recovery=1"))) {
+            eprintln!("[dms] audit del recupero non scritto: {}", e.message);
+        }
+        Ok(info)
+    }
+
+    /// Nuova chiave di recupero (quella stampata è persa o compromessa): la precedente smette
+    /// di funzionare. Serve la password attuale. Restituisce la chiave una volta sola.
+    pub fn regenerate_recovery_key(&self, password: &str) -> Res<String> {
+        self.auth()?;
+        self.lock_throttle().check()?;
+        let key = match self.storage.create_recovery(password) {
+            Ok(k) => k,
+            Err(StorageError::Crypto(CryptoError::WrongPasswordOrCorrupted)) => {
+                self.lock_throttle().fail();
+                return Err(CommandError::new(ErrorCode::WrongPassword, "La password non è corretta."));
+            }
+            Err(e) => return Err(e.into()),
+        };
+        self.lock_throttle().reset();
+        self.with_db(|db| db.log_audit("CHANGE_PASSWORD", None, Some("recovery_key_renewed=1")))?;
+        Ok(key.formatted().to_string())
     }
 
     pub fn unlock(&self, password: &str) -> Res<UnlockInfo> {

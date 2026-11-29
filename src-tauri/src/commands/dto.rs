@@ -7,6 +7,8 @@ use super::*;
 pub struct Status {
     pub initialized: bool,
     pub unlocked: bool,
+    /// Esiste `vault.recovery`: si può recuperare l'accesso senza password.
+    pub has_recovery: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -17,14 +19,17 @@ pub struct UnlockInfo {
     pub audit_message: Option<String>,
     /// Prima riga del registro dove la verifica fallisce, per il banner di allerta.
     pub audit_row_id: Option<i64>,
+    /// Solo alla creazione dell'archivio: la chiave di recupero da stampare, mostrata una volta.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recovery_key: Option<String>,
 }
 
 impl UnlockInfo {
     pub(super) fn ok() -> Self {
-        UnlockInfo { audit_ok: true, audit_message: None, audit_row_id: None }
+        UnlockInfo { audit_ok: true, audit_message: None, audit_row_id: None, recovery_key: None }
     }
     pub(super) fn warn(message: impl Into<String>, row_id: Option<i64>) -> Self {
-        UnlockInfo { audit_ok: false, audit_message: Some(message.into()), audit_row_id: row_id }
+        UnlockInfo { audit_ok: false, audit_message: Some(message.into()), audit_row_id: row_id, recovery_key: None }
     }
 }
 

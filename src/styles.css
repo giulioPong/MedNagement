@@ -1275,3 +1275,99 @@ input[aria-invalid="true"] {
     align-items: flex-start;
   }
 }
+
+/* ───── chiave di recupero ───── */
+
+.recovery-dialog {
+  width: min(94vw, 42rem);
+}
+
+.recovery-key {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  justify-content: center;
+  gap: 0.5rem 1.25rem;
+  margin: 1.25rem 0;
+  padding: 1rem;
+  border: 2px dashed var(--linea);
+  border-radius: var(--raggio-piccolo);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 1.6rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  max-width: none;
+}
+
+.confirm-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin: 1rem 0 0;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.confirm-check input {
+  width: 1.4rem;
+  height: 1.4rem;
+  margin-top: 0.1rem;
+  accent-color: var(--sala);
+}
+
+.recover-link {
+  margin-top: 1rem;
+}
+
+input.recovery-input {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.print-only {
+  display: none;
+}
+
+/* Stampa del foglio di emergenza: solo il foglio, niente pulsanti né il resto dell'app */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .recovery-print,
+  .recovery-print * {
+    visibility: visible;
+  }
+  .recovery-dialog::backdrop {
+    background: none;
+  }
+  .recovery-dialog {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    max-width: none;
+    box-shadow: none;
+    background: #fff;
+    color: #000;
+  }
+  .recovery-print {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    color: #000;
+  }
+  .recovery-print .callout {
+    background: none;
+    border: 2px solid #000;
+  }
+  .recovery-key {
+    border-color: #000;
+  }
+  .print-only {
+    display: block;
+  }
+  .no-print {
+    display: none;
+  }
+}
+
