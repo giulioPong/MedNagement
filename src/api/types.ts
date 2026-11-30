@@ -58,7 +58,6 @@ export interface Patient {
   lastName: string;
   birthDate: string;
   fiscalCode: string | null;
-  notes: string;
   createdAt: string;
   inTrash: boolean;
   /** Cellulare, facoltativo. */
@@ -67,15 +66,50 @@ export interface Patient {
   email: string | null;
   /** Indirizzo su una riga, facoltativo. */
   address: string | null;
+  /** Anamnesi (campi vuoti se mai compilata). */
+  anamnesis: Anamnesis;
 }
 
-/** Annotazione del diario clinico della scheda. */
+export interface Anamnesis {
+  allergies: string;
+  /** Patologie rilevanti. */
+  conditions: string;
+  /** Terapie / farmaci in corso. */
+  medications: string;
+  clinicalNotes: string;
+  updatedAt: string | null;
+}
+
+export type AnamnesisInput = Omit<Anamnesis, "updatedAt">;
+
+/** Annotazione del diario clinico: una visita (o una telefonata, un controllo). */
 export interface PatientNote {
   id: string;
   patientId: string;
+  /** `YYYY-MM-DD` */
+  visitDate: string;
+  /** Motivo / prestazione, anche vuoto. */
+  reason: string;
   body: string;
+  /** Richiamo: quando rivedere il paziente. */
+  nextVisitDate: string | null;
+  /** Documenti collegati (fuori dal cestino). */
+  documentIds: string[];
   createdAt: string;
   updatedAt: string | null;
+}
+
+export type NoteInput = Pick<PatientNote, "visitDate" | "reason" | "body" | "nextVisitDate" | "documentIds">;
+
+/** Richiamo in scadenza (pagina iniziale). */
+export interface Recall {
+  patientId: string;
+  firstName: string;
+  lastName: string;
+  birthDate: string;
+  /** `YYYY-MM-DD` */
+  nextVisitDate: string;
+  reason: string;
 }
 
 /** Ordine mostrato nell'interfaccia; uguale a `CATEGORY_TAGS` in schema.rs (lo controlla un test Rust). */
@@ -86,6 +120,8 @@ export const CATEGORY_TAGS = [
   "Foto",
   "Consenso",
   "Preventivo",
+  "Certificato",
+  "Referto",
   "Documenti cartacei",
   "Altro",
 ] as const;
@@ -131,6 +167,8 @@ export type Theme = "dark" | "light";
 export const IDLE_TIMEOUT_CHOICES = [5, 10, 15, 30, 0] as const;
 
 export type PatientSort = "created" | "lastOpened" | "name" | "youngest" | "oldest";
+/** Tab della scheda del paziente. */
+export type PatientTab = "overview" | "diary" | "documents";
 
 export interface PatientListItem {
   id: string;
@@ -156,6 +194,8 @@ export interface Preferences {
   theme: Theme;
   /** Nome dello studio, mostrato nella schermata iniziale e in alto ("" = non impostato). */
   studioName: string;
+  /** Tab della scheda del paziente aperta all'ingresso (l'ultima consultata). */
+  patientTab: PatientTab;
 }
 
 export interface UpdateInfo {

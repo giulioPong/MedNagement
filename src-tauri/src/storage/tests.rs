@@ -1,6 +1,6 @@
 use super::*;
 #[allow(unused_imports)]
-use crate::db::PatientFields;
+use crate::db::{AnamnesisFields, NoteFields, PatientFields};
 use super::export::{sanitize_filename, unique_name};
 use std::io::Cursor;
 
@@ -308,15 +308,19 @@ fn export_zip_scheda_completa_anche_senza_documenti() {
     let (dir, st, db, keys) = setup();
     let pid = db
         .create_patient(&PatientFields {
-            notes: "Allergia alla penicillina",
             phone: Some("333 1234567"),
             email: Some("luca@example.it"),
             address: Some("Via Roma 1, Città"),
             ..PatientFields::new("Luca", "Bianchi", "1975-01-02", Some("BNCLCU75A02H501X"))
         })
         .unwrap();
-    db.add_note(&pid, "Prima visita: carie 36").unwrap();
-    db.add_note(&pid, "Controllo dopo 6 mesi").unwrap();
+    db.save_anamnesis(
+        &pid,
+        &AnamnesisFields { allergies: "Allergia alla penicillina", conditions: "Ipertensione", medications: "Ramipril", clinical_notes: "Protesi superiore" },
+    )
+    .unwrap();
+    db.add_note(&pid, &NoteFields { visit_date: "2026-01-10", reason: "Prima visita", body: "Prima visita: carie 36", next_visit_date: Some("2026-07-10"), ..Default::default() }).unwrap();
+    db.add_note(&pid, &NoteFields { visit_date: "2026-02-01", body: "Controllo dopo 6 mesi", ..Default::default() }).unwrap();
     let dest = dir.join("scheda.zip");
     assert_eq!(st.export_patient_zip(&db, &keys, &pid, &dest).unwrap(), ExportReport { documents: 0, plain_bytes: 0 });
     let entries = read_zip(&dest);
@@ -324,14 +328,20 @@ fn export_zip_scheda_completa_anche_senza_documenti() {
     let txt = String::from_utf8(entries[0].1.clone()).unwrap();
     for want in [
         "Bianchi", "Luca", "02/01/1975", "BNCLCU75A02H501X", "333 1234567", "luca@example.it", "Via Roma 1, Città",
-        "Allergia alla penicillina", "DIARIO CLINICO (2", "Prima visita: carie 36", "Controllo dopo 6 mesi", "Nessun documento.",
+        "Allergia alla penicillina", "Ipertensione", "Ramipril", "Protesi superiore", "DIARIO CLINICO (2",
+        "Visita del 10/01/2026 — Prima visita", "Prima visita: carie 36", "Richiamo: 10/07/2026", "Controllo dopo 6 mesi",
+        "Nessun documento.",
     ] {
         assert!(txt.contains(want), "manca {want:?}");
     }
     let json: serde_json::Value = serde_json::from_slice(&entries[1].1).unwrap();
     assert_eq!(json["patient"]["fiscalCode"], "BNCLCU75A02H501X");
-    assert_eq!(json["patient"]["notes"], "Allergia alla penicillina");
+    assert_eq!(json["version"], 2);
+    assert_eq!(json["anamnesis"]["allergies"], "Allergia alla penicillina");
+    assert_eq!(json["anamnesis"]["medications"], "Ramipril");
     assert_eq!(json["clinicalDiary"].as_array().unwrap().len(), 2);
+    assert_eq!(json["clinicalDiary"][0]["visitDate"], "2026-02-01", "dalla visita più recente");
+    assert_eq!(json["clinicalDiary"][1]["nextVisitDate"], "2026-07-10");
     assert!(json["documents"].as_array().unwrap().is_empty());
     let n: i64 = db.conn().query_row("SELECT count(*) FROM audit_log WHERE action='EXPORT_ZIP' AND details='documents=0'", [], |r| r.get(0)).unwrap();
     assert_eq!(n, 1);

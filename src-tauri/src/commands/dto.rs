@@ -56,15 +56,62 @@ pub struct PatientHitDto {
 pub struct PatientNoteDto {
     pub id: String,
     pub patient_id: String,
+    pub visit_date: String,
+    pub reason: String,
     pub body: String,
+    pub next_visit_date: Option<String>,
+    pub document_ids: Vec<String>,
     pub created_at: String,
     pub updated_at: Option<String>,
 }
 
 impl From<crate::db::PatientNote> for PatientNoteDto {
     fn from(n: crate::db::PatientNote) -> Self {
-        Self { id: n.id, patient_id: n.patient_id, body: n.body, created_at: n.created_at, updated_at: n.updated_at }
+        Self {
+            id: n.id,
+            patient_id: n.patient_id,
+            visit_date: n.visit_date,
+            reason: n.reason,
+            body: n.body,
+            next_visit_date: n.next_visit_date,
+            document_ids: n.document_ids,
+            created_at: n.created_at,
+            updated_at: n.updated_at,
+        }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnamnesisDto {
+    pub allergies: String,
+    pub conditions: String,
+    pub medications: String,
+    pub clinical_notes: String,
+    pub updated_at: Option<String>,
+}
+
+impl From<crate::db::Anamnesis> for AnamnesisDto {
+    fn from(a: crate::db::Anamnesis) -> Self {
+        Self {
+            allergies: a.allergies,
+            conditions: a.conditions,
+            medications: a.medications,
+            clinical_notes: a.clinical_notes,
+            updated_at: a.updated_at,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecallDto {
+    pub patient_id: String,
+    pub first_name: String,
+    pub last_name: String,
+    pub birth_date: String,
+    pub next_visit_date: String,
+    pub reason: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -95,12 +142,13 @@ pub struct PatientDto {
     pub last_name: String,
     pub birth_date: String,
     pub fiscal_code: Option<String>,
-    pub notes: String,
     pub created_at: String,
     pub in_trash: bool,
     pub phone: Option<String>,
     pub email: Option<String>,
     pub address: Option<String>,
+    /// Anamnesi (vuota se mai compilata): arriva con la scheda, sotto lo stesso VIEW_PATIENT.
+    pub anamnesis: AnamnesisDto,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

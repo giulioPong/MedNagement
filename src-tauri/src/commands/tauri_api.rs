@@ -35,6 +35,7 @@ use crate::session_watcher::SessionWatcher;
 use std::sync::{Arc, Mutex};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+use serde::Deserialize;
 use tauri_plugin_updater::UpdaterExt;
 
 type Core<'a> = State<'a, Arc<AppCore>>;
@@ -85,7 +86,7 @@ where
 /// Comandi chiamati di continuo (ricerca mentre si scrive, keep-alive, liste): l'esito
 /// positivo va a `debug`, altrimenti 30 giorni di log sarebbero quasi solo questi.
 const FREQUENT: &[&str] =
-    &["status", "keep_alive", "search_patients", "list_patients", "get_patient", "list_documents", "list_notes", "list_trash"];
+    &["status", "keep_alive", "search_patients", "list_patients", "get_patient", "list_documents", "list_notes", "list_trash", "list_recalls"];
 
 /// Una riga per comando: nome, durata e, se fallito, solo il codice. Mai il messaggio
 /// (vedi `logging`), mai argomenti o id.
@@ -223,7 +224,6 @@ pub async fn update_patient(
     last_name: String,
     birth_date: String,
     fiscal_code: Option<String>,
-    notes: String,
     phone: Option<String>,
     email: Option<String>,
     address: Option<String>,
@@ -233,7 +233,6 @@ pub async fn update_patient(
         core.update_patient(
             &id,
             &PatientFields {
-                notes: &notes,
                 phone: phone.as_deref(),
                 email: email.as_deref(),
                 address: address.as_deref(),
@@ -346,16 +345,79 @@ pub async fn list_notes(core: Core<'_>, patient_id: String) -> Res<Vec<PatientNo
     blocking("list_notes", move || core.list_notes(&patient_id)).await
 }
 
-#[tauri::command]
-pub async fn add_note(core: Core<'_>, patient_id: String, body: String) -> Res<PatientNoteDto> {
-    let core = core.inner().clone();
-    blocking("add_note", move || core.add_note(&patient_id, &body)).await
+/// Annotazione del diario clinico come arriva dal frontend.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteInput {
+    visit_date: String,
+    #[serde(default)]
+    reason: String,
+    #[serde(default)]
+    body: String,
+    next_visit_date: Option<String>,
+    #[serde(default)]
+    document_ids: Vec<String>,
+}
+
+impl NoteInput {
+    fn fields(&self) -> NoteFields<'_> {
+        NoteFields {
+            visit_date: &self.visit_date,
+            reason: &self.reason,
+            body: &self.body,
+            next_visit_date: self.next_visit_date.as_deref(),
+            document_ids: &self.document_ids,
+        }
+    }
 }
 
 #[tauri::command]
-pub async fn update_note(core: Core<'_>, note_id: String, body: String) -> Res<PatientNoteDto> {
+pub async fn add_note(core: Core<'_>, patient_id: String, note: NoteInput) -> Res<PatientNoteDto> {
     let core = core.inner().clone();
-    blocking("update_note", move || core.update_note(&note_id, &body)).await
+    blocking("add_note", move || core.add_note(&patient_id, &note.fields())).await
+}
+
+#[tauri::command]
+pub async fn update_note(core: Core<'_>, note_id: String, note: NoteInput) -> Res<PatientNoteDto> {
+    let core = core.inner().clone();
+    blocking("update_note", move || core.update_note(&note_id, &note.fields())).await
+}
+
+/// Richiami in scadenza (pagina iniziale).
+#[tauri::command]
+pub async fn list_recalls(core: Core<'_>) -> Res<Vec<RecallDto>> {
+    let core = core.inner().clone();
+    blocking("list_recalls", move || core.list_recalls()).await
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnamnesisInput {
+    #[serde(default)]
+    allergies: String,
+    #[serde(default)]
+    conditions: String,
+    #[serde(default)]
+    medications: String,
+    #[serde(default)]
+    clinical_notes: String,
+}
+
+#[tauri::command]
+pub async fn save_anamnesis(core: Core<'_>, patient_id: String, anamnesis: AnamnesisInput) -> Res<AnamnesisDto> {
+    let core = core.inner().clone();
+    blocking("save_anamnesis", move || {
+        core.save_anamnesis(
+            &patient_id,
+            &AnamnesisFields {
+                allergies: &anamnesis.allergies,
+                conditions: &anamnesis.conditions,
+                medications: &anamnesis.medications,
+                clinical_notes: &anamnesis.clinical_notes,
+            },
+        )
+    })
+    .await
 }
 
 #[tauri::command]
@@ -793,6 +855,8 @@ pub fn run() {
             add_note,
             update_note,
             delete_note,
+            list_recalls,
+            save_anamnesis,
             export_document,
             export_audit_csv,
             preview_import,

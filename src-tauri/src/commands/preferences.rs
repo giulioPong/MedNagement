@@ -31,6 +31,16 @@ pub enum Theme {
     Light,
 }
 
+/// Scheda del paziente: tab aperta all'ingresso (l'ultima consultata).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum PatientTab {
+    #[default]
+    Overview,
+    Diary,
+    Documents,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Preferences {
@@ -42,11 +52,13 @@ pub struct Preferences {
     pub theme: Theme,
     /// Nome dello studio, mostrato nella schermata iniziale e in alto. Vuoto = solo "MedNagement".
     pub studio_name: String,
+    /// Tab della scheda del paziente aperta all'ingresso.
+    pub patient_tab: PatientTab,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
-        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal, check_updates_on_start: true, theme: Theme::Dark, studio_name: String::new() }
+        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal, check_updates_on_start: true, theme: Theme::Dark, studio_name: String::new(), patient_tab: PatientTab::Overview }
     }
 }
 

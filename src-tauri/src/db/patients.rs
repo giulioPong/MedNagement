@@ -16,7 +16,7 @@ pub enum PatientMatch {
 impl Db {
     /// Nuova scheda (dati e recapiti nello stesso INSERT: un solo CREATE_PATIENT nel registro).
     pub fn create_patient(&self, f: &PatientFields) -> Result<String> {
-        let (first, last, birth, fiscal_code, notes) = (f.first_name, f.last_name, f.birth_date, f.fiscal_code, f.notes);
+        let (first, last, birth, fiscal_code) = (f.first_name, f.last_name, f.birth_date, f.fiscal_code);
         let (phone, email) = normalize_contacts(f.phone, f.email)?;
         let address = normalize_address(f.address)?;
         let (first, last) = (first.trim(), last.trim());
@@ -38,9 +38,9 @@ impl Db {
             }
             let id = new_uuid();
             c.execute(
-                "INSERT INTO patients (id, first_name, last_name, birth_date, fiscal_code, notes, phone, email, address)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                params![id, first, last, birth, cf, notes, phone, email, address],
+                "INSERT INTO patients (id, first_name, last_name, birth_date, fiscal_code, phone, email, address)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![id, first, last, birth, cf, phone, email, address],
             )?;
             self.audit_append(c, "CREATE_PATIENT", Some(&id), None)?;
             Ok(id)
@@ -114,7 +114,7 @@ impl Db {
     /// Modifica dati e recapiti di un paziente attivo (stessi controlli della creazione); un
     /// recapito `None` o vuoto viene cancellato.
     pub fn update_patient(&self, id: &str, f: &PatientFields) -> Result<()> {
-        let (birth, notes) = (f.birth_date, f.notes);
+        let birth = f.birth_date;
         let (phone, email) = normalize_contacts(f.phone, f.email)?;
         let address = normalize_address(f.address)?;
         let (first, last, cf) = clean_patient_fields(f.first_name, f.last_name, f.fiscal_code)?;
@@ -134,10 +134,10 @@ impl Db {
                 }
             }
             c.execute(
-                "UPDATE patients SET first_name = ?1, last_name = ?2, birth_date = ?3, fiscal_code = ?4, notes = ?5,
-                                     phone = ?7, email = ?8, address = ?9
-                 WHERE id = ?6",
-                params![first, last, birth, cf, notes, id, phone, email, address],
+                "UPDATE patients SET first_name = ?1, last_name = ?2, birth_date = ?3, fiscal_code = ?4,
+                                     phone = ?6, email = ?7, address = ?8
+                 WHERE id = ?5",
+                params![first, last, birth, cf, id, phone, email, address],
             )?;
             self.audit_append(c, "UPDATE_PATIENT", Some(id), None)
         })
@@ -244,15 +244,14 @@ impl Db {
     pub fn get_patient(&self, id: &str) -> Result<PatientRecord> {
         self.conn
             .query_row(
-                "SELECT id, first_name, last_name, birth_date, fiscal_code, notes, created_at, deleted_at, phone, email,
-                        address
+                "SELECT id, first_name, last_name, birth_date, fiscal_code, created_at, deleted_at, phone, email, address
                  FROM patients WHERE id = ?1",
                 params![id],
                 |r| {
                     Ok(PatientRecord {
                         id: r.get(0)?, first_name: r.get(1)?, last_name: r.get(2)?, birth_date: r.get(3)?,
-                        fiscal_code: r.get(4)?, notes: r.get(5)?, created_at: r.get(6)?, deleted_at: r.get(7)?,
-                        phone: r.get(8)?, email: r.get(9)?, address: r.get(10)?,
+                        fiscal_code: r.get(4)?, created_at: r.get(5)?, deleted_at: r.get(6)?,
+                        phone: r.get(7)?, email: r.get(8)?, address: r.get(9)?,
                     })
                 },
             )

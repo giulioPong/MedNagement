@@ -93,15 +93,35 @@ fn opt(v: &Option<String>) -> &str {
     v.as_deref().filter(|s| !s.is_empty()).unwrap_or("non indicato")
 }
 
+/// Tutto ciò che finisce nella scheda dello ZIP.
+struct Record<'a> {
+    patient: &'a PatientRecord,
+    anamnesis: &'a Anamnesis,
+    notes: &'a [PatientNote],
+    docs: &'a [DocumentRecord],
+    /// Nome di ogni documento dentro lo ZIP (stesso ordine di `docs`).
+    names: &'a [String],
+    exported_at: &'a str,
+}
+
+impl Record<'_> {
+    fn name_in_zip(&self, doc_id: &str) -> Option<&str> {
+        self.docs.iter().position(|d| d.id == doc_id).map(|i| self.names[i].as_str())
+    }
+}
+
+fn or_none<'a>(text: &'a str, none: &'a str) -> &'a str {
+    if text.trim().is_empty() { none } else { text.trim() }
+}
+
 /// Versione leggibile (UTF-8 con BOM, così Blocco note mostra bene le lettere accentate).
-fn patient_record_txt(
-    p: &PatientRecord, notes: &[PatientNote], docs: &[DocumentRecord], names: &[String], exported_at: &str,
-) -> String {
+fn patient_record_txt(r: &Record) -> String {
     use std::fmt::Write as _;
+    let (p, a) = (r.patient, r.anamnesis);
     let mut t = String::from("\u{feff}");
     let rule = "─".repeat(60);
     let _ = writeln!(t, "SCHEDA DEL PAZIENTE");
-    let _ = writeln!(t, "Esportata da MedNagement il {}", it_date(exported_at));
+    let _ = writeln!(t, "Esportata da MedNagement il {}", it_date(r.exported_at));
     let _ = writeln!(t, "{rule}\n");
     let _ = writeln!(t, "Cognome:          {}", p.last_name);
     let _ = writeln!(t, "Nome:             {}", p.first_name);
@@ -111,21 +131,39 @@ fn patient_record_txt(
     let _ = writeln!(t, "Email:            {}", opt(&p.email));
     let _ = writeln!(t, "Indirizzo:        {}", opt(&p.address));
     let _ = writeln!(t, "Scheda creata il: {}", it_date(&p.created_at));
-    let _ = writeln!(t, "\nNOTE\n{rule}");
-    let _ = writeln!(t, "{}", if p.notes.trim().is_empty() { "Nessuna nota." } else { p.notes.trim() });
-    let _ = writeln!(t, "\nDIARIO CLINICO ({} annotazioni, dalla più recente)\n{rule}", notes.len());
-    if notes.is_empty() {
+
+    let updated = a.updated_at.as_deref().map(|u| format!(" (aggiornata il {})", it_date(u))).unwrap_or_default();
+    let _ = writeln!(t, "\nANAMNESI{updated}\n{rule}");
+    let _ = writeln!(t, "Allergie:\n{}\n", or_none(&a.allergies, "Nessuna indicata."));
+    let _ = writeln!(t, "Patologie rilevanti:\n{}\n", or_none(&a.conditions, "Nessuna indicata."));
+    let _ = writeln!(t, "Terapie / farmaci in corso:\n{}\n", or_none(&a.medications, "Nessuna indicata."));
+    let _ = writeln!(t, "Note cliniche:\n{}", or_none(&a.clinical_notes, "Nessuna nota."));
+
+    let _ = writeln!(t, "\nDIARIO CLINICO ({} annotazioni, dalla visita più recente)\n{rule}", r.notes.len());
+    if r.notes.is_empty() {
         let _ = writeln!(t, "Il diario clinico è vuoto.");
     }
-    for n in notes {
+    for n in r.notes {
+        let reason = if n.reason.trim().is_empty() { String::new() } else { format!(" — {}", n.reason.trim()) };
         let edited = n.updated_at.as_deref().map(|u| format!(", modificata il {}", it_date(u))).unwrap_or_default();
-        let _ = writeln!(t, "[{}{edited}]\n{}\n", it_date(&n.created_at), n.body.trim());
+        let _ = writeln!(t, "[Visita del {}{reason}] (scritta il {}{edited})", it_date(&n.visit_date), it_date(&n.created_at));
+        if !n.body.trim().is_empty() {
+            let _ = writeln!(t, "{}", n.body.trim());
+        }
+        if let Some(next) = &n.next_visit_date {
+            let _ = writeln!(t, "Richiamo: {}", it_date(next));
+        }
+        let linked: Vec<&str> = n.document_ids.iter().filter_map(|id| r.name_in_zip(id)).collect();
+        if !linked.is_empty() {
+            let _ = writeln!(t, "Documenti collegati: {}", linked.join(", "));
+        }
+        let _ = writeln!(t);
     }
-    let _ = writeln!(t, "\nDOCUMENTI ({})\n{rule}", docs.len());
-    if docs.is_empty() {
+    let _ = writeln!(t, "\nDOCUMENTI ({})\n{rule}", r.docs.len());
+    if r.docs.is_empty() {
         let _ = writeln!(t, "Nessun documento.");
     }
-    for (d, name) in docs.iter().zip(names) {
+    for (d, name) in r.docs.iter().zip(r.names) {
         let _ = writeln!(
             t,
             "{name}\n  categoria: {}, caricato il {}, {} byte\n  nome originale: {}\n  SHA-256: {}\n",
@@ -139,14 +177,14 @@ fn patient_record_txt(
     t.replace('\n', "\r\n")
 }
 
-/// Versione strutturata, per la portabilità dei dati (GDPR, art. 20).
-fn patient_record_json(
-    p: &PatientRecord, notes: &[PatientNote], docs: &[DocumentRecord], names: &[String], exported_at: &str,
-) -> String {
+/// Versione strutturata, per la portabilità dei dati (GDPR, art. 20). Versione 2 dalla 0.2.0
+/// (anamnesi, visite, documenti collegati).
+fn patient_record_json(r: &Record) -> String {
+    let (p, a) = (r.patient, r.anamnesis);
     let value = serde_json::json!({
         "format": "mednagement-patient-record",
-        "version": 1,
-        "exportedAt": exported_at,
+        "version": 2,
+        "exportedAt": r.exported_at,
         "patient": {
             "id": p.id,
             "lastName": p.last_name,
@@ -156,15 +194,25 @@ fn patient_record_json(
             "phone": p.phone,
             "email": p.email,
             "address": p.address,
-            "notes": p.notes,
             "createdAt": p.created_at,
         },
-        "clinicalDiary": notes.iter().map(|n| serde_json::json!({
+        "anamnesis": {
+            "allergies": a.allergies,
+            "conditions": a.conditions,
+            "medications": a.medications,
+            "clinicalNotes": a.clinical_notes,
+            "updatedAt": a.updated_at,
+        },
+        "clinicalDiary": r.notes.iter().map(|n| serde_json::json!({
+            "visitDate": n.visit_date,
+            "reason": n.reason,
+            "text": n.body,
+            "nextVisitDate": n.next_visit_date,
+            "documents": n.document_ids.iter().filter_map(|id| r.name_in_zip(id)).collect::<Vec<_>>(),
             "createdAt": n.created_at,
             "updatedAt": n.updated_at,
-            "text": n.body,
         })).collect::<Vec<_>>(),
-        "documents": docs.iter().zip(names).map(|(d, name)| serde_json::json!({
+        "documents": r.docs.iter().zip(r.names).map(|(d, name)| serde_json::json!({
             "fileInZip": name,
             "originalFilename": d.original_filename,
             "category": d.category_tag,
@@ -289,7 +337,7 @@ impl Storage {
     /// Come `export_patient_zip`; `proceed()` si controlla prima di ogni documento e prima
     /// di consegnare lo ZIP: se l'archivio è stato bloccato lo ZIP non viene consegnato.
     /// In testa allo ZIP c'è la scheda completa del paziente (`00_Scheda_paziente.txt` e
-    /// `.json`): anagrafica, recapiti, note, diario clinico ed elenco dei documenti. Serve alle
+    /// `.json`): anagrafica, recapiti, anamnesi, diario clinico con le visite ed elenco dei documenti. Serve alle
     /// richieste di accesso e portabilità dei dati (GDPR, artt. 15 e 20), quindi l'export si
     /// fa anche per un paziente senza documenti.
     pub fn export_patient_zip_checked(
@@ -302,6 +350,7 @@ impl Storage {
             return Err(StorageError::Db(DbError::PatientInTrash));
         }
         let patient = db.get_patient(patient_id)?;
+        let anamnesis = db.get_anamnesis(patient_id)?;
         let notes = db.list_notes(patient_id)?;
         let docs = db.list_documents(patient_id, None)?;
         for d in &docs {
@@ -313,8 +362,10 @@ impl Storage {
         }
         let names: Vec<String> = docs.iter().map(|d| unique_name(&mut used, export_entry_name(d))).collect();
         let exported_at = db.now_utc()?;
-        let txt = patient_record_txt(&patient, &notes, &docs, &names, &exported_at);
-        let json = patient_record_json(&patient, &notes, &docs, &names, &exported_at);
+        let record = Record {
+            patient: &patient, anamnesis: &anamnesis, notes: &notes, docs: &docs, names: &names, exported_at: &exported_at,
+        };
+        let (txt, json) = (patient_record_txt(&record), patient_record_json(&record));
 
         let report = write_zip_atomic(dest, |zip| {
             let text_opts = FileOptions::default().compression_method(CompressionMethod::Deflated);

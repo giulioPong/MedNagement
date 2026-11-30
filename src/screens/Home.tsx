@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { api } from "../api/commands";
 import type { CommandError, PatientHit, PatientListItem, PatientSort } from "../api/types";
+import { Recalls } from "../components/Recalls";
 import { formatAge, formatDate } from "../format";
 
 const SEARCH_DELAY_MS = 150;
@@ -219,6 +220,8 @@ export function Home(props: {
           </button>
         </div>
       )}
+
+      {browsing && <Recalls onOpen={onOpen} />}
 
       {browsing && (
         <div className="list-head">

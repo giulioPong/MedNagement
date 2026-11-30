@@ -1191,6 +1191,7 @@ fn preferenze_validate_e_applicate_subito() {
         check_updates_on_start: false,
         theme: Theme::Dark,
         studio_name: String::new(),
+        patient_tab: PatientTab::Documents,
     };
     assert_eq!(code(c.set_preferences(p.clone())), ErrorCode::Locked);
     c.setup_vault(PW).unwrap();
@@ -1242,7 +1243,7 @@ fn stato_di_backup_registro_e_sistema() {
     assert!(again.checked_at_ms >= a.checked_at_ms);
 
     let info = c.system_info().unwrap();
-    assert_eq!(info.schema_version, 6);
+    assert_eq!(info.schema_version, 7);
     assert_eq!(info.app_version, env!("CARGO_PKG_VERSION"));
     fs::remove_dir_all(dir).ok();
 }
@@ -1491,24 +1492,25 @@ fn note_veloci_aggiunta_modifica_eliminazione() {
     let a = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let b = c.create_patient(&PatientFields::new("Anna", "Bianchi", "1975-01-02", None)).unwrap();
 
-    let n1 = c.add_note(&a, "  Controllo tra sei mesi  ").unwrap();
+    let note = |body: &'static str| NoteFields { visit_date: "2026-01-10", body, ..Default::default() };
+    let n1 = c.add_note(&a, &note("  Controllo tra sei mesi  ")).unwrap();
     assert_eq!(n1.body, "Controllo tra sei mesi");
     std::thread::sleep(Duration::from_millis(5));
-    let n2 = c.add_note(&a, "Chiamare per il preventivo\nsecondo piano di cura").unwrap();
-    c.add_note(&b, "Nota di un altro paziente").unwrap();
+    let n2 = c.add_note(&a, &note("Chiamare per il preventivo\nsecondo piano di cura")).unwrap();
+    c.add_note(&b, &note("Nota di un altro paziente")).unwrap();
     let list = c.list_notes(&a).unwrap();
     assert_eq!(list.iter().map(|n| n.id.clone()).collect::<Vec<_>>(), vec![n2.id.clone(), n1.id.clone()], "dalla più recente");
 
-    let edited = c.update_note(&n1.id, "Controllo tra tre mesi").unwrap();
+    let edited = c.update_note(&n1.id, &note("Controllo tra tre mesi")).unwrap();
     assert_eq!(edited.body, "Controllo tra tre mesi");
     assert!(edited.updated_at.is_some() && edited.created_at == n1.created_at);
     c.delete_note(&n2.id).unwrap();
     assert_eq!(c.list_notes(&a).unwrap().len(), 1);
 
-    assert_eq!(code(c.add_note(&a, "   ")), ErrorCode::InvalidInput);
-    assert_eq!(code(c.add_note(&a, &"x".repeat(5001))), ErrorCode::InvalidInput);
-    assert_eq!(code(c.update_note(&n2.id, "sparita")), ErrorCode::NotFound);
-    assert_eq!(code(c.add_note(&uuid::Uuid::new_v4().to_string(), "chi?")), ErrorCode::NotFound);
+    assert_eq!(code(c.add_note(&a, &note("   "))), ErrorCode::InvalidInput);
+    assert_eq!(code(c.add_note(&a, &NoteFields { body: &"x".repeat(5001), ..note("") })), ErrorCode::InvalidInput);
+    assert_eq!(code(c.update_note(&n2.id, &note("sparita"))), ErrorCode::NotFound);
+    assert_eq!(code(c.add_note(&uuid::Uuid::new_v4().to_string(), &note("chi?"))), ErrorCode::NotFound);
 
     // nel registro: l'evento sul paziente, mai il testo
     let rows: Vec<(String, String)> = c
@@ -1530,8 +1532,8 @@ fn note_veloci_aggiunta_modifica_eliminazione() {
     // scheda nel cestino: note in sola lettura; eliminata definitivamente: note sparite
     c.delete_patient(&a).unwrap();
     assert_eq!(c.list_notes(&a).unwrap().len(), 1);
-    assert_eq!(code(c.add_note(&a, "no")), ErrorCode::PatientInTrash);
-    assert_eq!(code(c.update_note(&n1.id, "no")), ErrorCode::PatientInTrash);
+    assert_eq!(code(c.add_note(&a, &note("no"))), ErrorCode::PatientInTrash);
+    assert_eq!(code(c.update_note(&n1.id, &note("no"))), ErrorCode::PatientInTrash);
     c.purge_trash(PW, &[], &[a.clone()]).unwrap();
     let left: i64 = c
         .with_db(|db| Ok(db.conn().query_row("SELECT count(*) FROM patient_notes", [], |r| r.get(0)).unwrap()))
@@ -1773,4 +1775,30 @@ fn ogni_comando_ha_la_sua_simulazione_e_viceversa() {
     assert!(unknown.is_empty(), "comandi chiamati da commands.ts ma non registrati: {unknown:?}");
     let unused: Vec<_> = handlers.iter().filter(|h| !called.contains(h)).collect();
     assert!(unused.is_empty(), "comandi registrati ma mai chiamati da commands.ts: {unused:?}");
+}
+
+
+#[test]
+fn scheda_con_anamnesi_e_richiami_via_comandi() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let a = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    assert_eq!(c.get_patient(&a).unwrap().anamnesis.allergies, "");
+    let f = AnamnesisFields { allergies: "Lattice", conditions: "", medications: "Cardioaspirina", clinical_notes: "" };
+    let saved = c.save_anamnesis(&a, &f).unwrap();
+    assert_eq!(saved.allergies, "Lattice");
+    // arriva con la scheda (stesso VIEW_PATIENT)
+    let p = c.get_patient(&a).unwrap();
+    assert_eq!((p.anamnesis.allergies.as_str(), p.anamnesis.medications.as_str()), ("Lattice", "Cardioaspirina"));
+    assert_eq!(code(c.save_anamnesis(&a, &AnamnesisFields { clinical_notes: &"x".repeat(10_001), ..f })), ErrorCode::InvalidInput);
+
+    let today: String = c.with_db(|db| Ok(db.conn().query_row("SELECT date('now','localtime')", [], |r| r.get(0)).unwrap())).unwrap();
+    let next: String = c.with_db(|db| Ok(db.conn().query_row("SELECT date('now','localtime','+10 days')", [], |r| r.get(0)).unwrap())).unwrap();
+    c.add_note(&a, &NoteFields { visit_date: &today, reason: "Igiene", next_visit_date: Some(&next), ..Default::default() }).unwrap();
+    let r = c.list_recalls().unwrap();
+    assert_eq!((r.len(), r[0].patient_id.as_str(), r[0].next_visit_date.as_str()), (1, a.as_str(), next.as_str()));
+    c.lock().unwrap();
+    assert_eq!(code(c.list_recalls()), ErrorCode::Locked);
+    assert_eq!(code(c.save_anamnesis(&a, &f)), ErrorCode::Locked);
+    fs::remove_dir_all(dir).ok();
 }

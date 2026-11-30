@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "./api/commands";
-import type { FontScale, Preferences, Theme } from "./api/types";
+import type { FontScale, PatientTab, Preferences, Theme } from "./api/types";
 
 const SCALE: Record<FontScale, string> = { normal: "1", large: "1.15" };
 const CHANGED = "mednagement:preferences";
@@ -32,6 +32,23 @@ export async function applySavedPreferences() {
     preferencesChanged(p);
   } catch {
     // preferenze non leggibili: valori di serie
+  }
+}
+
+/** Tab della scheda del paziente da aprire (l'ultima consultata). */
+export function savedPatientTab(): PatientTab {
+  return current?.patientTab ?? "overview";
+}
+
+/** Ricorda la tab consultata (in `preferences.json`). Se non si salva, pazienza: è comodità. */
+export async function savePatientTab(tab: PatientTab) {
+  if (!current || current.patientTab === tab) return;
+  const next = { ...current, patientTab: tab };
+  current = next;
+  try {
+    current = await api.setPreferences(next);
+  } catch {
+    // non essenziale
   }
 }
 

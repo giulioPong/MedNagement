@@ -25,7 +25,7 @@
 
 use crate::crypto::{self, hex, CryptoError, EncryptedInfo, KdfParams, Keys};
 use crate::db::{
-    new_uuid, Db, DbError, DocumentRecord, NewDocument, PatientNote, PatientRecord, PurgeReport, PurgeScope, CATEGORY_TAGS,
+    new_uuid, Anamnesis, Db, DbError, DocumentRecord, NewDocument, PatientNote, PatientRecord, PurgeReport, PurgeScope, CATEGORY_TAGS,
 };
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;

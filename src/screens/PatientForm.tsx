@@ -10,7 +10,6 @@ interface Values {
   /** ISO; `""` se vuota, `null` se il testo scritto non è una data valida. */
   birthDate: string | null;
   fiscalCode: string;
-  notes: string;
   phone: string;
   email: string;
   address: string;
@@ -55,7 +54,6 @@ export function PatientForm(props: {
     firstName: props.patient?.firstName ?? "",
     birthDate: props.patient?.birthDate ?? "",
     fiscalCode: props.patient?.fiscalCode ?? "",
-    notes: props.patient?.notes ?? "",
     phone: props.patient?.phone ?? "",
     email: props.patient?.email ?? "",
     address: props.patient?.address ?? "",
@@ -98,7 +96,6 @@ export function PatientForm(props: {
           lastName: values.lastName.trim(),
           birthDate,
           fiscalCode,
-          notes: values.notes,
           phone,
           email,
           address,
@@ -221,12 +218,6 @@ export function PatientForm(props: {
             placeholder="Via Roma 12, 00100 Roma"
           />
         </div>
-        {editing && (
-          <div className="field wide">
-            <label htmlFor="pf-notes">Note</label>
-            <textarea id="pf-notes" rows={5} value={v.notes} onChange={(e) => set("notes")(e.target.value)} maxLength={10000} />
-          </div>
-        )}
 
         <div className="wide" aria-live="assertive">
           {error && (

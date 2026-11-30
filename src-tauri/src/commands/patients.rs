@@ -43,20 +43,55 @@ impl AppCore {
         })
     }
 
-    // ───── note veloci ─────
+    // ───── diario clinico e visite ─────
 
     pub fn list_notes(&self, patient_id: &str) -> Res<Vec<PatientNoteDto>> {
         Ok(self.with_db(|db| db.list_notes(patient_id))?.into_iter().map(Into::into).collect())
     }
 
-    pub fn add_note(&self, patient_id: &str, body: &str) -> Res<PatientNoteDto> {
-        check_len(body, crate::db::MAX_NOTE_CHARS)?;
-        Ok(self.with_db(|db| db.add_note(patient_id, body))?.into())
+    fn check_note(f: &NoteFields) -> Res<()> {
+        check_len(f.body, crate::db::MAX_NOTE_CHARS)?;
+        check_len(f.reason, crate::db::MAX_REASON_CHARS)?;
+        if f.document_ids.len() > crate::db::MAX_NOTE_DOCUMENTS {
+            return Err(CommandError::invalid("Troppi documenti collegati a una sola visita."));
+        }
+        Ok(())
     }
 
-    pub fn update_note(&self, note_id: &str, body: &str) -> Res<PatientNoteDto> {
-        check_len(body, crate::db::MAX_NOTE_CHARS)?;
-        Ok(self.with_db(|db| db.update_note(note_id, body))?.into())
+    pub fn add_note(&self, patient_id: &str, f: &NoteFields) -> Res<PatientNoteDto> {
+        Self::check_note(f)?;
+        Ok(self.with_db(|db| db.add_note(patient_id, f))?.into())
+    }
+
+    pub fn update_note(&self, note_id: &str, f: &NoteFields) -> Res<PatientNoteDto> {
+        Self::check_note(f)?;
+        Ok(self.with_db(|db| db.update_note(note_id, f))?.into())
+    }
+
+    /// Richiami in scadenza per la pagina iniziale.
+    pub fn list_recalls(&self) -> Res<Vec<RecallDto>> {
+        Ok(self
+            .with_db(|db| db.list_recalls())?
+            .into_iter()
+            .map(|r| RecallDto {
+                patient_id: r.patient_id,
+                first_name: r.first_name,
+                last_name: r.last_name,
+                birth_date: r.birth_date,
+                next_visit_date: r.next_visit_date,
+                reason: r.reason,
+            })
+            .collect())
+    }
+
+    // ───── anamnesi ─────
+
+    pub fn save_anamnesis(&self, patient_id: &str, f: &AnamnesisFields) -> Res<AnamnesisDto> {
+        for text in [f.allergies, f.conditions, f.medications] {
+            check_len(text, crate::db::MAX_ANAMNESIS_FIELD_CHARS)?;
+        }
+        check_len(f.clinical_notes, crate::db::MAX_CLINICAL_NOTES_CHARS)?;
+        Ok(self.with_db(|db| db.save_anamnesis(patient_id, f))?.into())
     }
 
     pub fn delete_note(&self, note_id: &str) -> Res<()> {
@@ -66,7 +101,6 @@ impl AppCore {
     pub(super) fn check_patient_fields(f: &PatientFields) -> Res<()> {
         check_len(f.first_name, MAX_NAME_CHARS)?;
         check_len(f.last_name, MAX_NAME_CHARS)?;
-        check_len(f.notes, MAX_NOTES_CHARS)?;
         if let Some(cf) = f.fiscal_code {
             check_len(cf, 32)?;
         }
@@ -92,6 +126,7 @@ impl AppCore {
         let mut g = self.lock_session();
         let s = g.as_mut().ok_or_else(CommandError::locked)?;
         let p = s.db.get_patient(id)?;
+        let anamnesis = s.db.get_anamnesis(&p.id)?;
         let now = Instant::now();
         let recent = s.views.get(&p.id).is_some_and(|t| now.duration_since(*t) < self.view_audit_interval);
         if !recent {
@@ -104,8 +139,8 @@ impl AppCore {
         }
         Ok(PatientDto {
             id: p.id, first_name: p.first_name, last_name: p.last_name, birth_date: p.birth_date,
-            fiscal_code: p.fiscal_code, notes: p.notes, created_at: p.created_at, in_trash: p.deleted_at.is_some(),
-            phone: p.phone, email: p.email, address: p.address,
+            fiscal_code: p.fiscal_code, created_at: p.created_at, in_trash: p.deleted_at.is_some(),
+            phone: p.phone, email: p.email, address: p.address, anamnesis: anamnesis.into(),
         })
     }
 

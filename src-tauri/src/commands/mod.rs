@@ -32,7 +32,7 @@
 pub mod tauri_api;
 
 use crate::crypto::{CryptoError, KdfParams, KeyStore, Keys};
-use crate::db::{AuditCheckpoint, Db, DbError, DocumentRecord, PatientFields, PurgeScope};
+use crate::db::{AuditCheckpoint, Db, DbError, DocumentRecord, AnamnesisFields, NoteFields, PatientFields, PurgeScope};
 use crate::storage::{Storage, StorageError, UploadRequest};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -74,7 +74,6 @@ pub const MAX_FILES_PER_UPLOAD: usize = 5000;
 pub const MAX_UPLOAD_BATCH_BYTES: u64 = 20 * 1024 * 1024 * 1024;
 const MAX_DIR_DEPTH: usize = 10;
 const MAX_NAME_CHARS: usize = 100;
-const MAX_NOTES_CHARS: usize = 10_000;
 const ORPHAN_MIN_AGE: Duration = Duration::from_secs(300);
 const THROTTLE_FREE_ATTEMPTS: u32 = 5;
 const THROTTLE_BASE_SECS: u64 = 30;

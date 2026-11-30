@@ -4,13 +4,29 @@ import { pickFiles } from "../api/dialogs";
 import { useSafeSavePath } from "../components/useSafeSavePath";
 import { DownloadIcon, TagBadge, TagPicker, TrashIcon } from "../components/DocTag";
 import { CopyValue } from "../components/CopyValue";
-import { QuickNotes } from "../components/QuickNotes";
-import { CATEGORY_TAGS, type CategoryTag, type CommandError, type DocumentInfo, type Patient, type UploadReport } from "../api/types";
+import { AllergyBanner, AnamnesisPanel } from "../components/Anamnesis";
+import { ClinicalDiary } from "../components/ClinicalDiary";
+import {
+  CATEGORY_TAGS,
+  type CategoryTag,
+  type CommandError,
+  type DocumentInfo,
+  type Patient,
+  type PatientTab,
+  type UploadReport,
+} from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { DocumentViewer } from "../components/DocumentViewer";
 import { UploadDialog } from "../components/UploadDialog";
 import { useFileDrop } from "../components/useFileDrop";
 import { formatAge, formatBytes, formatDate } from "../format";
+import { savedPatientTab, savePatientTab } from "../preferences";
+
+const TABS: { id: PatientTab; label: string }[] = [
+  { id: "overview", label: "Panoramica" },
+  { id: "diary", label: "Diario clinico" },
+  { id: "documents", label: "Documenti" },
+];
 
 type DocSort = "newest" | "oldest" | "name" | "category" | "largest";
 const DOC_SORT_KEY = "mednagement.documentSort";
@@ -65,8 +81,9 @@ function kindOf(mime: string): string {
 type Feedback = { tone: "info" | "warning" | "danger"; text: string; items?: string[]; undo?: () => void };
 
 /**
- * Scheda del paziente: dati, documenti per categoria, export. Aprirla registra
- * VIEW_PATIENT (una volta ogni 5 minuti per paziente, lo decide Rust).
+ * Scheda del paziente: intestazione fissa (nome, azioni, allergie) e tre tab: Panoramica
+ * (dati e anamnesi), Diario clinico (visite) e Documenti. Si riapre sull'ultima tab usata.
+ * Aprirla registra VIEW_PATIENT (una volta ogni 5 minuti per paziente, lo decide Rust).
  */
 export function PatientScreen(props: {
   id: string;
@@ -81,10 +98,11 @@ export function PatientScreen(props: {
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState<"export" | "delete" | "restore" | null>(null);
-  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const [viewer, setViewer] = useState<{ docs: DocumentInfo[]; index: number } | null>(null);
+  const [tab, setTab] = useState<PatientTab>(savedPatientTab);
   const [pendingPaths, setPendingPaths] = useState<string[] | null>(null);
   const savePath = useSafeSavePath();
-  const overlayOpen = confirmDelete || viewerIndex !== null || pendingPaths !== null || savePath.dialog !== null;
+  const overlayOpen = confirmDelete || viewer !== null || pendingPaths !== null || savePath.dialog !== null;
   const { hovering } = useFileDrop(patient !== null && !patient.inTrash && !overlayOpen, setPendingPaths);
 
   const load = useCallback(async () => {
@@ -136,6 +154,21 @@ export function PatientScreen(props: {
     }
   }
 
+  function chooseTab(t: PatientTab) {
+    setTab(t);
+    void savePatientTab(t);
+  }
+
+  function tabKeys(e: React.KeyboardEvent) {
+    const i = TABS.findIndex((t) => t.id === tab);
+    const next = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1 : null;
+    if (next === null) return;
+    e.preventDefault();
+    const t = TABS[(next + TABS.length) % TABS.length].id;
+    chooseTab(t);
+    document.getElementById(`tab-${t}`)?.focus();
+  }
+
   async function exportZip() {
     if (!patient) return;
     const dest = await savePath.pick(`${patient.lastName}_${patient.firstName}.zip`.replace(/\s+/g, "_"), "zip", "archivio ZIP");
@@ -146,7 +179,7 @@ export function PatientScreen(props: {
       const r = await api.exportPatientZip(patient.id, dest);
       setFeedback({
         tone: "warning",
-        text: `Esportata in ${dest} la scheda completa (anagrafica, note e diario clinico, file 00_Scheda_paziente) ${
+        text: `Esportata in ${dest} la scheda completa (anagrafica, anamnesi e diario clinico, file 00_Scheda_paziente) ${
           r.documents === 0
             ? "senza documenti"
             : r.documents === 1
@@ -169,6 +202,7 @@ export function PatientScreen(props: {
   async function uploaded(r: UploadReport) {
     setPendingPaths(null);
     await load();
+    setTab("documents");
     const ok = r.uploaded.length;
     const text =
       r.failed.length === 0
@@ -294,36 +328,10 @@ export function PatientScreen(props: {
           <h1>
             {patient.lastName} {patient.firstName}
           </h1>
-          <dl className="facts">
-            <div>
-              <dt>Nascita</dt>
-              <dd>
-                {formatDate(patient.birthDate)}, {formatAge(patient.birthDate)}
-              </dd>
-            </div>
-            <div>
-              <dt>Codice fiscale</dt>
-              <dd className={patient.fiscalCode ? "mono-ish" : "unset"}>{patient.fiscalCode ?? "non indicato"}</dd>
-            </div>
-            <div>
-              <dt>Cellulare</dt>
-              <dd className={patient.phone ? undefined : "unset"}>
-                {patient.phone ? <CopyValue value={patient.phone} label="Cellulare" /> : "non indicato"}
-              </dd>
-            </div>
-            <div>
-              <dt>Email</dt>
-              <dd className={patient.email ? undefined : "unset"}>
-                {patient.email ? <CopyValue value={patient.email} label="Email" /> : "non indicata"}
-              </dd>
-            </div>
-            <div className="fact-wide">
-              <dt>Indirizzo</dt>
-              <dd className={patient.address ? undefined : "unset"}>
-                {patient.address ? <CopyValue value={patient.address} label="Indirizzo" /> : "non indicato"}
-              </dd>
-            </div>
-          </dl>
+          <p className="patient-sub">
+            {formatDate(patient.birthDate)}, {formatAge(patient.birthDate)}
+            {patient.fiscalCode && <span className="mono-ish"> · {patient.fiscalCode}</span>}
+          </p>
         </div>
         {!patient.inTrash && (
           <div className="patient-actions">
@@ -335,7 +343,7 @@ export function PatientScreen(props: {
               className="button"
               onClick={exportZip}
               disabled={busy !== null}
-              title="Scheda completa (anagrafica, note, diario clinico) e documenti: per le richieste di accesso o portabilità dei dati"
+              title="Scheda completa (anagrafica, anamnesi, diario clinico) e documenti: per le richieste di accesso o portabilità dei dati"
             >
               {busy === "export" && <span className="spinner" aria-hidden="true" />}
               Esporta in ZIP
@@ -347,14 +355,7 @@ export function PatientScreen(props: {
         )}
       </header>
 
-      {patient.notes.trim() !== "" && (
-        <section className="notes" aria-label="Note">
-          <h2>Note</h2>
-          <p>{patient.notes}</p>
-        </section>
-      )}
-
-      <QuickNotes key={patient.id} patientId={patient.id} readOnly={patient.inTrash} />
+      <AllergyBanner allergies={patient.anamnesis.allergies} />
 
       {feedback && (
         <div className={`callout ${feedback.tone}`} role="status">
@@ -381,9 +382,88 @@ export function PatientScreen(props: {
         </div>
       )}
 
+      <div className="patient-tabs" role="tablist" aria-label="Sezioni della scheda" onKeyDown={tabKeys}>
+        {TABS.map((t) => (
+          <button
+            key={t.id}
+            id={`tab-${t.id}`}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            aria-controls={`panel-${t.id}`}
+            tabIndex={tab === t.id ? 0 : -1}
+            className={tab === t.id ? "patient-tab on" : "patient-tab"}
+            onClick={() => chooseTab(t.id)}
+          >
+            {t.label}
+            {t.id === "documents" && <span className="count">{docs.length}</span>}
+          </button>
+        ))}
+      </div>
+
+      {tab === "overview" && (
+        <div className="tab-panel" role="tabpanel" id="panel-overview" aria-labelledby="tab-overview">
+          <section className="personal" aria-labelledby="personal-title">
+            <h2 id="personal-title">Dati anagrafici</h2>
+            <dl className="facts">
+              <div>
+                <dt>Nascita</dt>
+                <dd>
+                  {formatDate(patient.birthDate)}, {formatAge(patient.birthDate)}
+                </dd>
+              </div>
+              <div>
+                <dt>Codice fiscale</dt>
+                <dd className={patient.fiscalCode ? "mono-ish" : "unset"}>{patient.fiscalCode ?? "non indicato"}</dd>
+              </div>
+              <div>
+                <dt>Cellulare</dt>
+                <dd className={patient.phone ? undefined : "unset"}>
+                  {patient.phone ? <CopyValue value={patient.phone} label="Cellulare" /> : "non indicato"}
+                </dd>
+              </div>
+              <div>
+                <dt>Email</dt>
+                <dd className={patient.email ? undefined : "unset"}>
+                  {patient.email ? <CopyValue value={patient.email} label="Email" /> : "non indicata"}
+                </dd>
+              </div>
+              <div className="fact-wide">
+                <dt>Indirizzo</dt>
+                <dd className={patient.address ? undefined : "unset"}>
+                  {patient.address ? <CopyValue value={patient.address} label="Indirizzo" /> : "non indicato"}
+                </dd>
+              </div>
+            </dl>
+          </section>
+          <AnamnesisPanel
+            patientId={patient.id}
+            value={patient.anamnesis}
+            readOnly={patient.inTrash}
+            onSaved={(a) => setPatient((p) => (p ? { ...p, anamnesis: a } : p))}
+          />
+        </div>
+      )}
+
+      {tab === "diary" && (
+        <div className="tab-panel" role="tabpanel" id="panel-diary" aria-labelledby="tab-diary">
+          <ClinicalDiary
+            key={patient.id}
+            patientId={patient.id}
+            readOnly={patient.inTrash}
+            docs={docs}
+            onOpenDocuments={(list, index) => setViewer({ docs: list, index })}
+          />
+        </div>
+      )}
+
+      {tab === "documents" && (
+      <div className="tab-panel" role="tabpanel" id="panel-documents" aria-labelledby="tab-documents">
       <section className="documents" aria-labelledby="docs-title">
         <div className="docs-head">
-          <h2 id="docs-title">Documenti</h2>
+          <h2 id="docs-title" className="visually-hidden">
+            Documenti
+          </h2>
           {!patient.inTrash && (
             <button type="button" className="button primary" onClick={chooseFiles}>
               Aggiungi documenti
@@ -433,7 +513,7 @@ export function PatientScreen(props: {
                   <button
                     type="button"
                     className="doc-open"
-                    onClick={() => setViewerIndex(i)}
+                    onClick={() => setViewer({ docs: shown, index: i })}
                     aria-label={`Apri ${d.originalFilename}`}
                   >
                     <span className="doc-name">{d.originalFilename}</span>
@@ -480,6 +560,8 @@ export function PatientScreen(props: {
           </>
         )}
       </section>
+      </div>
+      )}
 
       {hovering && (
         <div className="drop-overlay" aria-hidden="true">
@@ -500,8 +582,13 @@ export function PatientScreen(props: {
         />
       )}
 
-      {viewerIndex !== null && shown[viewerIndex] && (
-        <DocumentViewer docs={shown} index={viewerIndex} onIndex={setViewerIndex} onClose={() => setViewerIndex(null)} />
+      {viewer && viewer.docs[viewer.index] && (
+        <DocumentViewer
+          docs={viewer.docs}
+          index={viewer.index}
+          onIndex={(index) => setViewer((v) => (v ? { ...v, index } : v))}
+          onClose={() => setViewer(null)}
+        />
       )}
 
       {confirmDelete && (

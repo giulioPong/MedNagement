@@ -276,6 +276,8 @@ impl Db {
                 Some(Some(_)) => return Err(DbError::PatientInTrash),
                 Some(None) => {}
             }
+            // i collegamenti alle visite del vecchio paziente non valgono più
+            c.execute("DELETE FROM note_documents WHERE document_id = ?1", params![doc_id])?;
             c.execute("UPDATE documents SET patient_id = ?1 WHERE id = ?2", params![new_patient_id, doc_id])?;
             self.audit_append(c, "REASSIGN_DOCUMENT", Some(doc_id), Some(&format!("from={old};to={new_patient_id}")))
         })
