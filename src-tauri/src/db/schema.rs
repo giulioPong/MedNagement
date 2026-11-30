@@ -2,7 +2,8 @@
 
 use super::*;
 
-pub(super) const MIGRATIONS: &[&str] = &[MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4];
+pub(super) const MIGRATIONS: &[&str] =
+    &[MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4, MIGRATION_V5, MIGRATION_V6];
 
 /// MIGRATION_V1 è congelata: il test `migration_v1_congelata` fallisce se cambia. Un DB già
 /// creato non la rieseguirebbe, quindi ogni modifica allo schema va in una MIGRATION_V2.
@@ -12,7 +13,28 @@ pub(super) const MIGRATIONS: &[&str] = &[MIGRATION_V1, MIGRATION_V2, MIGRATION_V
 #[cfg(test)]
 pub(super) const FROZEN_V1_SHA256: Option<&str> = Some("93cdd6bb6a844075d879909f932bee50ed34d9200845af5e0bc1b5fe0861a6b4");
 
-pub const CATEGORY_TAGS: [&str; 6] = ["Panoramica", "Endorale", "Scan 3D", "Consenso", "Preventivo", "Altro"];
+/// Categorie dei documenti, nell'ordine mostrato nell'interfaccia: lo stesso di
+/// `CATEGORY_TAGS` in `src/api/types.ts` (lo controlla un test). L'ordine si può cambiare
+/// liberamente; nel registro va il codice di `category_code`.
+pub const CATEGORY_TAGS: [&str; 8] =
+    ["Panoramica", "Endorale", "Scan 3D", "Foto", "Consenso", "Preventivo", "Documenti cartacei", "Altro"];
+
+/// Codice stabile di una categoria nel registro degli accessi (UPDATE_DOCUMENT `from`/`to`:
+/// i dettagli dell'audit ammettono solo cifre e ID). I codici già usati NON SI CAMBIANO: una
+/// categoria nuova prende il primo libero.
+pub fn category_code(tag: &str) -> Option<u8> {
+    Some(match tag {
+        "Panoramica" => 0,
+        "Endorale" => 1,
+        "Scan 3D" => 2,
+        "Consenso" => 3,
+        "Preventivo" => 4,
+        "Altro" => 5,
+        "Foto" => 6,
+        "Documenti cartacei" => 7,
+        _ => return None,
+    })
+}
 
 pub(super) const MIGRATION_V1: &str = r#"
 -- ───────── PAZIENTI ─────────
@@ -144,6 +166,56 @@ CREATE TABLE patient_notes (
     updated_at  TEXT
 );
 CREATE INDEX patient_notes_by_patient ON patient_notes(patient_id, created_at);
+"#;
+
+/// V5: indirizzo del paziente e due categorie nuove (Foto, Documenti cartacei). Le categorie
+/// stanno in un CHECK della tabella `documents` (V1) che SQLite non sa modificare: la tabella
+/// si ricostruisce identica, cambiando solo quel vincolo, e si copia tutto. Nessuna tabella
+/// fa riferimento a `documents`, quindi l'operazione è sicura anche con le foreign key attive.
+pub(super) const MIGRATION_V5: &str = r#"
+ALTER TABLE patients ADD COLUMN address TEXT
+    CHECK (address IS NULL OR length(address) BETWEEN 3 AND 300);
+
+CREATE TABLE documents_v5 (
+    id                TEXT PRIMARY KEY NOT NULL CHECK (id GLOB
+        '[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f]-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]'),
+    patient_id        TEXT NOT NULL REFERENCES patients(id) ON DELETE RESTRICT,
+    original_filename TEXT NOT NULL CHECK (length(trim(original_filename)) > 0),
+    mime_type         TEXT NOT NULL,
+    category_tag      TEXT NOT NULL DEFAULT 'Altro'
+        CHECK (category_tag IN ('Panoramica','Endorale','Scan 3D','Consenso','Preventivo','Altro',
+                                'Foto','Documenti cartacei')),
+    encrypted_path    TEXT NOT NULL CHECK (encrypted_path = id || '.enc'),
+    size_bytes        INTEGER NOT NULL CHECK (size_bytes >= 0),
+    sha256            TEXT NOT NULL CHECK (length(sha256) = 64 AND sha256 NOT GLOB '*[^0-9a-f]*'),
+    created_at        TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    deleted_at        TEXT,
+    trashed_with_patient INTEGER NOT NULL DEFAULT 0
+        CHECK (trashed_with_patient IN (0,1) AND (trashed_with_patient = 0 OR deleted_at IS NOT NULL))
+);
+INSERT INTO documents_v5 (id, patient_id, original_filename, mime_type, category_tag, encrypted_path,
+                          size_bytes, sha256, created_at, deleted_at, trashed_with_patient)
+    SELECT id, patient_id, original_filename, mime_type, category_tag, encrypted_path,
+           size_bytes, sha256, created_at, deleted_at, trashed_with_patient
+    FROM documents;
+DROP TABLE documents;
+ALTER TABLE documents_v5 RENAME TO documents;
+CREATE INDEX idx_documents_patient ON documents(patient_id, deleted_at, created_at);
+"#;
+
+/// V6: ultima apertura di ogni scheda in una tabella piccola, invece di ricavarla a ogni
+/// elenco raggruppando tutte le righe VIEW_PATIENT del registro (che cresce per anni). Si
+/// riempie una volta dal registro esistente; poi la aggiorna l'apertura della scheda.
+pub(super) const MIGRATION_V6: &str = r#"
+CREATE TABLE patient_opened (
+    patient_id TEXT PRIMARY KEY NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+    opened_at  TEXT NOT NULL
+) WITHOUT ROWID;
+INSERT INTO patient_opened (patient_id, opened_at)
+    SELECT a.target_id, max(a.timestamp) FROM audit_log a
+    WHERE a.action = 'VIEW_PATIENT' AND a.target_id IN (SELECT id FROM patients)
+    GROUP BY a.target_id;
+CREATE INDEX patient_opened_at ON patient_opened(opened_at);
 "#;
 
 pub(super) fn migrate(conn: &mut Connection) -> Result<()> {

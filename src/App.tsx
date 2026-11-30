@@ -11,6 +11,7 @@ import { PatientScreen } from "./screens/PatientScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { TrashScreen } from "./screens/TrashScreen";
 import { SessionProvider, useSession } from "./session/SessionContext";
+import { useStudioName } from "./preferences";
 
 type View =
   | { kind: "home" }
@@ -37,6 +38,7 @@ function sectionOf(v: View): Section {
 /** Interfaccia dell'archivio aperto. Ricreata da zero a ogni sblocco (key = sessionKey). */
 function UnlockedApp() {
   const { lock, pendingRecoveryKey, confirmRecoveryKey } = useSession();
+  const studioName = useStudioName();
   const [view, setView] = useState<View>({ kind: "home" });
   const [query, setQuery] = useState(""); // resta tornando dalla scheda alla ricerca
   const [focusSearch, setFocusSearch] = useState(0); // cambia → la ricerca prende il focus
@@ -115,7 +117,10 @@ function UnlockedApp() {
         Salta al contenuto
       </a>
       <header className="topbar">
-        <span className="brand">MedNagement</span>
+        <span className="brand">
+          MedNagement
+          {studioName && <span className="brand-studio">{studioName}</span>}
+        </span>
         <nav aria-label="Sezioni">
           {SECTIONS.map((s) => (
             <button

@@ -3,6 +3,7 @@ import type { CommandError } from "../api/types";
 import { useSession } from "../session/SessionContext";
 import { Notices } from "../components/Notices";
 import { formatRecoveryInput, recoveryInputLength, RECOVERY_KEY_CHARS } from "../recovery";
+import { useStudioName } from "../preferences";
 
 const MIN_CHARS = 10;
 
@@ -102,6 +103,7 @@ export function LockScreen({ mode: initialMode }: { mode: "setup" | "unlock" }) 
     }
   }
 
+  const studioName = useStudioName();
   const blocked = secondsLeft > 0;
   return (
     <div className="lock">
@@ -109,6 +111,7 @@ export function LockScreen({ mode: initialMode }: { mode: "setup" | "unlock" }) 
         <Notices />
         {mode === "unlock" ? (
           <>
+            {studioName && <p className="lock-studio">{studioName}</p>}
             <h1>MedNagement</h1>
             <p className="lead">Inserisci la password per aprire le schede dei pazienti.</p>
           </>

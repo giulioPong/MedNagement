@@ -67,9 +67,9 @@ impl AuditCheckpoint {
     }
 }
 
-/// Verifica l'intera catena in streaming (una riga alla volta in memoria). Non parte dal
-/// checkpoint: le righe precedenti potrebbero essere state alterate dopo, e ricalcolare
-/// l'HMAC di decine di migliaia di righe richiede pochi millisecondi.
+/// Verifica l'intera catena in streaming (una riga alla volta in memoria). È il controllo
+/// completo: scopre anche le alterazioni di righe vecchie. Per lo sblocco quotidiano c'è
+/// `verify_chain_since_checkpoint`, che controlla solo le righe nuove.
 pub(super) fn verify_chain(conn: &Connection, key: &[u8; 32], cp: Option<&AuditCheckpoint>) -> Result<u64> {
     let bad = |row_id: Option<i64>, reason: String| Err(DbError::AuditTampered { row_id, reason });
     let mut stmt = conn.prepare(
@@ -116,6 +116,57 @@ pub(super) fn verify_chain(conn: &Connection, key: &[u8; 32], cp: Option<&AuditC
         if cp.last_id > 0 && hash_at_checkpoint.as_deref() != Some(cp.last_hash.as_str()) {
             return bad(Some(cp.last_id), "il log non coincide con il checkpoint".into());
         }
+    }
+    Ok(prev_id as u64)
+}
+
+/// Controllo rapido: parte dal checkpoint (firmato con HMAC, quindi non falsificabile senza
+/// la chiave), verifica che la riga del checkpoint sia ancora quella e poi ricalcola l'HMAC
+/// solo delle righe successive. Scopre troncamenti e alterazioni delle righe nuove; le
+/// alterazioni di righe più vecchie le scopre il controllo completo (`verify_chain`), che va
+/// fatto periodicamente. Restituisce l'ultimo id del registro.
+pub(super) fn verify_chain_since_checkpoint(conn: &Connection, key: &[u8; 32], cp: &AuditCheckpoint) -> Result<u64> {
+    let bad = |row_id: Option<i64>, reason: String| Err(DbError::AuditTampered { row_id, reason });
+    if checkpoint_mac(key, cp.last_id, &cp.last_hash) != cp.mac {
+        return bad(None, "checkpoint non valido".into());
+    }
+    if cp.last_id <= 0 {
+        return verify_chain(conn, key, Some(cp));
+    }
+    let mut stmt = conn.prepare(
+        "SELECT id, timestamp, actor, action, target_id, details, prev_hash, row_hash
+         FROM audit_log WHERE id >= ?1 ORDER BY id",
+    )?;
+    let mut rows = stmt.query(params![cp.last_id])?;
+    let mut expected_prev = String::new();
+    let mut prev_id = cp.last_id - 1;
+    while let Some(r) = rows.next()? {
+        let id: i64 = r.get(0)?;
+        let (ts, actor, action): (String, String, String) = (r.get(1)?, r.get(2)?, r.get(3)?);
+        let (target, details): (Option<String>, Option<String>) = (r.get(4)?, r.get(5)?);
+        let (prev_hash, row_hash): (String, String) = (r.get(6)?, r.get(7)?);
+        if id != prev_id + 1 {
+            return bad(Some(id), format!("numerazione interrotta prima della riga {id}"));
+        }
+        if id == cp.last_id {
+            if row_hash != cp.last_hash {
+                return bad(Some(id), "il log non coincide con il checkpoint".into());
+            }
+        } else if prev_hash != expected_prev {
+            return bad(Some(id), format!("catena spezzata alla riga {id}"));
+        }
+        let m = audit_mac(key, id, &ts, &actor, &action, target.as_deref(), details.as_deref(), &prev_hash);
+        if m != row_hash {
+            return bad(Some(id), format!("contenuto della riga {id} alterato"));
+        }
+        expected_prev = row_hash;
+        prev_id = id;
+    }
+    if prev_id < cp.last_id {
+        return bad(
+            Some(prev_id + 1),
+            format!("log troncato: il checkpoint arriva alla riga {}, il log alla {prev_id}", cp.last_id),
+        );
     }
     Ok(prev_id as u64)
 }
@@ -197,6 +248,11 @@ impl Db {
 
     pub fn verify_audit_chain(&self, checkpoint: Option<&AuditCheckpoint>) -> Result<u64> {
         verify_chain(&self.conn, &self.audit_key, checkpoint)
+    }
+
+    /// Controllo rapido dal checkpoint in poi (vedi `verify_chain_since_checkpoint`).
+    pub fn verify_audit_since_checkpoint(&self, checkpoint: &AuditCheckpoint) -> Result<u64> {
+        verify_chain_since_checkpoint(&self.conn, &self.audit_key, checkpoint)
     }
 
     pub fn audit_checkpoint(&self) -> Result<AuditCheckpoint> {

@@ -26,7 +26,7 @@ function PencilIcon() {
 const isSubmitKey = (e: KeyboardEvent) => e.key === "Enter" && (e.ctrlKey || e.metaKey);
 
 /**
- * Note veloci della scheda: promemoria datati (telefonate, controlli, cose da ricordare),
+ * Diario clinico della scheda: annotazioni datate (visite, telefonate, controlli da fissare),
  * dalla più recente. Diverse dalle "Note" anagrafiche (allergie, protesi) che stanno nei dati.
  * Nella scheda nel cestino si leggono soltanto.
  */
@@ -90,18 +90,18 @@ export function QuickNotes({ patientId, readOnly }: { patientId: string; readOnl
 
   return (
     <section className="quick-notes" aria-labelledby="qn-title">
-      <h2 id="qn-title">Note veloci</h2>
+      <h2 id="qn-title">Diario clinico</h2>
       {!readOnly && (
         <form className="qn-new" onSubmit={add}>
           <label htmlFor="qn-text" className="visually-hidden">
-            Nuova nota
+            Nuova annotazione nel diario clinico
           </label>
           <textarea
             id="qn-text"
             rows={2}
             value={draft}
             maxLength={MAX_CHARS}
-            placeholder="Scrivi una nota: una telefonata, un controllo da fissare, qualcosa da ricordare…"
+            placeholder="Scrivi un'annotazione: una visita, una telefonata, un controllo da fissare…"
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
               if (isSubmitKey(e)) {
@@ -114,7 +114,7 @@ export function QuickNotes({ patientId, readOnly }: { patientId: string; readOnl
             <span className="hint">Ctrl+Invio per salvare</span>
             <button type="submit" className="button primary" disabled={busy || !draft.trim()}>
               {busy && !editing && <span className="spinner" aria-hidden="true" />}
-              Aggiungi nota
+              Aggiungi al diario
             </button>
           </div>
         </form>
@@ -124,7 +124,7 @@ export function QuickNotes({ patientId, readOnly }: { patientId: string; readOnl
           {error}
         </p>
       )}
-      {notes && notes.length === 0 && <p className="empty">Nessuna nota.</p>}
+      {notes && notes.length === 0 && <p className="empty">Il diario clinico è vuoto.</p>}
       {notes && notes.length > 0 && (
         <ul className="qn-list">
           {notes.map((n) => (
@@ -139,7 +139,7 @@ export function QuickNotes({ patientId, readOnly }: { patientId: string; readOnl
                       className="icon-button small"
                       onClick={() => setEditing({ id: n.id, body: n.body })}
                       disabled={busy}
-                      aria-label="Modifica la nota"
+                      aria-label="Modifica l'annotazione"
                       title="Modifica"
                     >
                       <PencilIcon />
@@ -149,7 +149,7 @@ export function QuickNotes({ patientId, readOnly }: { patientId: string; readOnl
                       className="icon-button small danger"
                       onClick={() => setConfirmDelete(n)}
                       disabled={busy}
-                      aria-label="Elimina la nota"
+                      aria-label="Elimina l'annotazione"
                       title="Elimina"
                     >
                       <TrashIcon />
@@ -160,7 +160,7 @@ export function QuickNotes({ patientId, readOnly }: { patientId: string; readOnl
               {editing?.id === n.id ? (
                 <div className="qn-edit">
                   <label htmlFor={`qn-edit-${n.id}`} className="visually-hidden">
-                    Testo della nota
+                    Testo dell'annotazione
                   </label>
                   <textarea
                     id={`qn-edit-${n.id}`}
@@ -197,15 +197,15 @@ export function QuickNotes({ patientId, readOnly }: { patientId: string; readOnl
       )}
       {confirmDelete && (
         <ConfirmDialog
-          title="Eliminare la nota?"
-          confirmLabel="Elimina la nota"
+          title="Eliminare l'annotazione?"
+          confirmLabel="Elimina l'annotazione"
           tone="danger"
           busy={busy}
           onConfirm={() => remove(confirmDelete)}
           onCancel={() => setConfirmDelete(null)}
         >
           <p className="qn-preview">{confirmDelete.body}</p>
-          <p>La nota viene eliminata definitivamente.</p>
+          <p>L'annotazione viene eliminata definitivamente dal diario clinico.</p>
         </ConfirmDialog>
       )}
     </section>

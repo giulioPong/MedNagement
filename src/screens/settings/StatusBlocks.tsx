@@ -111,11 +111,19 @@ export function AuditStatusBlock() {
     <div className="audit-status" aria-live="polite">
       {status &&
         (status.ok ? (
-          <p className="status-badge ok">
-            <span aria-hidden="true">✓</span> Registro integro
-            {status.events !== null && `, ${status.events.toLocaleString("it-IT")} operazioni verificate`} (
-            {formatDateTime(status.checkedAtMs)}).
-          </p>
+          <div className="audit-ok">
+            <p className="status-badge ok">
+              <span aria-hidden="true">✓</span> Registro integro
+              {status.events !== null && `, ${status.events.toLocaleString("it-IT")} operazioni`} (
+              {formatDateTime(status.checkedAtMs)}).
+            </p>
+            <p className="hint">
+              {status.full
+                ? "Controllate tutte le operazioni."
+                : "All'apertura si controllano le operazioni nuove; il controllo completo si ripete ogni settimana."}
+              {status.fullCheckAtMs !== null && ` Ultimo controllo completo: ${formatDateTime(status.fullCheckAtMs)}.`}
+            </p>
+          </div>
         ) : (
           <p className="callout danger" role="alert">
             Registro non integro: {status.message ?? "verifica non riuscita"} (verifica del{" "}

@@ -13,7 +13,7 @@
 //! Win+L, cambio utente e sospensione, vedi `session_watcher`),
 //! `upload-progress` e `import-progress` `{ done, total }` e `backup-error` `{ message }` (archivio bloccato,
 //! ma checkpoint o snapshot non salvati: va mostrato un avviso), `maintenance-report`
-//! (esito della manutenzione dopo lo sblocco: `failedFiles > 0` va segnalato) e
+//! (esito della manutenzione dopo lo sblocco) e
 //! `maintenance-error` `{ message }`.
 //!
 //! Upload: il frontend NON legge i file in JavaScript. Ottiene i percorsi dal drag-and-drop
@@ -100,17 +100,13 @@ fn log_command(command: &'static str, elapsed: Duration, err: Option<&CommandErr
     }
 }
 
-/// Dopo ogni sblocco: quarantena orfani e purge del cestino, senza bloccare nessuno.
+/// Dopo ogni sblocco: quarantena degli orfani, senza bloccare nessuno.
 /// L'esito arriva al frontend come evento; un blocco nel frattempo non è un errore.
 fn spawn_maintenance(app: AppHandle, core: Arc<AppCore>) {
     tauri::async_runtime::spawn_blocking(move || match core.maintenance() {
         Ok(report) => {
             tracing::info!(
                 quarantined = report.quarantined_files,
-                purged_documents = report.purged_documents,
-                purged_patients = report.purged_patients,
-                failed = report.failed_files,
-                deferred = report.deferred_files,
                 interrupted = report.interrupted,
                 already_running = report.already_running,
                 "manutenzione"
@@ -205,17 +201,16 @@ pub async fn create_patient(
     fiscal_code: Option<String>,
     phone: Option<String>,
     email: Option<String>,
+    address: Option<String>,
 ) -> Res<String> {
     let core = core.inner().clone();
     blocking("create_patient", move || {
-        core.create_patient_with_contacts(
-            &first_name,
-            &last_name,
-            &birth_date,
-            fiscal_code.as_deref(),
-            phone.as_deref(),
-            email.as_deref(),
-        )
+        core.create_patient(&PatientFields {
+            phone: phone.as_deref(),
+            email: email.as_deref(),
+            address: address.as_deref(),
+            ..PatientFields::new(&first_name, &last_name, &birth_date, fiscal_code.as_deref())
+        })
     })
     .await
 }
@@ -231,18 +226,19 @@ pub async fn update_patient(
     notes: String,
     phone: Option<String>,
     email: Option<String>,
+    address: Option<String>,
 ) -> Res<()> {
     let core = core.inner().clone();
     blocking("update_patient", move || {
         core.update_patient(
             &id,
-            &first_name,
-            &last_name,
-            &birth_date,
-            fiscal_code.as_deref(),
-            &notes,
-            phone.as_deref(),
-            email.as_deref(),
+            &PatientFields {
+                notes: &notes,
+                phone: phone.as_deref(),
+                email: email.as_deref(),
+                address: address.as_deref(),
+                ..PatientFields::new(&first_name, &last_name, &birth_date, fiscal_code.as_deref())
+            },
         )
     })
     .await
@@ -707,7 +703,6 @@ pub fn run() {
     };
 
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {

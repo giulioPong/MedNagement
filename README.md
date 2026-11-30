@@ -31,8 +31,8 @@ In uno studio dentistico le radiografie finiscono spesso in cartelle sparse, i c
 
 | | |
 |---|---|
-| 🗂️ **Schede dei pazienti** | Elenco ordinabile (più recenti, aperte di recente, cognome, età) e ricerca istantanea per cognome, nome o codice fiscale. Dati anagrafici, cellulare ed email (si copiano con un clic) e note veloci datate. |
-| 🩻 **Documenti** | Trascina file o intere cartelle nella scheda. Categorie: Panoramica, Endorale, Scan 3D, Consenso, Preventivo, Altro. |
+| 🗂️ **Schede dei pazienti** | Elenco ordinabile (più recenti, aperte di recente, cognome, età) e ricerca istantanea per cognome, nome o codice fiscale. Dati anagrafici, cellulare, email e indirizzo (si copiano con un clic) e diario clinico con annotazioni datate. Il nome dello studio compare nella schermata iniziale. |
+| 🩻 **Documenti** | Trascina file o intere cartelle nella scheda. Categorie colorate: Panoramica, Endorale, Scan 3D, Foto, Consenso, Preventivo, Documenti cartacei, Altro. |
 | 🔍 **Anteprima** | Visualizzatore a tutto schermo, a fondo scuro come un negatoscopio: zoom, negativo, luminosità, contrasto. JPEG, PNG, WebP, GIF, BMP, PDF e anche **TIFF e DICOM**, convertiti al volo in memoria (finestra DICOM, MONOCHROME1, TIFF a 16 bit). |
 | 📦 **Importazione dello storico** | Importazione guidata di un archivio esistente organizzato in cartelle, con anteprima prima di scrivere e senza doppioni se la si ripete. |
 | 🗑️ **Cestino** | Tutto si ripristina in qualsiasi momento. Nulla si elimina da solo: la documentazione clinica va conservata per anni. L'eliminazione definitiva è manuale, con conferma e password. |

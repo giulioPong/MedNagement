@@ -65,9 +65,11 @@ export interface Patient {
   phone: string | null;
   /** Email, facoltativa. */
   email: string | null;
+  /** Indirizzo su una riga, facoltativo. */
+  address: string | null;
 }
 
-/** Nota veloce della scheda. */
+/** Annotazione del diario clinico della scheda. */
 export interface PatientNote {
   id: string;
   patientId: string;
@@ -76,7 +78,17 @@ export interface PatientNote {
   updatedAt: string | null;
 }
 
-export const CATEGORY_TAGS = ["Panoramica", "Endorale", "Scan 3D", "Consenso", "Preventivo", "Altro"] as const;
+/** Ordine mostrato nell'interfaccia; uguale a `CATEGORY_TAGS` in schema.rs (lo controlla un test Rust). */
+export const CATEGORY_TAGS = [
+  "Panoramica",
+  "Endorale",
+  "Scan 3D",
+  "Foto",
+  "Consenso",
+  "Preventivo",
+  "Documenti cartacei",
+  "Altro",
+] as const;
 export type CategoryTag = (typeof CATEGORY_TAGS)[number];
 
 export interface DocumentInfo {
@@ -142,6 +154,8 @@ export interface Preferences {
   /** Controllo degli aggiornamenti dopo lo sblocco (una richiesta a GitHub). */
   checkUpdatesOnStart: boolean;
   theme: Theme;
+  /** Nome dello studio, mostrato nella schermata iniziale e in alto ("" = non impostato). */
+  studioName: string;
 }
 
 export interface UpdateInfo {
@@ -169,7 +183,12 @@ export interface AuditStatus {
   ok: boolean;
   message: string | null;
   checkedAtMs: number;
+  /** Righe del registro. */
   events: number | null;
+  /** `true`: controllate tutte le righe; `false`: solo le nuove dopo il checkpoint. */
+  full: boolean;
+  /** Ultimo controllo completo riuscito. */
+  fullCheckAtMs: number | null;
 }
 
 export interface SystemInfo {
@@ -233,13 +252,8 @@ export interface AuditExportResult {
 }
 
 export interface MaintenanceReport {
+  /** File senza riga nel database spostati in quarantena. */
   quarantinedFiles: number;
-  purgedDocuments: number;
-  purgedPatients: number;
-  /** File del cestino scaduto non rimossi: si ritenta al prossimo sblocco. */
-  failedFiles: number;
-  /** Eliminazioni decise ma con il file ancora da sistemare: si completa al prossimo giro. */
-  deferredFiles: number;
   /** Interrotta dal blocco dell'archivio. */
   interrupted: boolean;
   /** Un'altra manutenzione era già in corso. */

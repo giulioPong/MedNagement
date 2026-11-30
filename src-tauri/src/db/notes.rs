@@ -10,10 +10,10 @@ pub const MAX_NOTE_CHARS: usize = 5000;
 fn clean_body(body: &str) -> Result<&str> {
     let body = body.trim();
     if body.is_empty() {
-        return Err(DbError::InvalidInput("la nota è vuota"));
+        return Err(DbError::InvalidInput("l'annotazione è vuota"));
     }
     if body.chars().count() > MAX_NOTE_CHARS {
-        return Err(DbError::InvalidInput("nota troppo lunga"));
+        return Err(DbError::InvalidInput("annotazione troppo lunga"));
     }
     Ok(body)
 }

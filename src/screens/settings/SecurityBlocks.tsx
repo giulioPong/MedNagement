@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "../../api/commands";
 import { IDLE_TIMEOUT_CHOICES, type CommandError, type FontScale, type Preferences, type Theme } from "../../api/types";
-import { applyFontScale, applyTheme } from "../../preferences";
+import { applyFontScale, applyTheme, preferencesChanged } from "../../preferences";
 
 const idleLabel = (m: number) => (m === 0 ? "Mai" : `${m} minuti`);
 
@@ -27,7 +27,9 @@ export function PreferencesBlock() {
     setSaved(null);
     apply(next);
     try {
-      setPrefs(await api.setPreferences(next));
+      const savedPrefs = await api.setPreferences(next);
+      setPrefs(savedPrefs);
+      preferencesChanged(savedPrefs);
       setSaved(what);
     } catch (e) {
       setPrefs(prev);
@@ -126,6 +128,83 @@ export function PreferencesBlock() {
         )}
         {saved && <p className="saved-note">Salvato: {saved}</p>}
       </div>
+    </section>
+  );
+}
+
+/** Nome dello studio: compare nella schermata della password e nella barra in alto. */
+export function StudioBlock() {
+  const [prefs, setPrefs] = useState<Preferences | null>(null);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    api.getPreferences().then(
+      (p) => {
+        setPrefs(p);
+        setName(p.studioName);
+      },
+      (e: CommandError) => setError(e.message),
+    );
+  }, []);
+
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    if (!prefs) return;
+    setBusy(true);
+    setError(null);
+    setSaved(false);
+    try {
+      // le altre preferenze si rileggono: potrebbero essere cambiate nell'altro riquadro
+      const latest = await api.getPreferences();
+      const p = await api.setPreferences({ ...latest, studioName: name });
+      setPrefs(p);
+      setName(p.studioName);
+      preferencesChanged(p);
+      setSaved(true);
+    } catch (err) {
+      setError((err as CommandError).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="settings-block" aria-labelledby="studio-title">
+      <h2 id="studio-title">Studio</h2>
+      <p>Il nome dello studio compare nella schermata della password e in alto, accanto a MedNagement.</p>
+      <form className="stack narrow" onSubmit={save} noValidate>
+        <div className="field">
+          <label htmlFor="studio-name">Nome dello studio</label>
+          <input
+            id="studio-name"
+            type="text"
+            value={name}
+            maxLength={80}
+            placeholder="Studio Dentistico Rossi"
+            onChange={(e) => {
+              setName(e.target.value);
+              setSaved(false);
+            }}
+          />
+        </div>
+        <div aria-live="polite">
+          {error && (
+            <p className="callout danger" role="alert">
+              {error}
+            </p>
+          )}
+          {saved && <p className="saved-note">Salvato.</p>}
+        </div>
+        <div>
+          <button type="submit" className="button primary" disabled={busy || !prefs || name === prefs.studioName}>
+            {busy && <span className="spinner" aria-hidden="true" />}
+            Salva il nome
+          </button>
+        </div>
+      </form>
     </section>
   );
 }

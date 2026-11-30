@@ -14,11 +14,11 @@ const state = { initialized: !params.has("nuovo"), unlocked: false, failures: 0 
 
 const now = new Date().toISOString();
 const patients: Patient[] = [
-  { id: "p1", firstName: "Mario", lastName: "Rossi", birthDate: "1958-03-14", fiscalCode: "RSSMRA58C14H501X", notes: "Allergia alla penicillina.\nPortatore di protesi mobile superiore.", createdAt: now, inTrash: false, phone: null, email: null },
-  { id: "p2", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", notes: "", createdAt: now, inTrash: false, phone: null, email: null },
-  { id: "p3", firstName: "Giovanni", lastName: "Esposito", birthDate: "1990-06-21", fiscalCode: null, notes: "", createdAt: now, inTrash: false, phone: null, email: null },
-  { id: "p4", firstName: "Francesca", lastName: "Romano", birthDate: "2011-01-30", fiscalCode: null, notes: "", createdAt: now, inTrash: false, phone: null, email: null },
-  { id: "p5", firstName: "Luca", lastName: "Rossini", birthDate: "1985-09-09", fiscalCode: null, notes: "", createdAt: now, inTrash: false, phone: null, email: null },
+  { id: "p1", firstName: "Mario", lastName: "Rossi", birthDate: "1958-03-14", fiscalCode: "RSSMRA58C14H501X", notes: "Allergia alla penicillina.\nPortatore di protesi mobile superiore.", createdAt: now, inTrash: false, phone: null, email: null, address: null },
+  { id: "p2", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", notes: "", createdAt: now, inTrash: false, phone: null, email: null, address: null },
+  { id: "p3", firstName: "Giovanni", lastName: "Esposito", birthDate: "1990-06-21", fiscalCode: null, notes: "", createdAt: now, inTrash: false, phone: null, email: null, address: null },
+  { id: "p4", firstName: "Francesca", lastName: "Romano", birthDate: "2011-01-30", fiscalCode: null, notes: "", createdAt: now, inTrash: false, phone: null, email: null, address: null },
+  { id: "p5", firstName: "Luca", lastName: "Rossini", birthDate: "1985-09-09", fiscalCode: null, notes: "", createdAt: now, inTrash: false, phone: null, email: null, address: null },
 ];
 
 const doc = (id: string, patientId: string, name: string, mime: string, tag: DocumentInfo["categoryTag"], size: number, date: string): DocumentInfo => ({
@@ -37,7 +37,7 @@ const documents: DocumentInfo[] = [
 
 // cestino simulato: quando è stata cestinata la scheda (e se i documenti erano andati con lei)
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
-Object.assign(patients.find((p) => p.id === "p1")!, { phone: "+39 333 123 4567", email: "mario.rossi@example.it" });
+Object.assign(patients.find((p) => p.id === "p1")!, { phone: "+39 333 123 4567", email: "mario.rossi@example.it", address: "Via Roma 12, 00100 Roma" });
 // date di apertura delle schede diverse, per vedere gli ordinamenti dell'elenco
 for (const [id, days] of [["p1", 400], ["p2", 120], ["p3", 30], ["p4", 5], ["p5", 60]] as const) {
   patients.find((p) => p.id === id)!.createdAt = daysAgo(days);
@@ -45,22 +45,25 @@ for (const [id, days] of [["p1", 400], ["p2", 120], ["p3", 30], ["p4", 5], ["p5"
 const trashedAt = new Map<string, string>();
 const withPatient = new Set<string>();
 // vecchia scheda di De Luca con lo stesso codice fiscale della scheda attiva p2: conflitto al ripristino
-patients.push({ id: "p9", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", notes: "", createdAt: now, inTrash: true, phone: null, email: null });
+patients.push({ id: "p9", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", notes: "", createdAt: now, inTrash: true, phone: null, email: null, address: null });
 trashedAt.set("p9", daysAgo(3));
-patients.push({ id: "p8", firstName: "Paolo", lastName: "Gallo", birthDate: "1949-07-07", fiscalCode: null, notes: "", createdAt: now, inTrash: true, phone: null, email: null });
+patients.push({ id: "p8", firstName: "Paolo", lastName: "Gallo", birthDate: "1949-07-07", fiscalCode: null, notes: "", createdAt: now, inTrash: true, phone: null, email: null, address: null });
 trashedAt.set("p8", daysAgo(12));
 documents.push(doc("d8", "p8", "Panoramica 2019.jpg", "image/jpeg", "Panoramica", 2_100_000, "2019-04-02T09:00:00Z"));
 documents[documents.length - 1].deletedAt = daysAgo(12);
 withPatient.add("d8");
 documents.find((d) => d.id === "d3")!.deletedAt = daysAgo(25);
 
-const prefs = { idleTimeoutMinutes: 15, fontScale: "normal" as "normal" | "large", checkUpdatesOnStart: true, theme: "dark" as "dark" | "light" };
+const prefs = { idleTimeoutMinutes: 15, fontScale: "normal" as "normal" | "large", checkUpdatesOnStart: true, theme: "dark" as "dark" | "light", studioName: "" };
 const notes: { id: string; patientId: string; body: string; createdAt: string; updatedAt: string | null }[] = [
   { id: "n1", patientId: "p1", body: "Ha chiamato per spostare il controllo: richiamare lunedì.", createdAt: daysAgo(2), updatedAt: null },
   { id: "n2", patientId: "p1", body: "Preventivo impianto consegnato, aspetta di parlarne in famiglia.", createdAt: daysAgo(20), updatedAt: null },
 ];
 const opened = new Map<string, string>([["p2", daysAgo(1)], ["p1", daysAgo(3)]]);
-const audit = { ok: true, message: null as string | null, checkedAtMs: Date.now() - 40 * 60_000, events: 1287 };
+const audit = {
+  ok: true, message: null as string | null, checkedAtMs: Date.now() - 40 * 60_000, events: 1287,
+  full: false, fullCheckAtMs: Date.now() - 3 * 86_400_000 as number | null,
+};
 const quarantine = [
   { name: "7c9e6679-7425-40de-944b-e07fc1f90ae7.enc", encryptedBytes: 2_310_000, modifiedMs: Date.now() - 5 * 86_400_000, kind: "jpg", readable: true },
   { name: "16fd2706-8baf-433b-82eb-8c7fada847da.enc", encryptedBytes: 190_000, modifiedMs: Date.now() - 5 * 86_400_000, kind: "pdf", readable: true },
@@ -142,6 +145,7 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
         firstName: String(a.firstName), lastName: String(a.lastName), birthDate: String(a.birthDate),
         fiscalCode, notes: "", createdAt: new Date().toISOString(), inTrash: false,
         phone: (a.phone as string | null) || null, email: (a.email as string | null) || null,
+        address: (a.address as string | null) || null,
       };
       patients.push(p);
       return p.id as T;
@@ -152,6 +156,7 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       Object.assign(p, {
         firstName: a.firstName, lastName: a.lastName, birthDate: a.birthDate, fiscalCode, notes: a.notes,
         phone: (a.phone as string | null) || null, email: (a.email as string | null) || null,
+        address: (a.address as string | null) || null,
       });
       return ok;
     }
@@ -280,6 +285,14 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       d.categoryTag = a.category as DocumentInfo["categoryTag"];
       return ok;
     }
+    case "reassign_document": {
+      const d = documents.find((x) => x.id === a.docId) ?? fail("NOT_FOUND", "Elemento non trovato.");
+      if (!patients.some((p) => p.id === a.newPatientId && !p.inTrash)) fail("NOT_FOUND", "Elemento non trovato.");
+      d.patientId = String(a.newPatientId);
+      return ok;
+    }
+    case "run_maintenance":
+      return { quarantinedFiles: 0, interrupted: false, alreadyRunning: false } as T;
     case "export_patient_zip": {
       const list = documents.filter((d) => d.patientId === a.patientId && !d.deletedAt);
       if (!String(a.destPath).toLowerCase().endsWith(".zip")) fail("INVALID_INPUT", "Il file di destinazione deve avere estensione .zip.");
@@ -325,9 +338,11 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
     case "verify_audit_now":
       await wait(500);
       audit.checkedAtMs = Date.now();
+      audit.full = true;
+      audit.fullCheckAtMs = audit.checkedAtMs;
       return { ...audit } as T;
     case "system_info":
-      return { appVersion: "0.1.0", schemaVersion: 4, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" } as T;
+      return { appVersion: "0.1.0", schemaVersion: 6, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" } as T;
     case "verify_archive": {
       const list = documents;
       for (let i = 1; i <= list.length; i++) {
@@ -419,7 +434,7 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       const p = findPatient(a.patientId);
       if (p.inTrash) fail("PATIENT_IN_TRASH", "Il paziente è nel cestino.");
       const body = String(a.body ?? "").trim();
-      if (!body) fail("INVALID_INPUT", "Dato non valido: la nota è vuota.");
+      if (!body) fail("INVALID_INPUT", "Dato non valido: l'annotazione è vuota.");
       const n = { id: `n${Date.now()}`, patientId: p.id, body, createdAt: new Date().toISOString(), updatedAt: null };
       notes.push(n);
       return { ...n } as T;
@@ -427,7 +442,7 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
     case "update_note": {
       const n = notes.find((x) => x.id === a.noteId) ?? fail("NOT_FOUND", "Elemento non trovato.");
       const body = String(a.body ?? "").trim();
-      if (!body) fail("INVALID_INPUT", "Dato non valido: la nota è vuota.");
+      if (!body) fail("INVALID_INPUT", "Dato non valido: l'annotazione è vuota.");
       Object.assign(n, { body, updatedAt: new Date().toISOString() });
       return { ...n } as T;
     }

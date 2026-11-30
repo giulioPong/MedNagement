@@ -12,6 +12,48 @@ import { UploadDialog } from "../components/UploadDialog";
 import { useFileDrop } from "../components/useFileDrop";
 import { formatAge, formatBytes, formatDate } from "../format";
 
+type DocSort = "newest" | "oldest" | "name" | "category" | "largest";
+const DOC_SORT_KEY = "mednagement.documentSort";
+const DOC_SORTS: { id: DocSort; label: string }[] = [
+  { id: "newest", label: "Più recenti" },
+  { id: "oldest", label: "Meno recenti" },
+  { id: "name", label: "Nome (A-Z)" },
+  { id: "category", label: "Categoria" },
+  { id: "largest", label: "Più grandi" },
+];
+
+function loadDocSort(): DocSort {
+  try {
+    const v = localStorage.getItem(DOC_SORT_KEY);
+    if (DOC_SORTS.some((s) => s.id === v)) return v as DocSort;
+  } catch {
+    // archiviazione del browser non disponibile: si usa l'ordine di serie
+  }
+  return "newest";
+}
+
+const byName = new Intl.Collator("it", { sensitivity: "base", numeric: true });
+const newestFirst = (a: DocumentInfo, b: DocumentInfo) => b.createdAt.localeCompare(a.createdAt);
+
+/** Documenti nell'ordine scelto; a parità, i più recenti prima. */
+function sortDocuments(docs: DocumentInfo[], sort: DocSort): DocumentInfo[] {
+  const out = [...docs];
+  switch (sort) {
+    case "newest":
+      return out.sort(newestFirst);
+    case "oldest":
+      return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    case "name":
+      return out.sort((a, b) => byName.compare(a.originalFilename, b.originalFilename) || newestFirst(a, b));
+    case "category":
+      return out.sort(
+        (a, b) => CATEGORY_TAGS.indexOf(a.categoryTag) - CATEGORY_TAGS.indexOf(b.categoryTag) || newestFirst(a, b),
+      );
+    case "largest":
+      return out.sort((a, b) => b.sizeBytes - a.sizeBytes || newestFirst(a, b));
+  }
+}
+
 function kindOf(mime: string): string {
   if (mime.startsWith("image/")) return "Immagine";
   if (mime === "application/pdf") return "PDF";
@@ -34,6 +76,7 @@ export function PatientScreen(props: {
   const [patient, setPatient] = useState<Patient | null>(null);
   const [docs, setDocs] = useState<DocumentInfo[]>([]);
   const [filter, setFilter] = useState<CategoryTag | "Tutti">("Tutti");
+  const [docSort, setDocSort] = useState<DocSort>(loadDocSort);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -79,7 +122,19 @@ export function PatientScreen(props: {
   useEffect(() => {
     if (filter !== "Tutti" && !counts.has(filter)) setFilter("Tutti");
   }, [counts, filter]);
-  const shown = filter === "Tutti" ? docs : docs.filter((d) => d.categoryTag === filter);
+  const shown = useMemo(
+    () => sortDocuments(filter === "Tutti" ? docs : docs.filter((d) => d.categoryTag === filter), docSort),
+    [docs, filter, docSort],
+  );
+
+  function changeDocSort(s: DocSort) {
+    setDocSort(s);
+    try {
+      localStorage.setItem(DOC_SORT_KEY, s);
+    } catch {
+      // non essenziale
+    }
+  }
 
   async function exportZip() {
     if (!patient) return;
@@ -91,7 +146,13 @@ export function PatientScreen(props: {
       const r = await api.exportPatientZip(patient.id, dest);
       setFeedback({
         tone: "warning",
-        text: `Esportati ${r.documents} documenti (${formatBytes(r.plainBytes)}) in ${dest}. Il file ZIP non è protetto da password: conservalo con cura e cancellalo quando non serve più.`,
+        text: `Esportata in ${dest} la scheda completa (anagrafica, note e diario clinico, file 00_Scheda_paziente) ${
+          r.documents === 0
+            ? "senza documenti"
+            : r.documents === 1
+              ? `con 1 documento (${formatBytes(r.plainBytes)})`
+              : `con ${r.documents} documenti (${formatBytes(r.plainBytes)})`
+        }. Il file ZIP non è protetto da password: conservalo con cura e cancellalo quando non serve più.`,
       });
     } catch (e) {
       setFeedback({ tone: "danger", text: (e as CommandError).message });
@@ -256,6 +317,12 @@ export function PatientScreen(props: {
                 {patient.email ? <CopyValue value={patient.email} label="Email" /> : "non indicata"}
               </dd>
             </div>
+            <div className="fact-wide">
+              <dt>Indirizzo</dt>
+              <dd className={patient.address ? undefined : "unset"}>
+                {patient.address ? <CopyValue value={patient.address} label="Indirizzo" /> : "non indicato"}
+              </dd>
+            </div>
           </dl>
         </div>
         {!patient.inTrash && (
@@ -263,7 +330,13 @@ export function PatientScreen(props: {
             <button type="button" className="button" onClick={() => props.onEdit(patient)}>
               Modifica dati
             </button>
-            <button type="button" className="button" onClick={exportZip} disabled={busy !== null || docs.length === 0}>
+            <button
+              type="button"
+              className="button"
+              onClick={exportZip}
+              disabled={busy !== null}
+              title="Scheda completa (anagrafica, note, diario clinico) e documenti: per le richieste di accesso o portabilità dei dati"
+            >
               {busy === "export" && <span className="spinner" aria-hidden="true" />}
               Esporta in ZIP
             </button>
@@ -324,6 +397,7 @@ export function PatientScreen(props: {
           <p className="empty">Nessun documento in questa scheda.</p>
         ) : (
           <>
+            <div className="docs-tools">
             <div className="filters" role="radiogroup" aria-label="Categoria">
               {(["Tutti", ...CATEGORY_TAGS] as const)
                 .filter((t) => t === "Tutti" || counts.has(t))
@@ -339,6 +413,19 @@ export function PatientScreen(props: {
                     {t} <span className="count">{t === "Tutti" ? docs.length : counts.get(t)}</span>
                   </button>
                 ))}
+            </div>
+            {docs.length > 1 && (
+              <label className="sort-select">
+                <span>Ordina per</span>
+                <select value={docSort} onChange={(e) => changeDocSort(e.target.value as DocSort)}>
+                  {DOC_SORTS.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             </div>
             <ul className="doc-list">
               {shown.map((d, i) => (

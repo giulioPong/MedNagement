@@ -1,4 +1,6 @@
 use super::*;
+#[allow(unused_imports)]
+use crate::db::PatientFields;
 
 const PW: &str = "correct horse battery";
 
@@ -19,6 +21,15 @@ fn core_with(idle: Duration) -> (PathBuf, AppCore) {
 }
 fn core() -> (PathBuf, AppCore) {
     core_with(Duration::from_secs(600))
+}
+/// Cartella per gli export, accanto a quella dei dati e fuori da essa (gli export in chiaro
+/// dentro la cartella dei dati sono rifiutati).
+fn outdir(dir: &Path) -> PathBuf {
+    let mut name = dir.as_os_str().to_owned();
+    name.push("-out");
+    let d = PathBuf::from(name);
+    fs::create_dir_all(&d).unwrap();
+    d
 }
 fn s(p: &Path) -> String {
     p.to_string_lossy().into_owned()
@@ -46,7 +57,7 @@ fn flusso_completo_e_sblocco_successivo() {
     assert_eq!(c.status(), Status { initialized: true, unlocked: true, has_recovery: true });
     assert_eq!(code(c.setup_vault(PW)), ErrorCode::AlreadyInitialized);
 
-    let pid = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let f = dir.join("rx.jpg");
     fs::write(&f, data(5000)).unwrap();
     let mut progress = Vec::new();
@@ -61,7 +72,7 @@ fn flusso_completo_e_sblocco_successivo() {
     assert_eq!(&bytes[..], &data(5000)[..]);
     assert_eq!(meta.original_filename, "rx.jpg");
 
-    let zip = dir.join("out.zip");
+    let zip = outdir(&dir).join("out.zip");
     assert_eq!(c.export_patient_zip(&pid, &zip).unwrap().documents, 1);
     assert_eq!(c.get_patient(&pid).unwrap().last_name, "Rossi");
 
@@ -222,12 +233,12 @@ fn limite_di_ricerca_e_validazione_input() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
     for i in 0..105 {
-        c.create_patient(&format!("Prova{i:03}"), "Test", "1990-01-01", None).unwrap();
+        c.create_patient(&PatientFields::new(&format!("Prova{i:03}"), "Test", "1990-01-01", None)).unwrap();
     }
     assert_eq!(c.search_patients("test", 5000).unwrap().len(), 100);
     assert_eq!(c.search_patients("test", 0).unwrap().len(), 1);
-    assert_eq!(code(c.create_patient(&"x".repeat(101), "Test", "1990-01-01", None)), ErrorCode::InvalidInput);
-    assert_eq!(code(c.create_patient("A", "Bbb", "2023-02-30", None)), ErrorCode::InvalidInput);
+    assert_eq!(code(c.create_patient(&PatientFields::new(&"x".repeat(101), "Test", "1990-01-01", None))), ErrorCode::InvalidInput);
+    assert_eq!(code(c.create_patient(&PatientFields::new("A", "Bbb", "2023-02-30", None))), ErrorCode::InvalidInput);
     let long = "a".repeat(10_000);
     assert!(c.search_patients(&long, 10).is_ok()); // la query viene troncata, non rifiutata
     fs::remove_dir_all(dir).ok();
@@ -237,8 +248,8 @@ fn limite_di_ricerca_e_validazione_input() {
 fn codice_fiscale_duplicato_riporta_l_id_esistente() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
-    let a = c.create_patient("Mario", "Rossi", "1980-05-12", Some("RSSMRA80E12A944X")).unwrap();
-    let e = c.create_patient("Altro", "Paziente", "1990-01-01", Some("rssmra80e12a944x")).unwrap_err();
+    let a = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", Some("RSSMRA80E12A944X"))).unwrap();
+    let e = c.create_patient(&PatientFields::new("Altro", "Paziente", "1990-01-01", Some("rssmra80e12a944x"))).unwrap_err();
     assert_eq!(e.code, ErrorCode::DuplicateFiscalCode);
     assert_eq!(e.detail.as_deref(), Some(a.as_str()));
     fs::remove_dir_all(dir).ok();
@@ -248,7 +259,7 @@ fn codice_fiscale_duplicato_riporta_l_id_esistente() {
 fn upload_di_cartelle_con_esclusioni_e_errori_per_file() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
-    let pid = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let root = dir.join("storico");
     fs::create_dir_all(root.join("2019/endorali")).unwrap();
     fs::write(root.join("pano.png"), data(3000)).unwrap();
@@ -296,7 +307,7 @@ fn upload_di_cartelle_con_esclusioni_e_errori_per_file() {
 fn upload_si_ferma_se_l_archivio_si_blocca_a_meta() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
-    let pid = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let root = dir.join("lotto");
     fs::create_dir_all(&root).unwrap();
     for i in 0..4 {
@@ -369,7 +380,7 @@ fn viewer_rispetta_il_limite() {
         .with_kdf_params(KdfParams { m_kib: 8, t: 2, p: 1 })
         .with_viewer_limit(1000);
     c.setup_vault(PW).unwrap();
-    let pid = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let (small, big) = (dir.join("piccolo.jpg"), dir.join("grande.stl"));
     fs::write(&small, data(900)).unwrap();
     fs::write(&big, data(5000)).unwrap();
@@ -388,27 +399,43 @@ fn viewer_rispetta_il_limite() {
 fn export_valida_la_destinazione() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
-    let pid = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let f = dir.join("a.jpg");
     fs::write(&f, data(500)).unwrap();
     c.upload_documents(&pid, &[s(&f)], "Altro", |_, _| {}).unwrap();
 
-    assert_eq!(code(c.export_patient_zip(&pid, &dir.join("a.txt"))), ErrorCode::InvalidInput);
-    assert_eq!(code(c.export_patient_zip(&pid, &dir.join("manca/a.zip"))), ErrorCode::InvalidInput);
-    assert_eq!(code(c.export_patient_zip(&pid, &dir.join("vault").join("a.zip"))), ErrorCode::InvalidInput); // dentro il vault
-    assert_eq!(code(c.export_patient_zip(&pid, &dir.join("vault").join("tmp").join("a.zip"))), ErrorCode::InvalidInput);
-    let ok = dir.join("export.ZIP");
+    let out = outdir(&dir);
+    assert_eq!(code(c.export_patient_zip(&pid, &out.join("a.txt"))), ErrorCode::InvalidInput);
+    assert_eq!(code(c.export_patient_zip(&pid, &out.join("manca/a.zip"))), ErrorCode::InvalidInput);
+    // tutta la cartella dei dati è vietata, non solo il vault: finirebbe nel backup notturno
+    fs::create_dir_all(dir.join("logs")).unwrap();
+    fs::create_dir_all(dir.join("backup-staging")).unwrap();
+    for inside in [
+        dir.join("a.zip"),
+        dir.join("vault").join("a.zip"),
+        dir.join("vault").join("tmp").join("a.zip"),
+        dir.join("logs").join("a.zip"),
+        dir.join("backup-staging").join("a.zip"),
+        dir.join("vault").join("..").join("a.zip"),
+    ] {
+        assert_eq!(code(c.export_patient_zip(&pid, &inside)), ErrorCode::InvalidInput, "{inside:?}");
+        assert!(!inside.exists());
+    }
+    assert_eq!(code(c.export_document(&c.list_documents(&pid, None).unwrap()[0].id, &dir.join("logs").join("a.jpg"))), ErrorCode::InvalidInput);
+    assert_eq!(code(c.export_logs(&dir.join("backup-staging").join("x.zip"))), ErrorCode::InvalidInput);
+    let ok = out.join("export.ZIP");
     assert!(c.export_patient_zip(&pid, &ok).is_ok());
     assert_eq!(code(c.export_patient_zip(&pid, &ok)), ErrorCode::AlreadyExists);
     fs::remove_dir_all(dir).ok();
+    fs::remove_dir_all(out).ok();
 }
 
 #[test]
 fn cestino_ripristino_e_riassegnazione_via_comandi() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
-    let a = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
-    let b = c.create_patient("Luca", "Bianchi", "1975-01-02", None).unwrap();
+    let a = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let b = c.create_patient(&PatientFields::new("Luca", "Bianchi", "1975-01-02", None)).unwrap();
     let f = dir.join("a.jpg");
     fs::write(&f, data(300)).unwrap();
     c.upload_documents(&a, &[s(&f)], "Altro", |_, _| {}).unwrap();
@@ -428,28 +455,26 @@ fn cestino_ripristino_e_riassegnazione_via_comandi() {
 }
 
 #[test]
-fn manutenzione_elimina_il_cestino_scaduto_solo_se_attivata() {
+fn manutenzione_non_svuota_mai_il_cestino() {
     let (dir, c) = core();
-    let c = c.with_trash_retention(Some(30));
     c.setup_vault(PW).unwrap();
-    let pid = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let f = dir.join("a.jpg");
     fs::write(&f, data(300)).unwrap();
     c.upload_documents(&pid, &[s(&f)], "Altro", |_, _| {}).unwrap();
     let id = c.list_documents(&pid, None).unwrap()[0].id.clone();
-    assert_eq!(c.maintenance().unwrap(), MaintenanceReport::default()); // nulla di scaduto
     c.delete_document(&id).unwrap();
-    assert_eq!(c.maintenance().unwrap(), MaintenanceReport::default()); // cestinato da poco
 
+    // anche dopo anni nel cestino, solo l'utente lo elimina (con la password)
     let keys = c.storage.unlock(PW).unwrap();
     let db = Db::open(&c.db_path, &keys, "t").unwrap();
     db.conn()
-        .execute("UPDATE documents SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ','now','-40 days')", [])
+        .execute("UPDATE documents SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ','now','-4000 days')", [])
         .unwrap();
     drop(db);
-    let r = c.maintenance().unwrap();
-    assert_eq!((r.purged_documents, r.failed_files), (1, 0));
-    assert!(!dir.join("vault").join(format!("{id}.enc")).exists());
+    assert_eq!(c.maintenance().unwrap(), MaintenanceReport::default());
+    assert!(dir.join("vault").join(format!("{id}.enc")).exists());
+    assert_eq!(c.list_trash().unwrap().documents.len(), 1);
     fs::remove_dir_all(dir).ok();
 }
 
@@ -462,11 +487,11 @@ fn snapshot_e_checkpoint_alla_chiusura_della_sessione() {
         .with_kdf_params(KdfParams { m_kib: 8, t: 2, p: 1 })
         .with_snapshot_dir(&staging);
     c.setup_vault(PW).unwrap();
-    c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     c.snapshot_db().unwrap(); // periodico
     assert!(staging.join("gestionale.db").exists());
     assert!(dir.join("vault").join("audit.checkpoint").exists());
-    c.create_patient("Luca", "Bianchi", "1975-01-02", None).unwrap();
+    c.create_patient(&PatientFields::new("Luca", "Bianchi", "1975-01-02", None)).unwrap();
     c.lock().unwrap(); // chiusura: snapshot aggiornato (sostituisce il precedente) e checkpoint
     assert!(!staging.join("gestionale.db.new").exists());
     assert!(dir.join("vault").join("audit.checkpoint").exists());
@@ -483,7 +508,7 @@ fn snapshot_e_checkpoint_alla_chiusura_della_sessione() {
 fn troncamento_del_registro_accessi_segnalato_allo_sblocco() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
-    c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     c.lock().unwrap(); // scrive il checkpoint
     let keys = c.storage.unlock(PW).unwrap();
     {
@@ -542,7 +567,7 @@ fn mime_e_file_ignorati() {
 fn view_patient_registrato_una_volta_per_intervallo_e_sessione() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
-    let pid = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     for _ in 0..5 {
         c.get_patient(&pid).unwrap(); // re-render della scheda
     }
@@ -561,7 +586,7 @@ fn view_patient_registrato_una_volta_per_intervallo_e_sessione() {
         .with_kdf_params(KdfParams { m_kib: 8, t: 2, p: 1 })
         .with_view_audit_interval(Duration::ZERO);
     c.setup_vault(PW).unwrap();
-    let pid = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     c.get_patient(&pid).unwrap();
     c.get_patient(&pid).unwrap();
     assert_eq!(count(&audit_actions(&c), "VIEW_PATIENT"), 2);
@@ -576,7 +601,7 @@ fn checkpoint_scritto_alla_creazione_e_assenza_segnalata() {
     let info = c.setup_vault(PW).unwrap();
     assert!(info.audit_ok);
     assert!(c.checkpoint_path().exists());
-    c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     c.lock().unwrap();
     assert_eq!(c.unlock(PW).unwrap(), UnlockInfo::ok());
     c.lock().unwrap();
@@ -598,10 +623,11 @@ fn read_csv(p: &Path) -> String {
 fn export_audit_csv_contenuto_filtri_e_registrazione() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
-    let pid = c.create_patient("Mario", "Rossi", "1980-05-12", Some("RSSMRA80E12A944X")).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", Some("RSSMRA80E12A944X"))).unwrap();
     c.get_patient(&pid).unwrap();
 
-    let out = dir.join("registro.csv");
+    let od = outdir(&dir);
+    let out = od.join("registro.csv");
     let r = c.export_audit_csv(&out, None, None).unwrap();
     assert_eq!(r.rows, 2); // il CSV non contiene la propria riga EXPORT_AUDIT...
     assert!(r.audit_ok); // ...ma la verifica riportata la include
@@ -620,20 +646,22 @@ fn export_audit_csv_contenuto_filtri_e_registrazione() {
 
     // non sovrascrive, controlla estensione, cartella e vault
     assert_eq!(code(c.export_audit_csv(&out, None, None)), ErrorCode::AlreadyExists);
-    assert_eq!(code(c.export_audit_csv(&dir.join("registro.txt"), None, None)), ErrorCode::InvalidInput);
-    assert_eq!(code(c.export_audit_csv(&dir.join("manca").join("r.csv"), None, None)), ErrorCode::InvalidInput);
+    assert_eq!(code(c.export_audit_csv(&od.join("registro.txt"), None, None)), ErrorCode::InvalidInput);
+    assert_eq!(code(c.export_audit_csv(&od.join("manca").join("r.csv"), None, None)), ErrorCode::InvalidInput);
     assert_eq!(code(c.export_audit_csv(&dir.join("vault").join("r.csv"), None, None)), ErrorCode::InvalidInput);
-    assert_eq!(code(c.export_audit_csv(&dir.join("d.csv"), Some("2026-13-01"), None)), ErrorCode::InvalidInput);
-    assert!(!dir.join("d.csv").exists());
+    assert_eq!(code(c.export_audit_csv(&dir.join("r.csv"), None, None)), ErrorCode::InvalidInput);
+    assert_eq!(code(c.export_audit_csv(&od.join("d.csv"), Some("2026-13-01"), None)), ErrorCode::InvalidInput);
+    assert!(!od.join("d.csv").exists());
 
     // filtro per data: nessuna riga nel futuro, ma il file (solo intestazione) si crea
-    let fut = dir.join("futuro.csv");
+    let fut = od.join("futuro.csv");
     assert_eq!(c.export_audit_csv(&fut, Some("2100-01-01"), None).unwrap().rows, 0);
     assert_eq!(read_csv(&fut).split("\r\n").filter(|l| !l.is_empty()).count(), 1);
 
     c.lock().unwrap();
-    assert_eq!(code(c.export_audit_csv(&dir.join("x.csv"), None, None)), ErrorCode::Locked);
+    assert_eq!(code(c.export_audit_csv(&od.join("x.csv"), None, None)), ErrorCode::Locked);
     fs::remove_dir_all(dir).ok();
+    fs::remove_dir_all(od).ok();
 }
 
 #[test]
@@ -687,7 +715,7 @@ fn una_sessione_nuova_non_raccoglie_i_risultati_della_vecchia() {
     assert!(!c.still_current(epoch));
 
     // upload partito nella vecchia sessione: si ferma al primo controllo, senza lasciare nulla
-    let pid = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let f = dir.join("scan.stl");
     fs::write(&f, data(3000)).unwrap();
     let db = c.heavy_db(&keys).unwrap();
@@ -718,7 +746,7 @@ fn ciclo_completo_backup_e_ripristino() {
         .with_kdf_params(KdfParams { m_kib: 8, t: 2, p: 1 })
         .with_snapshot_dir(&staging);
     c.setup_vault(PW).unwrap();
-    let pid = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let f = dir.join("rx.jpg");
     fs::write(&f, data(7000)).unwrap();
     c.upload_documents(&pid, &[s(&f)], "Panoramica", |_, _| {}).unwrap();
@@ -729,7 +757,7 @@ fn ciclo_completo_backup_e_ripristino() {
 
     // dopo il backup si continua a lavorare: il checkpoint di vault/ diventa più recente
     c.unlock(PW).unwrap();
-    c.create_patient("Luigi", "Verdi", "1970-01-01", None).unwrap();
+    c.create_patient(&PatientFields::new("Luigi", "Verdi", "1970-01-01", None)).unwrap();
     c.lock().unwrap();
     let backup_vault = dir.join("copia-vault");
     fs::create_dir_all(&backup_vault).unwrap();
@@ -812,7 +840,7 @@ fn count_rows(c: &AppCore, sql: &str) -> i64 {
 fn anteprima_import_non_scrive_nulla() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
-    let rossi = c.create_patient("Mario", "ROSSI", "1980-05-12", None).unwrap(); // già in archivio
+    let rossi = c.create_patient(&PatientFields::new("Mario", "ROSSI", "1980-05-12", None)).unwrap(); // già in archivio
     let root = dir.join("storico");
     storico(&root);
     let audit_before = count_rows(&c, "SELECT count(*) FROM audit_log");
@@ -842,7 +870,7 @@ fn anteprima_import_non_scrive_nulla() {
 fn import_crea_abbina_categorizza_e_si_puo_rilanciare() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
-    let rossi = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let rossi = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let root = dir.join("storico");
     storico(&root);
 
@@ -889,9 +917,9 @@ fn import_crea_abbina_categorizza_e_si_puo_rilanciare() {
 fn import_rispetta_cestino_codice_fiscale_e_cartelle_doppie() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
-    let cestinato = c.create_patient("Anna", "Bianchi", "1990-01-01", None).unwrap();
+    let cestinato = c.create_patient(&PatientFields::new("Anna", "Bianchi", "1990-01-01", None)).unwrap();
     c.delete_patient(&cestinato).unwrap();
-    let con_cf = c.create_patient("Luigi", "Verdi", "1970-01-01", Some("VRDLGU70A01H501Z")).unwrap();
+    let con_cf = c.create_patient(&PatientFields::new("Luigi", "Verdi", "1970-01-01", Some("VRDLGU70A01H501Z"))).unwrap();
     let root = dir.join("storico");
     for (folder, file) in [
         ("Bianchi_Anna_1990-01-01", "a.jpg"),
@@ -941,7 +969,7 @@ fn import_interrotto_dal_blocco_si_completa_rilanciandolo() {
 fn anteprima_di_tiff_e_dicom_in_png() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
-    let pid = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let img = image::DynamicImage::ImageLuma16(image::ImageBuffer::from_fn(20, 10, |x, _| image::Luma([x as u16 * 100])));
     let mut tiff = std::io::Cursor::new(Vec::new());
     img.write_to(&mut tiff, image::ImageFormat::Tiff).unwrap();
@@ -973,7 +1001,7 @@ fn anteprima_di_tiff_e_dicom_in_png() {
 fn di_serie_il_cestino_non_si_svuota_da_solo() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
-    let pid = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let f = dir.join("a.jpg");
     fs::write(&f, data(300)).unwrap();
     c.upload_documents(&pid, &[s(&f)], "Altro", |_, _| {}).unwrap();
@@ -996,8 +1024,8 @@ fn di_serie_il_cestino_non_si_svuota_da_solo() {
 fn eliminazione_manuale_dal_cestino_con_password() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
-    let a = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
-    let b = c.create_patient("Anna", "Bianchi", "1975-01-02", None).unwrap();
+    let a = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let b = c.create_patient(&PatientFields::new("Anna", "Bianchi", "1975-01-02", None)).unwrap();
     let mut ids = vec![];
     for (i, p) in [&a, &a, &b, &b].iter().enumerate() {
         let f = dir.join(format!("f{i}.jpg"));
@@ -1062,7 +1090,7 @@ fn una_sola_manutenzione_alla_volta() {
         let _altra = c.maintenance_lock.lock().unwrap(); // una manutenzione già in corso
         let r = c.maintenance().unwrap();
         assert!(r.already_running);
-        assert_eq!(r.purged_documents + r.quarantined_files, 0);
+        assert_eq!(r.quarantined_files, 0);
     }
     let r = c.maintenance().unwrap();
     assert!(!r.already_running && !r.interrupted);
@@ -1081,7 +1109,7 @@ fn chiave_di_recupero_dalla_creazione_al_recupero() {
     let key = info.recovery_key.expect("la chiave si mostra alla creazione");
     assert_eq!(key.len(), 39);
     assert!(c.status().has_recovery);
-    let pid = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let f = dir.join("rx.jpg");
     fs::write(&f, data(3000)).unwrap();
     c.upload_documents(&pid, &[s(&f)], "Panoramica", |_, _| {}).unwrap();
@@ -1157,7 +1185,13 @@ fn preferenze_validate_e_applicate_subito() {
     assert_eq!(c.get_preferences(), Preferences::default());
     assert_eq!(c.get_preferences().idle_timeout_minutes, 15);
     // ad archivio bloccato non si cambiano
-    let p = Preferences { idle_timeout_minutes: 5, font_scale: FontScale::Large, check_updates_on_start: false, theme: Theme::Dark };
+    let p = Preferences {
+        idle_timeout_minutes: 5,
+        font_scale: FontScale::Large,
+        check_updates_on_start: false,
+        theme: Theme::Dark,
+        studio_name: String::new(),
+    };
     assert_eq!(code(c.set_preferences(p.clone())), ErrorCode::Locked);
     c.setup_vault(PW).unwrap();
     assert_eq!(c.set_preferences(p.clone()).unwrap(), p);
@@ -1201,14 +1235,14 @@ fn stato_di_backup_registro_e_sistema() {
 
     let a = c.audit_status().unwrap().expect("verificato allo sblocco");
     assert!(a.ok && a.events.is_some(), "{a:?}");
-    let pid = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     c.get_patient(&pid).unwrap();
     let again = c.verify_audit_now().unwrap();
     assert!(again.ok && again.events.unwrap() > a.events.unwrap());
     assert!(again.checked_at_ms >= a.checked_at_ms);
 
     let info = c.system_info().unwrap();
-    assert_eq!(info.schema_version, 4);
+    assert_eq!(info.schema_version, 6);
     assert_eq!(info.app_version, env!("CARGO_PKG_VERSION"));
     fs::remove_dir_all(dir).ok();
 }
@@ -1217,7 +1251,7 @@ fn stato_di_backup_registro_e_sistema() {
 fn verifica_completa_trova_file_rovinati_e_mancanti() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
-    let pid = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let mut paths = vec![];
     for i in 0..3 {
         let f = dir.join(format!("rx{i}.jpg"));
@@ -1261,8 +1295,8 @@ fn verifica_completa_trova_file_rovinati_e_mancanti() {
 fn quarantena_anteprima_e_reinserimento() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
-    let a = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
-    let b = c.create_patient("Anna", "Bianchi", "1975-01-02", None).unwrap();
+    let a = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let b = c.create_patient(&PatientFields::new("Anna", "Bianchi", "1975-01-02", None)).unwrap();
     let pdf = [b"%PDF-1.4\n".as_slice(), &data(4000)].concat();
     let f = dir.join("consenso.pdf");
     fs::write(&f, &pdf).unwrap();
@@ -1343,12 +1377,12 @@ fn export_dei_log_in_zip() {
 fn elenco_pazienti_ordinato_e_a_pagine() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
-    let a = c.create_patient("Mario", "Rossi", "1950-01-01", None).unwrap();
+    let a = c.create_patient(&PatientFields::new("Mario", "Rossi", "1950-01-01", None)).unwrap();
     std::thread::sleep(Duration::from_millis(5));
-    let b = c.create_patient("Anna", "Bianchi", "1990-06-15", None).unwrap();
+    let b = c.create_patient(&PatientFields::new("Anna", "Bianchi", "1990-06-15", None)).unwrap();
     std::thread::sleep(Duration::from_millis(5));
-    let z = c.create_patient("Luca", "Verdi", "1975-03-03", None).unwrap();
-    let t = c.create_patient("Elena", "Neri", "1980-01-01", None).unwrap();
+    let z = c.create_patient(&PatientFields::new("Luca", "Verdi", "1975-03-03", None)).unwrap();
+    let t = c.create_patient(&PatientFields::new("Elena", "Neri", "1980-01-01", None)).unwrap();
     c.delete_patient(&t).unwrap(); // nel cestino: non compare
     let ids = |sort: &str| c.list_patients(sort, 50, 0).unwrap().items.into_iter().map(|p| p.id).collect::<Vec<_>>();
 
@@ -1375,7 +1409,7 @@ fn elenco_pazienti_ordinato_e_a_pagine() {
 fn download_di_un_solo_documento() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
-    let pid = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let f = dir.join("panoramica.jpg");
     fs::write(&f, data(9000)).unwrap();
     c.upload_documents(&pid, &[s(&f)], "Panoramica", |_, _| {}).unwrap();
@@ -1424,12 +1458,23 @@ fn download_di_un_solo_documento() {
 fn preferenze_blocco_mai_e_tema() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
-    let p = Preferences { idle_timeout_minutes: 0, theme: Theme::Light, ..Preferences::default() };
+    let p = Preferences {
+        idle_timeout_minutes: 0,
+        theme: Theme::Light,
+        studio_name: "  Studio   Dentistico\nRossi ".into(),
+        ..Preferences::default()
+    };
+    let saved = c.set_preferences(p.clone()).unwrap();
+    assert_eq!(saved.studio_name, "Studio Dentistico Rossi", "una riga, spazi puliti");
+    let p = Preferences { studio_name: saved.studio_name.clone(), ..p };
     assert_eq!(c.set_preferences(p.clone()).unwrap(), p);
     assert!(c.keystore.idle_timeout() > Duration::from_secs(100 * 365 * 24 * 3600), "mai = non scade");
     assert!(!c.expire_if_idle().unwrap());
     let back = c.get_preferences();
     assert_eq!((back.idle_timeout_minutes, back.theme), (0, Theme::Light));
+    assert_eq!(c.get_preferences().studio_name, "Studio Dentistico Rossi");
+    let long = Preferences { studio_name: "x".repeat(81), ..Preferences::default() };
+    assert_eq!(code(c.set_preferences(long)), ErrorCode::InvalidInput);
     // un file vecchio, senza tema: scuro di serie
     fs::write(dir.join(PREFERENCES_FILE), r#"{"idleTimeoutMinutes": 10}"#).unwrap();
     assert_eq!(c.get_preferences().theme, Theme::Dark);
@@ -1443,8 +1488,8 @@ fn preferenze_blocco_mai_e_tema() {
 fn note_veloci_aggiunta_modifica_eliminazione() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
-    let a = c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
-    let b = c.create_patient("Anna", "Bianchi", "1975-01-02", None).unwrap();
+    let a = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let b = c.create_patient(&PatientFields::new("Anna", "Bianchi", "1975-01-02", None)).unwrap();
 
     let n1 = c.add_note(&a, "  Controllo tra sei mesi  ").unwrap();
     assert_eq!(n1.body, "Controllo tra sei mesi");
@@ -1493,4 +1538,239 @@ fn note_veloci_aggiunta_modifica_eliminazione() {
         .unwrap();
     assert_eq!(left, 1, "resta solo la nota dell'altro paziente");
     fs::remove_dir_all(dir).ok();
+}
+
+
+// ── correzioni dalla revisione ──
+
+#[test]
+fn download_senza_registro_non_lascia_il_file_in_chiaro() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let f = dir.join("rx.jpg");
+    fs::write(&f, data(4000)).unwrap();
+    c.upload_documents(&pid, &[s(&f)], "Panoramica", |_, _| {}).unwrap();
+    let id = c.list_documents(&pid, None).unwrap()[0].id.clone();
+    // il registro non accetta scritture (es. disco pieno): trigger persistente, visto anche
+    // dalla connessione propria dell'export
+    c.with_db(|db| {
+        db.conn()
+            .execute_batch("CREATE TRIGGER blocca_audit BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT, 'disco pieno'); END;")
+            .unwrap();
+        Ok(())
+    })
+    .unwrap();
+    let out = tmpdir();
+    let dest = out.join("rx.jpg");
+    assert!(c.export_document(&id, &dest).is_err());
+    assert!(!dest.exists(), "senza registro il file in chiaro non resta");
+    assert!(!out.join("rx.jpg.part").exists());
+    c.with_db(|db| {
+        db.conn().execute_batch("DROP TRIGGER blocca_audit;").unwrap();
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(c.export_document(&id, &dest).unwrap(), 4000);
+    fs::remove_dir_all(dir).ok();
+    fs::remove_dir_all(out).ok();
+}
+
+#[test]
+fn cestino_pieno_a_5000_elementi() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let other = c.create_patient(&PatientFields::new("Anna", "Bianchi", "1975-01-02", None)).unwrap();
+    let f = dir.join("rx.jpg");
+    fs::write(&f, data(300)).unwrap();
+    c.upload_documents(&pid, &[s(&f)], "Altro", |_, _| {}).unwrap();
+    let doc = c.list_documents(&pid, None).unwrap()[0].id.clone();
+    // 4.999 schede già nel cestino (scritte direttamente, per fare presto)
+    c.with_db(|db| {
+        let tx = db.conn().unchecked_transaction().unwrap();
+        for _ in 0..4999 {
+            tx.execute(
+                "INSERT INTO patients (id, first_name, last_name, birth_date, deleted_at)
+                 VALUES (?1, 'A', 'Bbb', '1980-01-01', strftime('%Y-%m-%dT%H:%M:%fZ','now'))",
+                rusqlite::params![uuid::Uuid::new_v4().to_string()],
+            )
+            .unwrap();
+        }
+        tx.commit().unwrap();
+        Ok(())
+    })
+    .unwrap();
+    // il 5.000° entra, il successivo no
+    c.delete_document(&doc).unwrap();
+    let e = c.delete_patient(&other).unwrap_err();
+    assert_eq!(e.code, ErrorCode::InvalidState);
+    assert!(e.message.contains("5.000"), "{}", e.message);
+    assert!(!c.get_patient(&other).unwrap().in_trash);
+    // svuotato un po', si torna a spostare
+    c.purge_trash(PW, &[doc], &[]).unwrap();
+    c.delete_patient(&other).unwrap();
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn dicom_senza_estensione_riconosciuto_dal_contenuto() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let dcm = dir.join("IM0001");
+    let mut bytes = vec![0u8; 128];
+    bytes.extend_from_slice(b"DICM");
+    bytes.extend_from_slice(&data(500));
+    fs::write(&dcm, &bytes).unwrap();
+    let tif = dir.join("SCAN");
+    fs::write(&tif, [b"II*\0".as_slice(), &data(200)].concat()).unwrap();
+    let txt = dir.join("LEGGIMI");
+    fs::write(&txt, data(200)).unwrap();
+    c.upload_documents(&pid, &[s(&dcm), s(&tif), s(&txt)], "Altro", |_, _| {}).unwrap();
+    let docs = c.list_documents(&pid, None).unwrap();
+    let mime = |n: &str| docs.iter().find(|d| d.original_filename == n).unwrap().mime_type.clone();
+    assert_eq!(mime("IM0001"), "application/dicom");
+    assert_eq!(mime("SCAN"), "image/tiff");
+    assert_eq!(mime("LEGGIMI"), "application/octet-stream");
+    // un file generico non torna come byte grezzi al visualizzatore: errore chiaro
+    let id = docs.iter().find(|d| d.original_filename == "LEGGIMI").unwrap().id.clone();
+    assert_eq!(code(c.open_document(&id)), ErrorCode::InvalidInput);
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn sblocco_ad_archivio_gia_aperto_rifiutato() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    assert_eq!(code(c.unlock(PW)), ErrorCode::InvalidState);
+    // la sessione di prima è ancora lì
+    assert!(c.status().unlocked);
+    c.lock().unwrap();
+    c.unlock(PW).unwrap();
+    fs::remove_dir_all(dir).ok();
+}
+
+
+// ── prestazioni nel tempo: verifica incrementale del registro e ultima apertura ──
+
+/// Altera il contenuto di una riga già scritta del registro (aggirando i trigger), come
+/// farebbe chi modifica il file del database senza conoscere la chiave dell'audit.
+fn tamper_audit_row(c: &AppCore, id: i64) {
+    let keys = c.storage.unlock(PW).unwrap();
+    let db = Db::open(&c.db_path, &keys, "t").unwrap();
+    db.conn()
+        .execute_batch(&format!(
+            "DROP TRIGGER audit_no_update; UPDATE audit_log SET actor = 'intruso' WHERE id = {id};
+             CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit_log BEGIN SELECT RAISE(ABORT, 'x'); END;"
+        ))
+        .unwrap();
+}
+
+fn set_last_full_check(c: &AppCore, secs_ago: u64) {
+    let at = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() - secs_ago).to_string();
+    c.with_db(|db| db.set_setting(crate::db::SETTING_AUDIT_FULL_CHECK_AT, Some(&at))).unwrap();
+}
+
+#[test]
+fn sblocco_con_verifica_incrementale_e_controllo_completo_settimanale() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    for i in 0..5 {
+        c.create_patient(&PatientFields::new("Mario", &format!("Rossi{i}"), "1980-05-12", None)).unwrap();
+    }
+    c.lock().unwrap();
+    // primo sblocco: nessun controllo completo ancora fatto → completo, e si annota
+    c.unlock(PW).unwrap();
+    let st = c.audit_status().unwrap().unwrap();
+    assert!(st.ok && st.full && st.full_check_at_ms.is_some());
+    c.create_patient(&PatientFields::new("Anna", "Bianchi", "1975-01-02", None)).unwrap();
+    c.lock().unwrap();
+
+    // riga nuova (dopo il checkpoint) alterata: anche il controllo rapido se ne accorge
+    c.unlock(PW).unwrap();
+    let st = c.audit_status().unwrap().unwrap();
+    assert!(st.ok && !st.full, "controllo rapido: il completo è recente");
+    let last = st.events.unwrap() as i64;
+    c.lock().unwrap();
+    tamper_audit_row(&c, last);
+    let info = c.unlock(PW).unwrap();
+    assert!(!info.audit_ok, "riga dopo il checkpoint: scoperta subito");
+    c.lock().unwrap();
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn riga_vecchia_alterata_scoperta_dal_controllo_completo() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    for i in 0..5 {
+        c.create_patient(&PatientFields::new("Mario", &format!("Rossi{i}"), "1980-05-12", None)).unwrap();
+    }
+    c.lock().unwrap();
+    c.unlock(PW).unwrap(); // completo, annotato
+    c.lock().unwrap();
+    tamper_audit_row(&c, 2); // riga vecchia, prima del checkpoint
+
+    // controllo rapido: la riga vecchia non la guarda
+    let info = c.unlock(PW).unwrap();
+    assert!(info.audit_ok);
+    // "Verifica ora" fa sempre il completo: la trova
+    let now = c.verify_audit_now().unwrap();
+    assert!(!now.ok && now.full, "{now:?}");
+    // e anche lo sblocco, quando il completo ha più di 7 giorni
+    set_last_full_check(&c, 8 * 24 * 3600);
+    c.lock().unwrap();
+    let info = c.unlock(PW).unwrap();
+    assert!(!info.audit_ok, "controllo completo scaduto: torna a guardare tutto");
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn elenco_aperte_di_recente_senza_leggere_il_registro() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let a = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let b = c.create_patient(&PatientFields::new("Anna", "Bianchi", "1975-01-02", None)).unwrap();
+    c.get_patient(&a).unwrap();
+    std::thread::sleep(Duration::from_millis(5));
+    c.get_patient(&b).unwrap();
+    let ids = |c: &AppCore| c.list_patients("lastOpened", 10, 0).unwrap().items.into_iter().map(|p| p.id).collect::<Vec<_>>();
+    assert_eq!(ids(&c), vec![b.clone(), a.clone()]);
+    // riaprire a (anche entro i 5 minuti in cui VIEW_PATIENT non si riscrive) la riporta in cima
+    std::thread::sleep(Duration::from_millis(5));
+    c.get_patient(&a).unwrap();
+    assert_eq!(ids(&c), vec![a.clone(), b.clone()]);
+    // eliminata definitivamente: sparisce anche la sua ultima apertura
+    c.delete_patient(&a).unwrap();
+    c.purge_trash(PW, &[], &[a.clone()]).unwrap();
+    let left: i64 = c
+        .with_db(|db| Ok(db.conn().query_row("SELECT count(*) FROM patient_opened", [], |r| r.get(0)).unwrap()))
+        .unwrap();
+    assert_eq!(left, 1);
+    fs::remove_dir_all(dir).ok();
+}
+
+
+#[test]
+fn ogni_comando_ha_la_sua_simulazione_e_viceversa() {
+    let api = include_str!("tauri_api.rs");
+    let marker = "generate_handler![";
+    let list = &api[api.find(marker).unwrap() + marker.len()..];
+    let list = &list[..list.find(']').unwrap()];
+    let handlers: Vec<&str> = list.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+    assert!(handlers.len() > 30);
+
+    let mock = include_str!("../../../src/api/mock.ts");
+    let missing: Vec<_> = handlers.iter().filter(|c| !mock.contains(&format!("case \"{c}\""))).collect();
+    assert!(missing.is_empty(), "comandi senza simulazione in src/api/mock.ts: {missing:?}");
+
+    // ogni chiamata del frontend arriva a un comando registrato
+    let ts = include_str!("../../../src/api/commands.ts");
+    let called: Vec<&str> = ts.split("call<").skip(1).filter_map(|s| s.split('"').nth(1)).collect();
+    assert!(called.len() > 30);
+    let unknown: Vec<_> = called.iter().filter(|c| !handlers.contains(c)).collect();
+    assert!(unknown.is_empty(), "comandi chiamati da commands.ts ma non registrati: {unknown:?}");
+    let unused: Vec<_> = handlers.iter().filter(|h| !called.contains(h)).collect();
+    assert!(unused.is_empty(), "comandi registrati ma mai chiamati da commands.ts: {unused:?}");
 }

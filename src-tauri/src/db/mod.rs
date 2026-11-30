@@ -37,6 +37,7 @@ pub use error::*;
 pub use schema::*;
 pub use audit::*;
 pub use notes::MAX_NOTE_CHARS;
+pub use settings::SETTING_AUDIT_FULL_CHECK_AT;
 
 pub use patients::PatientMatch;
 
@@ -98,6 +99,27 @@ pub struct PatientHit {
     pub birth_date: String,
 }
 
+/// Dati di una scheda, per la creazione e la modifica. I recapiti `None` (o vuoti) non ci
+/// sono; `notes` alla creazione di solito è vuoto.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PatientFields<'a> {
+    pub first_name: &'a str,
+    pub last_name: &'a str,
+    pub birth_date: &'a str,
+    pub fiscal_code: Option<&'a str>,
+    pub notes: &'a str,
+    pub phone: Option<&'a str>,
+    pub email: Option<&'a str>,
+    pub address: Option<&'a str>,
+}
+
+impl<'a> PatientFields<'a> {
+    /// I soli dati obbligatori (più il codice fiscale): il resto vuoto.
+    pub fn new(first_name: &'a str, last_name: &'a str, birth_date: &'a str, fiscal_code: Option<&'a str>) -> Self {
+        Self { first_name, last_name, birth_date, fiscal_code, ..Default::default() }
+    }
+}
+
 /// Ordinamento dell'elenco dei pazienti.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PatientSort {
@@ -153,6 +175,8 @@ pub struct PatientRecord {
     pub deleted_at: Option<String>,
     pub phone: Option<String>,
     pub email: Option<String>,
+    /// Indirizzo su una riga (via, CAP, città), facoltativo (V5).
+    pub address: Option<String>,
 }
 
 /// Nota veloce di una scheda.
@@ -230,13 +254,12 @@ pub struct NewDocument<'a> {
     pub sha256: [u8; 32],
 }
 
-/// Cosa eliminare definitivamente dal cestino.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PurgeScope {
-    /// Tutto ciò che è nel cestino da più di `retention_days` giorni.
-    Expired { retention_days: u32 },
-    /// Gli elementi scelti dall'utente (id di documenti e di pazienti), se ancora nel cestino.
-    Items { documents: Vec<String>, patients: Vec<String> },
+/// Cosa eliminare definitivamente dal cestino: gli elementi scelti dall'utente (id di
+/// documenti e di pazienti), se ancora nel cestino. Nulla si elimina da solo.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PurgeScope {
+    pub documents: Vec<String>,
+    pub patients: Vec<String>,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -329,6 +352,11 @@ impl Db {
         let out = f(&self.conn)?; // su Err la transazione viene annullata alla drop
         tx.commit()?;
         Ok(out)
+    }
+
+    /// Adesso, nello stesso formato dei timestamp salvati (`YYYY-MM-DDTHH:MM:SS.sssZ`).
+    pub fn now_utc(&self) -> Result<String> {
+        now(&self.conn)
     }
 
     // ───── backup ─────

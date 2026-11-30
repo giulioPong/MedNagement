@@ -46,10 +46,10 @@ export const api = {
   // pazienti
   searchPatients: (query: string, limit = 20) => call<PatientHit[]>("search_patients", { query, limit }),
   listPatients: (sort: PatientSort, limit: number, offset = 0) => call<PatientList>("list_patients", { sort, limit, offset }),
-  createPatient: (p: Pick<Patient, "firstName" | "lastName" | "birthDate" | "fiscalCode" | "phone" | "email">) =>
+  createPatient: (p: Pick<Patient, "firstName" | "lastName" | "birthDate" | "fiscalCode" | "phone" | "email" | "address">) =>
     call<string>("create_patient", { ...p }),
   updatePatient: (
-    p: Pick<Patient, "id" | "firstName" | "lastName" | "birthDate" | "fiscalCode" | "notes" | "phone" | "email">,
+    p: Pick<Patient, "id" | "firstName" | "lastName" | "birthDate" | "fiscalCode" | "notes" | "phone" | "email" | "address">,
   ) => call<void>("update_patient", { ...p }),
   listNotes: (patientId: string) => call<PatientNote[]>("list_notes", { patientId }),
   addNote: (patientId: string, body: string) => call<PatientNote>("add_note", { patientId, body }),

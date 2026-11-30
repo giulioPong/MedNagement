@@ -92,6 +92,10 @@ impl From<DbError> for CommandError {
             InvalidInput(m) => Self::invalid(m),
             NotFound => Self::new(ErrorCode::NotFound, "Elemento non trovato."),
             InvalidState(m) => Self::new(ErrorCode::InvalidState, m),
+            TrashFull => Self::new(
+                ErrorCode::InvalidState,
+                "Il cestino ha raggiunto il limite di 5.000 elementi: svuotalo (o elimina definitivamente qualcosa) prima di spostarci altro.",
+            ),
             DuplicateFiscalCode { existing_id } => {
                 Self::new(ErrorCode::DuplicateFiscalCode, "Esiste già una scheda con questo codice fiscale.").with_detail(existing_id)
             }

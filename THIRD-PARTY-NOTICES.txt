@@ -5,7 +5,7 @@ MedNagement è distribuito con licenza Apache 2.0 (vedi LICENSE). Include i comp
 elencati qui sotto, ognuno con la propria licenza. Questo file è generato da
 scripts/third-party-notices.mjs: non modificarlo a mano.
 
-Componenti: 378
+Componenti: 375
 
 ==============================================================================
 ELENCO DEI COMPONENTI
@@ -193,7 +193,6 @@ num-conv 0.2.2 (crate Rust) - MIT OR Apache-2.0
 num-traits 0.2.19 (crate Rust) - MIT OR Apache-2.0
 once_cell 1.21.4 (crate Rust) - MIT OR Apache-2.0
 opaque-debug 0.3.1 (crate Rust) - MIT OR Apache-2.0
-open 5.4.5 (crate Rust) - MIT
 openjp2 0.6.1 (crate Rust) - BSD-2-Clause
 openssl-sys 0.9.118 (crate Rust) - MIT
 option-ext 0.2.0 (crate Rust) - MPL-2.0
@@ -286,7 +285,6 @@ tauri-codegen 2.7.6 (crate Rust) - Apache-2.0 OR MIT
 tauri-macros 2.7.6 (crate Rust) - Apache-2.0 OR MIT
 tauri-plugin-dialog 2.8.4 (crate Rust) - Apache-2.0 OR MIT
 tauri-plugin-fs 2.7.1 (crate Rust) - Apache-2.0 OR MIT
-tauri-plugin-opener 2.7.3 (crate Rust) - Apache-2.0 OR MIT
 tauri-plugin-updater 2.14.1 (crate Rust) - Apache-2.0 OR MIT
 tauri-runtime 2.12.4 (crate Rust) - Apache-2.0 OR MIT
 tauri-runtime-wry 2.12.5 (crate Rust) - Apache-2.0 OR MIT
@@ -384,7 +382,6 @@ OpenSSL (incluso in openssl-src 300.6.1+3.6.3)
 @fontsource/atkinson-hyperlegible 5.3.0 (pacchetto npm) - OFL-1.1
 @tauri-apps/api 2.12.5 (pacchetto npm) - Apache-2.0 OR MIT
 @tauri-apps/plugin-dialog 2.8.4 (pacchetto npm) - MIT OR Apache-2.0
-@tauri-apps/plugin-opener 2.7.3 (pacchetto npm) - MIT OR Apache-2.0
 react-dom 19.3.1 (pacchetto npm) - MIT
 react 19.3.1 (pacchetto npm) - MIT
 scheduler 0.28.0 (pacchetto npm) - MIT
@@ -5660,7 +5657,6 @@ tauri-codegen 2.7.6 (crate Rust)
 tauri-macros 2.7.6 (crate Rust)
 tauri-plugin-dialog 2.8.4 (crate Rust)
 tauri-plugin-fs 2.7.1 (crate Rust)
-tauri-plugin-opener 2.7.3 (crate Rust)
 tauri-plugin-updater 2.14.1 (crate Rust)
 tauri-runtime 2.12.4 (crate Rust)
 tauri-runtime-wry 2.12.5 (crate Rust)
@@ -9056,36 +9052,6 @@ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
 OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
-
-==============================================================================
-open 5.4.5 (crate Rust)
-==============================================================================
-
-The MIT License (MIT)
-=====================
-
-Copyright © `2015` `Sebastian Thiel`
-
-Permission is hereby granted, free of charge, to any person
-obtaining a copy of this software and associated documentation
-files (the “Software”), to deal in the Software without
-restriction, including without limitation the rights to use,
-copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the
-Software is furnished to do so, subject to the following
-conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES
-OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
-NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
-HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
-WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
-FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
-OTHER DEALINGS IN THE SOFTWARE.
 
 ==============================================================================
 openjp2 0.6.1 (crate Rust)
@@ -13037,7 +13003,6 @@ tauri-codegen 2.7.6 (crate Rust)
 tauri-macros 2.7.6 (crate Rust)
 tauri-plugin-dialog 2.8.4 (crate Rust)
 tauri-plugin-fs 2.7.1 (crate Rust)
-tauri-plugin-opener 2.7.3 (crate Rust)
 tauri-plugin-updater 2.14.1 (crate Rust)
 tauri-runtime 2.12.4 (crate Rust)
 tauri-runtime-wry 2.12.5 (crate Rust)
@@ -13068,10 +13033,8 @@ SOFTWARE.
 
 ==============================================================================
 @tauri-apps/plugin-dialog 2.8.4 (pacchetto npm)
-@tauri-apps/plugin-opener 2.7.3 (pacchetto npm)
 tauri-plugin-dialog 2.8.4 (crate Rust)
 tauri-plugin-fs 2.7.1 (crate Rust)
-tauri-plugin-opener 2.7.3 (crate Rust)
 tauri-plugin-updater 2.14.1 (crate Rust)
 ==============================================================================
 

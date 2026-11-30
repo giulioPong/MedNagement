@@ -1,17 +1,34 @@
-//! Documenti: metadati, cestino, riassegnazione e purge dei record scaduti.
+//! Documenti: metadati, cestino, riassegnazione ed eliminazione definitiva.
 
 use super::*;
 
-/// Documento `d` da eliminare: nel cestino da più di `?1` giorni (modificatore SQLite, es.
-/// `-30 days`), da solo o insieme al suo paziente. Usata sia per scegliere i documenti sia
-/// dentro la transazione di eliminazione: un ripristino arrivato nel mezzo la rende falsa.
-const DOC_EXPIRED: &str = "((d.deleted_at IS NOT NULL AND d.deleted_at < strftime('%Y-%m-%dT%H:%M:%fZ','now',?1))
-    OR EXISTS (SELECT 1 FROM patients pp WHERE pp.id = d.patient_id
-               AND pp.deleted_at IS NOT NULL AND pp.deleted_at < strftime('%Y-%m-%dT%H:%M:%fZ','now',?1)))";
+/// Documento `d` eliminabile: nel cestino, da solo o insieme al suo paziente. Usata sia per
+/// scegliere i documenti sia dentro la transazione di eliminazione: un ripristino arrivato
+/// nel mezzo la rende falsa.
+const DOC_IN_TRASH: &str = "(d.deleted_at IS NOT NULL
+    OR EXISTS (SELECT 1 FROM patients pp WHERE pp.id = d.patient_id AND pp.deleted_at IS NOT NULL))";
 
-/// Paziente `p` da eliminare: nel cestino da più di `?1` e senza più documenti.
-const PATIENT_EXPIRED: &str = "(p.deleted_at IS NOT NULL AND p.deleted_at < strftime('%Y-%m-%dT%H:%M:%fZ','now',?1)
+/// Paziente `p` eliminabile: nel cestino e senza più documenti.
+const PATIENT_IN_TRASH: &str = "(p.deleted_at IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM documents dd WHERE dd.patient_id = p.id))";
+
+/// Elementi al massimo nel cestino (schede e documenti spostati singolarmente). Oltre, prima
+/// si svuota: così "Svuota il cestino" resta sempre entro il limite di `purge_trash`.
+pub const MAX_TRASH_ITEMS: i64 = 5000;
+
+/// Il cestino può ricevere un elemento in più?
+pub(super) fn check_trash_room(c: &Connection) -> Result<()> {
+    let n: i64 = c.query_row(
+        "SELECT (SELECT count(*) FROM patients WHERE deleted_at IS NOT NULL)
+              + (SELECT count(*) FROM documents WHERE deleted_at IS NOT NULL AND trashed_with_patient = 0)",
+        [],
+        |r| r.get(0),
+    )?;
+    if n >= MAX_TRASH_ITEMS {
+        return Err(DbError::TrashFull);
+    }
+    Ok(())
+}
 
 impl Db {
     /// Va chiamata DOPO che il file `<id>.enc` è stato scritto e sincronizzato su disco:
@@ -59,6 +76,7 @@ impl Db {
                 Some(Some(_)) => return Err(DbError::InvalidState("documento già nel cestino")),
                 Some(None) => {}
             }
+            check_trash_room(c)?;
             c.execute("UPDATE documents SET deleted_at = ?1 WHERE id = ?2", params![now(c)?, id])?;
             self.audit_append(c, "DELETE_FILE", Some(id), None)
         })
@@ -90,36 +108,21 @@ impl Db {
         })
     }
 
-    /// Elimina definitivamente ciò che è nel cestino da più di `retention_days`.
-    /// Per ogni documento, in tre passi:
+    /// Elimina definitivamente gli elementi di `scope` ancora nel cestino; un paziente si
+    /// porta via tutti i suoi documenti, che sono nel cestino con lui. Per ogni documento,
+    /// in tre passi:
     /// 1. `stage(nome)` mette da parte il file (riceve solo `<uuid>.enc`): `Ok(true)` se
-    ///    spostato, `Ok(false)` se già assente, `Err` se non spostabile (la riga resta e si
-    ///    riprova alla prossima esecuzione);
-    /// 2. una transazione cancella la riga e registra PURGE_FILE, ma SOLO se il documento è
-    ///    ancora scaduto: la condizione si ricontrolla dentro la transazione, così un
-    ///    ripristino avvenuto nel frattempo (dopo la lettura dell'elenco) vince sul purge;
+    ///    spostato, `Ok(false)` se già assente, `Err` se non spostabile (la riga resta);
+    /// 2. una transazione cancella la riga e registra PURGE_FILE (`manual=1`), ma SOLO se il
+    ///    documento è ancora nel cestino: la condizione si ricontrolla dentro la transazione,
+    ///    così un ripristino avvenuto nel frattempo vince sull'eliminazione;
     /// 3. `finish(nome, spostato, confermato)` cancella il file messo da parte se la riga è
     ///    stata eliminata, altrimenti lo rimette al suo posto; restituisce `false` se questa
     ///    pulizia non è riuscita (la completa `recover_purging` alla volta successiva).
+    ///
     /// `proceed()` si controlla prima di ogni elemento: se è falso (archivio bloccato) ci si
     /// ferma. Così un errore del database non lascia mai una riga senza file. I pazienti si
-    /// eliminano solo quando non hanno più documenti, con lo stesso ricontrollo. L'audit non
-    /// si tocca.
-    #[cfg(test)]
-    pub fn purge_expired(
-        &self,
-        retention_days: u32,
-        proceed: impl FnMut() -> bool,
-        stage: impl FnMut(&str) -> io::Result<bool>,
-        finish: impl FnMut(&str, bool, bool) -> bool,
-    ) -> Result<PurgeReport> {
-        self.purge(&PurgeScope::Expired { retention_days }, proceed, stage, finish)
-    }
-
-    /// Come `purge_expired`, ma su ciò che `scope` indica. Con `PurgeScope::Items` si
-    /// eliminano subito gli elementi scelti, purché siano ancora nel cestino (stesso
-    /// ricontrollo dentro la transazione, con scadenza "adesso"): un paziente si porta via
-    /// tutti i suoi documenti, che sono nel cestino con lui. L'audit registra `manual=1`.
+    /// eliminano solo quando non hanno più documenti, con lo stesso ricontrollo.
     pub fn purge(
         &self,
         scope: &PurgeScope,
@@ -127,28 +130,17 @@ impl Db {
         mut stage: impl FnMut(&str) -> io::Result<bool>,
         mut finish: impl FnMut(&str, bool, bool) -> bool,
     ) -> Result<PurgeReport> {
-        let (modifier, details) = match scope {
-            PurgeScope::Expired { retention_days } => (format!("-{retention_days} days"), None),
-            // nel cestino da prima di adesso = nel cestino
-            PurgeScope::Items { .. } => ("+0 days".to_string(), Some("manual=1")),
-        };
-        let wanted_doc = |id: &str, patient: &str| match scope {
-            PurgeScope::Expired { .. } => true,
-            PurgeScope::Items { documents, patients } => {
-                documents.iter().any(|d| d == id) || patients.iter().any(|p| p == patient)
-            }
-        };
-        let wanted_patient = |id: &str| match scope {
-            PurgeScope::Expired { .. } => true,
-            PurgeScope::Items { patients, .. } => patients.iter().any(|p| p == id),
-        };
+        let details = Some("manual=1");
+        let wanted_doc =
+            |id: &str, patient: &str| scope.documents.iter().any(|d| d == id) || scope.patients.iter().any(|p| p == patient);
+        let wanted_patient = |id: &str| scope.patients.iter().any(|p| p == id);
         let mut report = PurgeReport::default();
 
         let docs: Vec<(String, String)> = {
             let mut st = self
                 .conn
-                .prepare(&format!("SELECT d.id, d.encrypted_path, d.patient_id FROM documents d WHERE {DOC_EXPIRED}"))?;
-            let rows = st.query_map(params![modifier], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
+                .prepare(&format!("SELECT d.id, d.encrypted_path, d.patient_id FROM documents d WHERE {DOC_IN_TRASH}"))?;
+            let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
             let all = rows.collect::<rusqlite::Result<Vec<_>>>()?;
             all.into_iter().filter(|(id, _, p)| wanted_doc(id, p)).map(|(id, path, _)| (id, path)).collect()
         };
@@ -162,7 +154,7 @@ impl Db {
                 Err(_) => { report.failed_files += 1; continue; }
             };
             let r = self.tx(|c| {
-                let n = c.execute(&format!("DELETE FROM documents AS d WHERE d.id = ?2 AND {DOC_EXPIRED}"), params![modifier, id])?;
+                let n = c.execute(&format!("DELETE FROM documents AS d WHERE d.id = ?1 AND {DOC_IN_TRASH}"), params![id])?;
                 if n == 0 {
                     return Ok(false); // ripristinato nel frattempo: non si tocca
                 }
@@ -180,8 +172,8 @@ impl Db {
         }
 
         let pats: Vec<String> = {
-            let mut st = self.conn.prepare(&format!("SELECT id FROM patients p WHERE {PATIENT_EXPIRED}"))?;
-            let rows = st.query_map(params![modifier], |r| r.get::<_, String>(0))?;
+            let mut st = self.conn.prepare(&format!("SELECT id FROM patients p WHERE {PATIENT_IN_TRASH}"))?;
+            let rows = st.query_map([], |r| r.get::<_, String>(0))?;
             let all = rows.collect::<rusqlite::Result<Vec<_>>>()?;
             all.into_iter().filter(|id| wanted_patient(id)).collect()
         };
@@ -191,7 +183,7 @@ impl Db {
                 return Ok(report);
             }
             let done = self.tx(|c| {
-                let n = c.execute(&format!("DELETE FROM patients AS p WHERE p.id = ?2 AND {PATIENT_EXPIRED}"), params![modifier, id])?;
+                let n = c.execute(&format!("DELETE FROM patients AS p WHERE p.id = ?1 AND {PATIENT_IN_TRASH}"), params![id])?;
                 if n == 0 {
                     return Ok(false);
                 }
@@ -290,13 +282,10 @@ impl Db {
     }
 
     /// Cambia la categoria di un documento attivo. Stessa categoria: niente da fare (e niente
-    /// audit). Audit UPDATE_DOCUMENT con `from`/`to` come posizione in `CATEGORY_TAGS`
-    /// (0 = Panoramica … 5 = Altro): i dettagli dell'audit ammettono solo cifre e ID.
+    /// audit). Audit UPDATE_DOCUMENT con `from`/`to` come codice stabile della categoria
+    /// (`category_code`).
     pub fn update_document_category(&self, doc_id: &str, category: &str) -> Result<()> {
-        let to = CATEGORY_TAGS
-            .iter()
-            .position(|t| *t == category)
-            .ok_or(DbError::InvalidInput("categoria non valida"))?;
+        let to = category_code(category).ok_or(DbError::InvalidInput("categoria non valida"))?;
         self.tx(|c| {
             let row: Option<(String, Option<String>)> = c
                 .query_row("SELECT category_tag, deleted_at FROM documents WHERE id = ?1", params![doc_id], |r| {
@@ -307,7 +296,7 @@ impl Db {
             if deleted.is_some() {
                 return Err(DbError::InvalidState("il documento è nel cestino"));
             }
-            let from = CATEGORY_TAGS.iter().position(|t| *t == current).unwrap_or(CATEGORY_TAGS.len() - 1);
+            let from = category_code(&current).or(category_code("Altro")).unwrap_or_default();
             if from == to {
                 return Ok(());
             }

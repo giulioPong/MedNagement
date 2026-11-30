@@ -43,7 +43,7 @@ impl AppCore {
     pub fn export_audit_csv(&self, dest: &Path, date_from: Option<&str>, date_to: Option<&str>) -> Res<AuditExportDto> {
         let _op = self.begin_op();
         let (keys, epoch) = self.op_session()?;
-        check_export_dest(&self.vault_dir, dest, "csv")?;
+        check_export_dest(self.data_dir(), dest, "csv")?;
         let db = self.heavy_db(&keys)?;
 
         let mut f = OpenOptions::new().write(true).create_new(true).open(dest).map_err(|e| {

@@ -11,6 +11,9 @@ interface PurgeTarget {
   patients: TrashedPatient[];
 }
 
+/** Come `MAX_TRASH_ITEMS` in Rust: oltre, prima si svuota. */
+const MAX_TRASH_ITEMS = 5000;
+
 function plural(n: number, one: string, many: string) {
   return n === 1 ? `1 ${one}` : `${n} ${many}`;
 }
@@ -102,6 +105,14 @@ export function TrashScreen({ onOpenPatient }: { onOpenPatient: (id: string) => 
   }
 
   function askPurge(target: PurgeTarget) {
+    // stesso limite del cestino (5.000 elementi): un archivio che lo ha già superato si svuota a parti
+    if (target.documents.length + target.patients.length > MAX_TRASH_ITEMS) {
+      setMessage(null);
+      setError(
+        `Il cestino contiene più di ${MAX_TRASH_ITEMS.toLocaleString("it-IT")} elementi: eliminali definitivamente un po' alla volta (per esempio le schede dei pazienti) prima di svuotarlo tutto.`,
+      );
+      return;
+    }
     setPurgeError(null);
     setPurge(target);
   }

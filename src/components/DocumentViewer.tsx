@@ -7,7 +7,9 @@ import { useSession } from "../session/SessionContext";
 // Tipi che la WebView sa mostrare così come sono.
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp"]);
 // TIFF e DICOM (frequenti nei software radiografici): Rust li converte in PNG per l'anteprima.
-const CONVERTED_TYPES = new Set(["image/tiff", "application/dicom"]);
+// I file "generici" (senza estensione, es. DICOM "IM0001" dei sensori) si provano: Rust
+// riconosce il contenuto, o risponde che l'anteprima non è disponibile.
+const CONVERTED_TYPES = new Set(["image/tiff", "application/dicom", "application/octet-stream"]);
 const PDF_TYPE = "application/pdf";
 export const MAX_VIEWER_BYTES = 50 * 1024 * 1024; // come `MAX_VIEWER_BYTES` in Rust
 

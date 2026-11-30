@@ -133,7 +133,12 @@ impl AppCore {
         if len > MAX_UPLOAD_FILE_BYTES {
             return Err(CommandError::new(ErrorCode::TooLarge, "File troppo grande (massimo 4 GB)."));
         }
-        let req = UploadRequest { patient_id, original_filename: name, mime_type: mime_for(name), category_tag: tag };
+        let mime = match mime_for(name) {
+            // senza estensione riconosciuta (es. DICOM "IM0001" dei sensori): si guarda il contenuto
+            "application/octet-stream" => sniff_mime(path).unwrap_or("application/octet-stream"),
+            m => m,
+        };
+        let req = UploadRequest { patient_id, original_filename: name, mime_type: mime, category_tag: tag };
         let stop = Cell::new(None);
         let alive = || self.still_current(epoch);
         let mut reader = GuardedReader {
@@ -237,6 +242,12 @@ impl AppCore {
             self.storage.open_document_checked(&db, &keys, id, self.viewer_limit, &|| self.still_current(epoch))?;
         // TIFF e DICOM: la WebView non li mostra, si convertono in PNG (vedi `preview`)
         let Some(kind) = crate::preview::conversion_for(&rec.mime_type, &bytes) else {
+            if rec.mime_type == "application/octet-stream" {
+                return Err(CommandError::new(
+                    ErrorCode::InvalidInput,
+                    "Anteprima non disponibile per questo tipo di file. Per aprirlo con un altro programma scaricalo dalla scheda.",
+                ));
+            }
             return Ok((rec.into(), bytes));
         };
         let png = crate::preview::to_png(kind, &bytes).map_err(|e| match e {
@@ -259,7 +270,7 @@ impl AppCore {
     pub fn export_document(&self, id: &str, dest: &Path) -> Res<u64> {
         let _op = self.begin_op();
         let (keys, _) = self.op_session()?;
-        check_plain_dest(&self.vault_dir, dest)?;
+        check_plain_dest(self.data_dir(), dest)?;
         let db = self.heavy_db(&keys)?;
         Ok(self.storage.export_document(&db, &keys, id, dest)?)
     }
@@ -269,14 +280,14 @@ impl AppCore {
     pub fn export_patient_zip(&self, patient_id: &str, dest: &Path) -> Res<ExportDto> {
         let _op = self.begin_op();
         let (keys, epoch) = self.op_session()?;
-        check_export_dest(&self.vault_dir, dest, "zip")?;
+        check_export_dest(self.data_dir(), dest, "zip")?;
         let db = self.heavy_db(&keys)?;
         let r = self.storage.export_patient_zip_checked(&db, &keys, patient_id, dest, &|| self.still_current(epoch))?;
         Ok(ExportDto { documents: r.documents, plain_bytes: r.plain_bytes })
     }
 
-    /// Quarantena degli orfani (solo file più vecchi di 5 minuti) e, se attiva, eliminazione del
-    /// cestino scaduto (`TRASH_RETENTION_DAYS`, spenta di serie).
+    /// Quarantena degli orfani (solo file più vecchi di 5 minuti) e completamento di
+    /// un'eliminazione manuale interrotta. Il cestino non si svuota mai da solo.
     /// Una sola alla volta: se ne è già in corso un'altra risponde subito `already_running`.
     /// Si ferma tra un elemento e l'altro se la sessione cambia (blocco), invece di continuare
     /// a spostare file e scrivere audit con la copia delle chiavi della sessione chiusa.
@@ -296,28 +307,8 @@ impl AppCore {
         if !proceed() {
             return Ok(MaintenanceReport { quarantined_files: quarantined.len() as u32, interrupted: true, ..Default::default() });
         }
-        // di serie nessuna scadenza; il test può forzarla, altrimenti decide l'archivio (V2)
-        let retention = match self.trash_retention {
-            Some(days) => Some(days),
-            None => db.trash_retention_days()?,
-        };
-        let purge = match retention {
-            Some(days) => self.storage.purge_expired_checked(&db, days, &proceed)?,
-            None => {
-                // nulla si elimina da solo, ma un'eliminazione manuale interrotta va completata
-                self.storage.recover_interrupted_purge(&db)?;
-                PurgeReport::default()
-            }
-        };
-        Ok(MaintenanceReport {
-            quarantined_files: quarantined.len() as u32,
-            purged_documents: purge.documents,
-            purged_patients: purge.patients,
-            failed_files: purge.failed_files,
-            deferred_files: purge.deferred_files,
-            interrupted: purge.interrupted,
-            already_running: false,
-        })
+        self.storage.recover_interrupted_purge(&db)?;
+        Ok(MaintenanceReport { quarantined_files: quarantined.len() as u32, interrupted: false, already_running: false })
     }
 
     /// Eliminazione definitiva, scelta dall'utente, di documenti e schede nel cestino. Serve la
@@ -347,7 +338,7 @@ impl AppCore {
         }
         let _single = self.maintenance_lock.lock().unwrap_or_else(|e| e.into_inner());
         let db = self.heavy_db(&keys)?;
-        let scope = PurgeScope::Items { documents: document_ids.to_vec(), patients: patient_ids.to_vec() };
+        let scope = PurgeScope { documents: document_ids.to_vec(), patients: patient_ids.to_vec() };
         let r = self.storage.purge_checked(&db, &scope, &|| self.still_current(epoch))?;
         if r.interrupted {
             return Err(CommandError::locked());

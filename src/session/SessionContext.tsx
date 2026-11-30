@@ -12,7 +12,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { setLockedHandler, on } from "../api/client";
 import { api, EVENTS } from "../api/commands";
-import type { CommandError, MaintenanceReport, UnlockInfo } from "../api/types";
+import type { CommandError, UnlockInfo } from "../api/types";
 
 export type Phase = "loading" | "setup" | "locked" | "unlocked" | "unavailable";
 
@@ -92,16 +92,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         await on<{ message: string }>(EVENTS.backupError, (p) =>
           pushNotice("warning", `Copia di sicurezza del database non salvata: ${p.message}`),
         ),
-      );
-      unlisten.push(
-        await on<MaintenanceReport>(EVENTS.maintenanceReport, (r) => {
-          const pending = r.failedFiles + r.deferredFiles;
-          if (pending > 0)
-            pushNotice(
-              "warning",
-              `Pulizia del cestino: ${pending === 1 ? "1 file non ancora eliminato" : `${pending} file non ancora eliminati`}, verrà completata al prossimo sblocco.`,
-            );
-        }),
       );
       unlisten.push(
         await on<{ message: string }>(EVENTS.maintenanceError, (p) => pushNotice("warning", `Manutenzione non riuscita: ${p.message}`)),

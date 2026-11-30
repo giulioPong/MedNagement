@@ -32,7 +32,7 @@
 pub mod tauri_api;
 
 use crate::crypto::{CryptoError, KdfParams, KeyStore, Keys};
-use crate::db::{AuditCheckpoint, Db, DbError, DocumentRecord, PurgeReport, PurgeScope};
+use crate::db::{AuditCheckpoint, Db, DbError, DocumentRecord, PatientFields, PurgeScope};
 use crate::storage::{Storage, StorageError, UploadRequest};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -75,10 +75,6 @@ pub const MAX_UPLOAD_BATCH_BYTES: u64 = 20 * 1024 * 1024 * 1024;
 const MAX_DIR_DEPTH: usize = 10;
 const MAX_NAME_CHARS: usize = 100;
 const MAX_NOTES_CHARS: usize = 10_000;
-/// Eliminazione automatica del cestino: spenta. La documentazione clinica e radiografica va
-/// conservata per anni (almeno 10), quindi nulla sparisce da solo: dal cestino si elimina solo
-/// a mano, con conferma e password (`purge_trash`). `Some(giorni)` la riaccende.
-const TRASH_RETENTION_DAYS: Option<u32> = None;
 const ORPHAN_MIN_AGE: Duration = Duration::from_secs(300);
 const THROTTLE_FREE_ATTEMPTS: u32 = 5;
 const THROTTLE_BASE_SECS: u64 = 30;
@@ -86,6 +82,9 @@ const THROTTLE_MAX_SECS: u64 = 300;
 /// VIEW_PATIENT al massimo una volta in questo intervallo per paziente e sessione: riaprire
 /// o ricaricare la stessa scheda non riempie il registro.
 const VIEW_AUDIT_INTERVAL: Duration = Duration::from_secs(5 * 60);
+/// Ogni quanto lo sblocco rifà il controllo completo della catena del registro; nel mezzo
+/// controlla solo le righe nuove dopo il checkpoint (vedi `audit_verify`).
+const AUDIT_FULL_CHECK_EVERY: Duration = Duration::from_secs(7 * 24 * 3600);
 
 // ───────── Stato applicativo ─────────
 
@@ -115,7 +114,6 @@ pub struct AppCore {
     kdf: KdfParams,
     viewer_limit: usize,
     view_audit_interval: Duration,
-    trash_retention: Option<u32>,
     /// Esito dell'ultima verifica della catena dell'audit (sblocco o "Verifica ora").
     audit_check: Mutex<Option<AuditStatusDto>>,
 }
@@ -150,7 +148,6 @@ impl AppCore {
             kdf: KdfParams::DEFAULT,
             viewer_limit: MAX_VIEWER_BYTES,
             view_audit_interval: VIEW_AUDIT_INTERVAL,
-            trash_retention: TRASH_RETENTION_DAYS,
             audit_check: Mutex::new(None),
         })
     }
@@ -173,12 +170,6 @@ impl AppCore {
     #[cfg(test)]
     pub fn with_view_audit_interval(mut self, d: Duration) -> Self {
         self.view_audit_interval = d;
-        self
-    }
-    /// Riaccende (o spegne) l'eliminazione automatica del cestino scaduto.
-    #[cfg(test)]
-    pub fn with_trash_retention(mut self, days: Option<u32>) -> Self {
-        self.trash_retention = days;
         self
     }
 
@@ -275,6 +266,7 @@ impl AppCore {
     /// Nuova chiave di recupero (quella stampata è persa o compromessa): la precedente smette
     /// di funzionare. Serve la password attuale. Restituisce la chiave una volta sola.
     pub fn regenerate_recovery_key(&self, password: &str) -> Res<String> {
+        let _op = self.begin_op(); // la chiusura dell'app aspetta la scrittura di vault.recovery
         self.auth()?;
         self.lock_throttle().check()?;
         let key = match self.storage.create_recovery(password) {
@@ -291,6 +283,10 @@ impl AppCore {
     }
 
     pub fn unlock(&self, password: &str) -> Res<UnlockInfo> {
+        // una seconda sessione sostituirebbe la prima senza checkpoint né snapshot
+        if self.keystore.is_unlocked() {
+            return Err(CommandError::new(ErrorCode::InvalidState, "L'archivio è già aperto."));
+        }
         self.lock_throttle().check()?;
         let keys = match self.storage.unlock(password) {
             Ok(k) => k,
@@ -444,28 +440,79 @@ impl AppCore {
             .map_err(|_| CommandError::new(ErrorCode::IoError, "Impossibile salvare il checkpoint dell'audit."))
     }
 
-    /// Verifica la catena dell'audit e ricorda l'esito (per le Impostazioni).
+    /// Verifica la catena dell'audit (rapida o completa, vedi `audit_verify`) e ricorda l'esito
+    /// per le Impostazioni.
     fn audit_info(&self, db: &Db) -> UnlockInfo {
-        let (info, events) = self.audit_verify(db);
+        self.audit_info_with(db, false)
+    }
+
+    fn audit_info_with(&self, db: &Db, force_full: bool) -> UnlockInfo {
+        let (info, events, full) = self.audit_verify(db, force_full);
+        let full_check_at_ms = db
+            .get_setting(crate::db::SETTING_AUDIT_FULL_CHECK_AT)
+            .ok()
+            .flatten()
+            .and_then(|v| v.parse::<u64>().ok())
+            .map(|s| s * 1000);
         *self.audit_check.lock().unwrap_or_else(|e| e.into_inner()) = Some(AuditStatusDto {
             ok: info.audit_ok,
             message: info.audit_message.clone(),
             checked_at_ms: now_ms(),
             events,
+            full,
+            full_check_at_ms,
         });
         info
     }
 
-    fn audit_verify(&self, db: &Db) -> (UnlockInfo, Option<u64>) {
-        let cp = match fs::read_to_string(self.checkpoint_path()) {
-            Ok(s) => match AuditCheckpoint::from_line(&s) {
-                Some(c) => Some(c),
-                None => return (UnlockInfo::warn("Checkpoint del registro accessi illeggibile.", None), None),
-            },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(_) => return (UnlockInfo::warn("Checkpoint del registro accessi non leggibile.", None), None),
+    /// Controllo completo se richiesto, se manca il checkpoint o se l'ultimo completo riuscito
+    /// ha più di `AUDIT_FULL_CHECK_EVERY`; altrimenti solo dal checkpoint in poi, così lo
+    /// sblocco non rallenta con gli anni. Un controllo completo riuscito si annota nel DB
+    /// cifrato. Restituisce esito, numero di righe del registro e se è stato completo.
+    fn audit_verify(&self, db: &Db, force_full: bool) -> (UnlockInfo, Option<u64>, bool) {
+        let now_secs = now_ms() / 1000;
+        let last_full = db
+            .get_setting(crate::db::SETTING_AUDIT_FULL_CHECK_AT)
+            .ok()
+            .flatten()
+            .and_then(|v| v.parse::<u64>().ok());
+        let full_due = last_full.is_none_or(|t| now_secs.saturating_sub(t) >= AUDIT_FULL_CHECK_EVERY.as_secs());
+        let cp = match self.read_checkpoint() {
+            Ok(cp) => cp,
+            Err(info) => return (info, None, false),
         };
-        match db.verify_audit_chain(cp.as_ref()) {
+        if let (Some(c), false, false) = (&cp, force_full, full_due) {
+            return match db.verify_audit_since_checkpoint(c) {
+                Ok(n) => (UnlockInfo::ok(), Some(n), false),
+                Err(DbError::AuditTampered { row_id, reason }) => {
+                    (UnlockInfo::warn(format!("Registro degli accessi non coerente: {reason}"), row_id), None, false)
+                }
+                Err(e) => (UnlockInfo::warn(CommandError::from(e).message, None), None, false),
+            };
+        }
+        let (info, events) = self.audit_verify_full(db, cp.as_ref());
+        if info.audit_ok {
+            if let Err(e) = db.set_setting(crate::db::SETTING_AUDIT_FULL_CHECK_AT, Some(&now_secs.to_string())) {
+                tracing::warn!(code = ?CommandError::from(e).code, "data del controllo completo non salvata");
+            }
+        }
+        (info, events, true)
+    }
+
+    /// Checkpoint esterno: `Ok(None)` se non c'è, `Err` (avviso pronto) se illeggibile.
+    fn read_checkpoint(&self) -> Result<Option<AuditCheckpoint>, UnlockInfo> {
+        match fs::read_to_string(self.checkpoint_path()) {
+            Ok(s) => match AuditCheckpoint::from_line(&s) {
+                Some(c) => Ok(Some(c)),
+                None => Err(UnlockInfo::warn("Checkpoint del registro accessi illeggibile.", None)),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(_) => Err(UnlockInfo::warn("Checkpoint del registro accessi non leggibile.", None)),
+        }
+    }
+
+    fn audit_verify_full(&self, db: &Db, cp: Option<&AuditCheckpoint>) -> (UnlockInfo, Option<u64>) {
+        match db.verify_audit_chain(cp) {
             Err(DbError::AuditTampered { row_id, reason }) => {
                 (UnlockInfo::warn(format!("Registro degli accessi non coerente: {reason}"), row_id), None)
             }
@@ -484,6 +531,7 @@ impl AppCore {
     }
 
     pub fn change_password(&self, old_password: &str, new_password: &str) -> Res<()> {
+        let _op = self.begin_op(); // la chiusura dell'app aspetta la scrittura di vault.meta
         self.auth()?;
         self.lock_throttle().check()?;
         match self.storage.change_password(old_password, new_password) {

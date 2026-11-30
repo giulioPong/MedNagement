@@ -74,7 +74,151 @@ pub(super) fn compression_for(name: &str) -> CompressionMethod {
     }
 }
 
+/// Scheda del paziente in testa allo ZIP: leggibile e strutturata.
+const RECORD_TXT: &str = "00_Scheda_paziente.txt";
+const RECORD_JSON: &str = "00_Scheda_paziente.json";
+
+/// `2026-11-29T14:08:03.123Z` → `29/11/2026 14:08 (UTC)`; `1958-03-14` → `14/03/1958`.
+fn it_date(iso: &str) -> String {
+    let d = iso.get(..10).unwrap_or(iso);
+    let parts: Vec<&str> = d.split('-').collect();
+    let date = if parts.len() == 3 { format!("{}/{}/{}", parts[2], parts[1], parts[0]) } else { d.to_string() };
+    match iso.get(11..16) {
+        Some(time) => format!("{date} {time} (UTC)"),
+        None => date,
+    }
+}
+
+fn opt(v: &Option<String>) -> &str {
+    v.as_deref().filter(|s| !s.is_empty()).unwrap_or("non indicato")
+}
+
+/// Versione leggibile (UTF-8 con BOM, così Blocco note mostra bene le lettere accentate).
+fn patient_record_txt(
+    p: &PatientRecord, notes: &[PatientNote], docs: &[DocumentRecord], names: &[String], exported_at: &str,
+) -> String {
+    use std::fmt::Write as _;
+    let mut t = String::from("\u{feff}");
+    let rule = "─".repeat(60);
+    let _ = writeln!(t, "SCHEDA DEL PAZIENTE");
+    let _ = writeln!(t, "Esportata da MedNagement il {}", it_date(exported_at));
+    let _ = writeln!(t, "{rule}\n");
+    let _ = writeln!(t, "Cognome:          {}", p.last_name);
+    let _ = writeln!(t, "Nome:             {}", p.first_name);
+    let _ = writeln!(t, "Data di nascita:  {}", it_date(&p.birth_date));
+    let _ = writeln!(t, "Codice fiscale:   {}", opt(&p.fiscal_code));
+    let _ = writeln!(t, "Cellulare:        {}", opt(&p.phone));
+    let _ = writeln!(t, "Email:            {}", opt(&p.email));
+    let _ = writeln!(t, "Indirizzo:        {}", opt(&p.address));
+    let _ = writeln!(t, "Scheda creata il: {}", it_date(&p.created_at));
+    let _ = writeln!(t, "\nNOTE\n{rule}");
+    let _ = writeln!(t, "{}", if p.notes.trim().is_empty() { "Nessuna nota." } else { p.notes.trim() });
+    let _ = writeln!(t, "\nDIARIO CLINICO ({} annotazioni, dalla più recente)\n{rule}", notes.len());
+    if notes.is_empty() {
+        let _ = writeln!(t, "Il diario clinico è vuoto.");
+    }
+    for n in notes {
+        let edited = n.updated_at.as_deref().map(|u| format!(", modificata il {}", it_date(u))).unwrap_or_default();
+        let _ = writeln!(t, "[{}{edited}]\n{}\n", it_date(&n.created_at), n.body.trim());
+    }
+    let _ = writeln!(t, "\nDOCUMENTI ({})\n{rule}", docs.len());
+    if docs.is_empty() {
+        let _ = writeln!(t, "Nessun documento.");
+    }
+    for (d, name) in docs.iter().zip(names) {
+        let _ = writeln!(
+            t,
+            "{name}\n  categoria: {}, caricato il {}, {} byte\n  nome originale: {}\n  SHA-256: {}\n",
+            d.category_tag,
+            it_date(&d.created_at),
+            d.size_bytes,
+            d.original_filename,
+            d.sha256
+        );
+    }
+    t.replace('\n', "\r\n")
+}
+
+/// Versione strutturata, per la portabilità dei dati (GDPR, art. 20).
+fn patient_record_json(
+    p: &PatientRecord, notes: &[PatientNote], docs: &[DocumentRecord], names: &[String], exported_at: &str,
+) -> String {
+    let value = serde_json::json!({
+        "format": "mednagement-patient-record",
+        "version": 1,
+        "exportedAt": exported_at,
+        "patient": {
+            "id": p.id,
+            "lastName": p.last_name,
+            "firstName": p.first_name,
+            "birthDate": p.birth_date,
+            "fiscalCode": p.fiscal_code,
+            "phone": p.phone,
+            "email": p.email,
+            "address": p.address,
+            "notes": p.notes,
+            "createdAt": p.created_at,
+        },
+        "clinicalDiary": notes.iter().map(|n| serde_json::json!({
+            "createdAt": n.created_at,
+            "updatedAt": n.updated_at,
+            "text": n.body,
+        })).collect::<Vec<_>>(),
+        "documents": docs.iter().zip(names).map(|(d, name)| serde_json::json!({
+            "fileInZip": name,
+            "originalFilename": d.original_filename,
+            "category": d.category_tag,
+            "mimeType": d.mime_type,
+            "uploadedAt": d.created_at,
+            "sizeBytes": d.size_bytes,
+            "sha256": d.sha256,
+        })).collect::<Vec<_>>(),
+    });
+    serde_json::to_string_pretty(&value).unwrap_or_default()
+}
+
+/// Costruisce uno ZIP in `<dest>.part` e lo consegna con un rename solo a lavoro finito e
+/// sincronizzato su disco; `dest` non deve esistere. Se `fill` fallisce (o la consegna non
+/// riesce) il `.part` viene tolto, e se non si riesce lo si dice. Unico punto che scrive ZIP.
+pub(super) fn write_zip_atomic<T>(dest: &Path, fill: impl FnOnce(&mut ZipWriter<BufWriter<File>>) -> Result<T>) -> Result<T> {
+    if dest.exists() {
+        return Err(StorageError::DestinationExists);
+    }
+    let mut part_name = dest.as_os_str().to_owned();
+    part_name.push(".part");
+    let part = PathBuf::from(part_name);
+    let result = (|| -> Result<T> {
+        let file = OpenOptions::new().write(true).create_new(true).open(&part)?;
+        let mut zip = ZipWriter::new(BufWriter::new(file));
+        let out = fill(&mut zip)?;
+        let mut w = zip.finish()?;
+        w.flush()?;
+        let file = w.into_inner().map_err(|e| e.into_error())?;
+        file.sync_all()?;
+        drop(file);
+        rename_no_clobber(&part, dest)?;
+        if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
+            let _ = sync_dir(parent); // solo durabilità: non deve far fallire uno ZIP già completo
+        }
+        Ok(out)
+    })();
+    result.map_err(|e| fail_with_cleanup(&part, e))
+}
+
 impl Storage {
+    /// ZIP dei file indicati (i log diagnostici), ognuno col suo nome. Restituisce quanti.
+    pub fn zip_plain_files(&self, files: &[PathBuf], dest: &Path) -> Result<u32> {
+        write_zip_atomic(dest, |zip| {
+            let opts = FileOptions::default().compression_method(CompressionMethod::Deflated);
+            for p in files {
+                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                zip.start_file(name, opts)?;
+                io::copy(&mut File::open(p)?, zip)?;
+            }
+            Ok(files.len() as u32)
+        })
+    }
+
     /// ZIP con tutti i documenti attivi del paziente, in CHIARO, con nomi
     /// `YYYY-MM-DD_Tag_NomeFile`. Costruito in `<dest>.part` accanto alla destinazione e
     /// rinominato solo a lavoro finito; se un solo file fallisce (anche per un troncamento
@@ -84,8 +228,6 @@ impl Storage {
         self.export_patient_zip_checked(db, keys, patient_id, dest, &|| true)
     }
 
-    /// Come `export_patient_zip`; `proceed()` si controlla prima di ogni documento e prima
-    /// di rinominare il `.part`: se l'archivio è stato bloccato lo ZIP non viene consegnato.
     /// Scrive in chiaro un solo documento in `dest` (che non deve esistere): decifra in
     /// streaming in `dest.part`, verifica dimensione e SHA-256 contro il DB, poi rinomina.
     /// Registra EXPORT_ZIP sul documento con `single_file=1`. Restituisce i byte scritti.
@@ -130,16 +272,26 @@ impl Storage {
             file.sync_all()?;
             drop(file);
             rename_no_clobber(&part, dest)?;
-            db.log_audit("EXPORT_ZIP", Some(&rec.id), Some("single_file=1"))?;
             Ok(rec.size_bytes)
         })();
-        match result {
-            Ok(n) => Ok(n),
+        let n = match result {
+            Ok(n) => n,
             // file in chiaro parziale: va tolto, e se non si riesce lo si dice
-            Err(e) => Err(fail_with_cleanup(&part, e)),
+            Err(e) => return Err(fail_with_cleanup(&part, e)),
+        };
+        // senza registro non si consegna: il file in chiaro, ormai nella destinazione, si toglie
+        if let Err(e) = db.log_audit("EXPORT_ZIP", Some(&rec.id), Some("single_file=1")) {
+            return Err(fail_with_cleanup(dest, e.into()));
         }
+        Ok(n)
     }
 
+    /// Come `export_patient_zip`; `proceed()` si controlla prima di ogni documento e prima
+    /// di consegnare lo ZIP: se l'archivio è stato bloccato lo ZIP non viene consegnato.
+    /// In testa allo ZIP c'è la scheda completa del paziente (`00_Scheda_paziente.txt` e
+    /// `.json`): anagrafica, recapiti, note, diario clinico ed elenco dei documenti. Serve alle
+    /// richieste di accesso e portabilità dei dati (GDPR, artt. 15 e 20), quindi l'export si
+    /// fa anche per un paziente senza documenti.
     pub fn export_patient_zip_checked(
         &self, db: &Db, keys: &Keys, patient_id: &str, dest: &Path, proceed: &dyn Fn() -> bool,
     ) -> Result<ExportReport> {
@@ -149,33 +301,38 @@ impl Storage {
         if !db.patient_active(patient_id)? {
             return Err(StorageError::Db(DbError::PatientInTrash));
         }
+        let patient = db.get_patient(patient_id)?;
+        let notes = db.list_notes(patient_id)?;
         let docs = db.list_documents(patient_id, None)?;
-        if docs.is_empty() {
-            return Err(StorageError::InvalidInput("nessun documento da esportare"));
-        }
         for d in &docs {
             self.check_file(d)?; // controllo O(1) di tutti i file prima di creare lo ZIP
         }
-        let mut part_name = dest.as_os_str().to_owned();
-        part_name.push(".part");
-        let part = PathBuf::from(part_name);
+        let mut used = HashSet::new();
+        for reserved in [RECORD_TXT, RECORD_JSON] {
+            used.insert(reserved.to_lowercase());
+        }
+        let names: Vec<String> = docs.iter().map(|d| unique_name(&mut used, export_entry_name(d))).collect();
+        let exported_at = db.now_utc()?;
+        let txt = patient_record_txt(&patient, &notes, &docs, &names, &exported_at);
+        let json = patient_record_json(&patient, &notes, &docs, &names, &exported_at);
 
-        let result = (|| -> Result<ExportReport> {
-            let file = OpenOptions::new().write(true).create_new(true).open(&part)?;
-            let mut zip = ZipWriter::new(BufWriter::new(file));
-            let mut used = HashSet::new();
+        let report = write_zip_atomic(dest, |zip| {
+            let text_opts = FileOptions::default().compression_method(CompressionMethod::Deflated);
+            zip.start_file(RECORD_TXT, text_opts)?;
+            zip.write_all(txt.as_bytes())?;
+            zip.start_file(RECORD_JSON, text_opts)?;
+            zip.write_all(json.as_bytes())?;
             let mut total = 0u64;
-            for d in &docs {
+            for (d, name) in docs.iter().zip(&names) {
                 if !proceed() {
                     return Err(StorageError::Cancelled);
                 }
-                let name = unique_name(&mut used, export_entry_name(d));
                 let opts = FileOptions::default()
-                    .compression_method(compression_for(&name))
+                    .compression_method(compression_for(name))
                     .large_file(d.size_bytes >= 0xFFFF_FFFF);
-                zip.start_file(name, opts)?;
+                zip.start_file(name.as_str(), opts)?;
                 let f = File::open(self.enc_path(&d.id))?;
-                let mut hw = HashingWriter::new(&mut zip);
+                let mut hw = HashingWriter::new(zip);
                 crypto::decrypt_stream(keys.files_key(), &d.id, BufReader::new(f), &mut hw)?;
                 let (count, sha) = hw.finish();
                 if count != d.size_bytes || sha != d.sha256 {
@@ -183,31 +340,17 @@ impl Storage {
                 }
                 total += count;
             }
-            let mut w = zip.finish()?;
-            w.flush()?;
-            let file = w.into_inner().map_err(|e| e.into_error())?;
-            file.sync_all()?;
-            drop(file);
             if !proceed() {
                 return Err(StorageError::Cancelled);
             }
-            rename_no_clobber(&part, dest)?;
-            if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
-                let _ = sync_dir(parent); // solo durabilità: non deve far fallire un export già completo
-            }
             Ok(ExportReport { documents: docs.len() as u32, plain_bytes: total })
-        })();
+        })?;
 
-        match result {
-            Ok(report) => {
-                let details = format!("documents={}", report.documents);
-                if let Err(e) = db.log_audit("EXPORT_ZIP", Some(patient_id), Some(&details)) {
-                    // senza audit non si consegna l'export
-                    return Err(fail_with_cleanup(dest, e.into()));
-                }
-                Ok(report)
-            }
-            Err(e) => Err(fail_with_cleanup(&part, e)),
+        let details = format!("documents={}", report.documents);
+        if let Err(e) = db.log_audit("EXPORT_ZIP", Some(patient_id), Some(&details)) {
+            // senza audit non si consegna l'export
+            return Err(fail_with_cleanup(dest, e.into()));
         }
+        Ok(report)
     }
 }

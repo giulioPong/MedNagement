@@ -21,8 +21,12 @@ pub struct AuditStatusDto {
     pub ok: bool,
     pub message: Option<String>,
     pub checked_at_ms: u64,
-    /// Eventi verificati (assente se la verifica non è arrivata in fondo).
+    /// Righe del registro (assente se la verifica non è arrivata in fondo).
     pub events: Option<u64>,
+    /// `true`: controllo completo di tutte le righe; `false`: solo le nuove dopo il checkpoint.
+    pub full: bool,
+    /// Ultimo controllo completo riuscito, in ms dal 1970.
+    pub full_check_at_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -42,7 +46,8 @@ fn ms_since_epoch(t: std::time::SystemTime) -> u64 {
 }
 
 impl AppCore {
-    fn data_dir(&self) -> &Path {
+    /// Cartella dei dati: quella che contiene `vault/` e `gestionale.db`.
+    pub(super) fn data_dir(&self) -> &Path {
         self.db_path.parent().unwrap_or(Path::new("."))
     }
 
@@ -69,7 +74,7 @@ impl AppCore {
         {
             let g = self.lock_session();
             let s = g.as_ref().ok_or_else(CommandError::locked)?;
-            self.audit_info(&s.db);
+            self.audit_info_with(&s.db, true); // "Verifica ora": sempre completo
         }
         self.audit_status()?.ok_or_else(|| CommandError::new(ErrorCode::Internal, "Verifica non riuscita."))
     }
@@ -186,36 +191,17 @@ impl AppCore {
     /// ZIP dei log diagnostici (senza dati dei pazienti) per l'assistenza.
     pub fn export_logs(&self, dest: &Path) -> Res<u32> {
         self.auth()?;
-        check_export_dest(&self.vault_dir, dest, "zip")?;
+        check_export_dest(self.data_dir(), dest, "zip")?;
         let dir = self.data_dir().join(crate::logging::LOGS_DIR);
-        let io_err = |_| CommandError::new(ErrorCode::IoError, "Non è stato possibile creare lo ZIP dei log.");
+        let io_err = |_: ()| CommandError::new(ErrorCode::IoError, "Non è stato possibile creare lo ZIP dei log.");
         let mut files: Vec<PathBuf> = match fs::read_dir(&dir) {
             Ok(rd) => rd.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect(),
             Err(_) => Vec::new(),
         };
         files.sort();
-        let out = File::options().write(true).create_new(true).open(dest).map_err(|e| {
-            if e.kind() == std::io::ErrorKind::AlreadyExists {
-                CommandError::new(ErrorCode::AlreadyExists, "Il file di destinazione esiste già.")
-            } else {
-                io_err(e)
-            }
-        })?;
-        let result = (|| -> std::io::Result<u32> {
-            let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(out));
-            let opts = zip::write::FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-            for p in &files {
-                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                zip.start_file(name, opts)?;
-                std::io::copy(&mut File::open(p)?, &mut zip)?;
-            }
-            let w = zip.finish()?;
-            w.into_inner().map_err(|e| e.into_error())?.sync_all()?;
-            Ok(files.len() as u32)
-        })();
-        result.map_err(|e| {
-            let _ = fs::remove_file(dest);
-            io_err(e)
+        self.storage.zip_plain_files(&files, dest).map_err(|e| match e {
+            StorageError::DestinationExists => CommandError::from(e),
+            _ => io_err(()),
         })
     }
 }

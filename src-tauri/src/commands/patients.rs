@@ -63,36 +63,25 @@ impl AppCore {
         self.with_db(|db| db.delete_note(note_id))
     }
 
-    pub(super) fn check_patient_fields(first: &str, last: &str, fiscal_code: Option<&str>, notes: &str) -> Res<()> {
-        check_len(first, MAX_NAME_CHARS)?;
-        check_len(last, MAX_NAME_CHARS)?;
-        check_len(notes, MAX_NOTES_CHARS)?;
-        if let Some(cf) = fiscal_code {
+    pub(super) fn check_patient_fields(f: &PatientFields) -> Res<()> {
+        check_len(f.first_name, MAX_NAME_CHARS)?;
+        check_len(f.last_name, MAX_NAME_CHARS)?;
+        check_len(f.notes, MAX_NOTES_CHARS)?;
+        if let Some(cf) = f.fiscal_code {
             check_len(cf, 32)?;
         }
         Ok(())
     }
 
-    #[cfg(test)]
-    pub fn create_patient(&self, first: &str, last: &str, birth: &str, fiscal_code: Option<&str>) -> Res<String> {
-        self.create_patient_with_contacts(first, last, birth, fiscal_code, None, None)
-    }
-
-    pub fn create_patient_with_contacts(
-        &self, first: &str, last: &str, birth: &str, fiscal_code: Option<&str>, phone: Option<&str>, email: Option<&str>,
-    ) -> Res<String> {
-        Self::check_patient_fields(first, last, fiscal_code, "")?;
-        self.with_db(|db| db.create_patient_with_contacts(first, last, birth, fiscal_code, phone, email))
+    pub fn create_patient(&self, f: &PatientFields) -> Res<String> {
+        Self::check_patient_fields(f)?;
+        self.with_db(|db| db.create_patient(f))
     }
 
     /// Aggiorna dati e recapiti (un recapito vuoto viene cancellato).
-    #[allow(clippy::too_many_arguments)]
-    pub fn update_patient(
-        &self, id: &str, first: &str, last: &str, birth: &str, fiscal_code: Option<&str>, notes: &str,
-        phone: Option<&str>, email: Option<&str>,
-    ) -> Res<()> {
-        Self::check_patient_fields(first, last, fiscal_code, notes)?;
-        self.with_db(|db| db.update_patient_with_contacts(id, first, last, birth, fiscal_code, notes, phone, email))
+    pub fn update_patient(&self, id: &str, f: &PatientFields) -> Res<()> {
+        Self::check_patient_fields(f)?;
+        self.with_db(|db| db.update_patient(id, f))
     }
 
     /// Apertura esplicita della scheda: registra VIEW_PATIENT (al massimo una volta ogni
@@ -109,10 +98,14 @@ impl AppCore {
             s.db.log_audit("VIEW_PATIENT", Some(&p.id), None)?;
             s.views.insert(p.id.clone(), now);
         }
+        // l'ordinamento "Aperte di recente" non deve fermare l'apertura se fallisce
+        if let Err(e) = s.db.touch_patient_opened(&p.id) {
+            tracing::warn!(code = ?CommandError::from(e).code, "ultima apertura non salvata");
+        }
         Ok(PatientDto {
             id: p.id, first_name: p.first_name, last_name: p.last_name, birth_date: p.birth_date,
             fiscal_code: p.fiscal_code, notes: p.notes, created_at: p.created_at, in_trash: p.deleted_at.is_some(),
-            phone: p.phone, email: p.email,
+            phone: p.phone, email: p.email, address: p.address,
         })
     }
 
