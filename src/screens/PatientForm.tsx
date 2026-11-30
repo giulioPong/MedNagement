@@ -2,6 +2,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { api } from "../api/commands";
 import type { CommandError, Patient, PatientHit } from "../api/types";
 import { DateField } from "../components/DateField";
+import { FiscalCodeHelper } from "../components/FiscalCodeHelper";
 import { formatDate } from "../format";
 
 interface Values {
@@ -62,6 +63,7 @@ export function PatientForm(props: {
   const [conflict, setConflict] = useState<CfConflict | null>(null);
   const [busy, setBusy] = useState(false);
   const [showDateError, setShowDateError] = useState(false);
+  const [cfHelper, setCfHelper] = useState(false);
   const inFlight = useRef(false);
 
   const set = (k: keyof Values) => (value: string) => setV((x) => ({ ...x, [k]: value }));
@@ -163,17 +165,37 @@ export function PatientForm(props: {
           <label htmlFor="pf-cf">
             Codice fiscale <span className="optional">(facoltativo)</span>
           </label>
-          <input
-            id="pf-cf"
-            type="text"
-            value={v.fiscalCode}
-            onChange={(e) => set("fiscalCode")(e.target.value.toUpperCase())}
-            maxLength={20}
-            spellCheck={false}
-            autoComplete="off"
-            className="mono-ish"
-          />
+          <div className="cf-input">
+            <input
+              id="pf-cf"
+              type="text"
+              value={v.fiscalCode}
+              onChange={(e) => set("fiscalCode")(e.target.value.toUpperCase())}
+              maxLength={20}
+              spellCheck={false}
+              autoComplete="off"
+              className="mono-ish"
+            />
+            <button type="button" className="button" onClick={() => setCfHelper((x) => !x)} aria-expanded={cfHelper}>
+              Calcola
+            </button>
+          </div>
         </div>
+        {cfHelper && (
+          <div className="wide">
+            <FiscalCodeHelper
+              lastName={v.lastName}
+              firstName={v.firstName}
+              birthDate={v.birthDate}
+              onUse={(code) => {
+                set("fiscalCode")(code);
+                setCfHelper(false);
+                document.getElementById("pf-cf")?.focus();
+              }}
+              onClose={() => setCfHelper(false)}
+            />
+          </div>
+        )}
         <div className="field">
           <label htmlFor="pf-phone">
             Cellulare <span className="optional">(facoltativo)</span>

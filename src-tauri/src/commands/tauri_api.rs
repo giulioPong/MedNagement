@@ -314,12 +314,11 @@ pub async fn upload_documents(
     app: AppHandle,
     core: Core<'_>,
     patient_id: String,
-    paths: Vec<String>,
-    category_tag: String,
+    items: Vec<UploadItem>,
 ) -> Res<UploadReport> {
     let core = core.inner().clone();
     blocking("upload_documents", move || {
-        core.upload_documents(&patient_id, &paths, &category_tag, |done, total| {
+        core.upload_documents(&patient_id, &items, |done, total| {
             let _ = app.emit("upload-progress", ProgressPayload { done, total });
         })
     })
@@ -605,6 +604,62 @@ pub async fn install_update(app: AppHandle, core: Core<'_>) -> Res<()> {
     Ok(())
 }
 
+// ───────── disinstallazione ─────────
+
+/// Copia completa dell'archivio cifrato in uno ZIP (prima di disinstallare o da conservare).
+#[tauri::command]
+pub async fn export_archive_zip(core: Core<'_>, password: String, dest_path: String) -> Res<ArchiveExportDto> {
+    let core = core.inner().clone();
+    blocking("export_archive_zip", move || core.export_archive_zip(&password, Path::new(&dest_path))).await
+}
+
+/// Chiude l'archivio come per un aggiornamento e avvia il disinstallatore di Windows, poi
+/// esce. Con `deleteData` (serve la password) il disinstallatore cancella anche la cartella
+/// dei dati; altrimenti la lascia dov'è.
+#[tauri::command]
+pub async fn uninstall_app(app: AppHandle, core: Core<'_>, delete_data: bool, password: Option<String>) -> Res<()> {
+    let core = core.inner().clone();
+    let uninstaller = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("uninstall.exe")))
+        .filter(|p| p.is_file())
+        .ok_or_else(|| {
+            CommandError::new(
+                ErrorCode::InvalidState,
+                "Disinstallatore non trovato: funziona solo nell'app installata. Usa Impostazioni di Windows → App.",
+            )
+        })?;
+    {
+        let core = core.clone();
+        blocking("prepare_uninstall", move || core.prepare_uninstall(delete_data, password.as_deref())).await?;
+    }
+    tracing::info!(delete_data, "disinstallazione");
+    let started = Instant::now();
+    match core.shutdown(SHUTDOWN_WAIT) {
+        Ok(()) => tracing::info!(duration_ms = started.elapsed().as_millis() as u64, "chiusura per disinstallazione"),
+        Err(e) => tracing::warn!(code = ?e.code, "chiusura per disinstallazione incompleta"),
+    }
+    // il disinstallatore parte un paio di secondi dopo, quando l'app è già chiusa (altrimenti
+    // chiederebbe di chiuderla)
+    let mut cmd = std::process::Command::new("cmd.exe");
+    cmd.arg("/C").arg(format!("ping -n 3 127.0.0.1 >NUL & start \"\" \"{}\"", uninstaller.display()));
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    if cmd.spawn().is_err() {
+        let _ = core.prepare_uninstall(false, None);
+        let _ = app.emit("vault-locked", ());
+        return Err(CommandError::new(ErrorCode::IoError, "Non è stato possibile avviare il disinstallatore."));
+    }
+    if let Some(slot) = app.try_state::<LogGuard>() {
+        drop(slot.0.lock().unwrap_or_else(|e| e.into_inner()).take());
+    }
+    app.exit(0);
+    Ok(())
+}
+
 // ───────── licenze ─────────
 
 /// Testo della licenza di MedNagement (`license`) o degli avvisi di terze parti (`notices`),
@@ -776,21 +831,32 @@ pub fn run() {
                     .with_snapshot_dir(&dir.join(STAGING_DIR))
                     .with_saved_preferences(),
             );
+            // l'app riparte: una disinstallazione con "elimina i dati" non è avvenuta
+            core.clear_uninstall_marker();
             app.manage(core.clone());
 
             // Win+L, cambio utente, sospensione: si blocca subito, senza aspettare l'inattività.
+            // Con la preferenza "solo allo spegnimento" Win+L e la sospensione non bloccano;
+            // la disconnessione della sessione (logoff, Desktop remoto) sì, sempre.
             let watcher = {
                 let core = core.clone();
                 let handle = app.handle().clone();
-                SessionWatcher::start(Box::new(move |trigger| match core.lock() {
-                    Ok(true) => {
-                        tracing::info!(reason = trigger.as_str(), "archivio bloccato");
-                        let _ = handle.emit("vault-locked", ());
+                SessionWatcher::start(Box::new(move |trigger| {
+                    let optional = !matches!(trigger, crate::session_watcher::Trigger::SessionDisconnected);
+                    if optional && !core.locks_on_session_events() {
+                        tracing::info!(reason = trigger.as_str(), "blocco non richiesto dalle preferenze");
+                        return;
                     }
-                    Ok(false) => {} // già bloccato (es. Win+L e poi sospensione)
-                    Err(e) => {
-                        let _ = handle.emit("vault-locked", ());
-                        emit_backup_error(&handle, &e);
+                    match core.lock() {
+                        Ok(true) => {
+                            tracing::info!(reason = trigger.as_str(), "archivio bloccato");
+                            let _ = handle.emit("vault-locked", ());
+                        }
+                        Ok(false) => {} // già bloccato (es. Win+L e poi sospensione)
+                        Err(e) => {
+                            let _ = handle.emit("vault-locked", ());
+                            emit_backup_error(&handle, &e);
+                        }
                     }
                 }))
             };
@@ -857,6 +923,8 @@ pub fn run() {
             delete_note,
             list_recalls,
             save_anamnesis,
+            export_archive_zip,
+            uninstall_app,
             export_document,
             export_audit_csv,
             preview_import,

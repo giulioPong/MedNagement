@@ -196,6 +196,8 @@ export interface Preferences {
   studioName: string;
   /** Tab della scheda del paziente aperta all'ingresso (l'ultima consultata). */
   patientTab: PatientTab;
+  /** Win+L, blocco dello schermo e sospensione chiudono l'archivio (di serie sì). */
+  lockOnSessionEvents: boolean;
 }
 
 export interface UpdateInfo {
@@ -273,6 +275,18 @@ export interface PurgeResult {
   deferredFiles: number;
   /** Non più nel cestino (ripristinati nel frattempo). */
   skipped: number;
+}
+
+/** Elemento da caricare (file o cartella) con la sua categoria. */
+export interface UploadItem {
+  path: string;
+  category: CategoryTag;
+}
+
+/** Copia completa dell'archivio cifrato in uno ZIP. */
+export interface ArchiveExport {
+  files: number;
+  bytes: number;
 }
 
 export interface UploadReport {

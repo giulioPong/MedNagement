@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointer
 import { api } from "../api/commands";
 import type { CommandError, DocumentInfo } from "../api/types";
 import { formatBytes, formatDate } from "../format";
-import { useSession } from "../session/SessionContext";
 
 // Tipi che la WebView sa mostrare così come sono.
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp"]);
@@ -194,7 +193,6 @@ export function DocumentViewer(props: { docs: DocumentInfo[]; index: number; onI
   const dialogRef = useRef<HTMLDialogElement>(null);
   const { onIndex, onClose, index } = props;
   const count = props.docs.length;
-  const { lock } = useSession();
 
   useEffect(() => {
     // <dialog> modale nativo: il Tab resta qui dentro e il resto della pagina è inerte
@@ -282,9 +280,6 @@ export function DocumentViewer(props: { docs: DocumentInfo[]; index: number; onI
             →
           </button>
         </div>
-        <button type="button" className="button dark" onClick={() => void lock()}>
-          Blocca archivio
-        </button>
         <button ref={closeRef} type="button" className="button dark" onClick={onClose}>
           Chiudi
         </button>

@@ -1,8 +1,8 @@
 [package]
 name = "mednagement"
 version = "0.2.0"
-description = "MedNagement clinic management system"
-authors = ["MedNagement"]
+description = "MedNagement - archivio dei pazienti dello studio"
+authors = ["Giulio Pongetti"]
 license = "Apache-2.0"
 edition = "2024"
 

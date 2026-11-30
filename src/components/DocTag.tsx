@@ -15,7 +15,13 @@ export function TagBadge({ tag }: { tag: string }) {
  * Etichetta colorata che, cliccata, apre l'elenco delle categorie per cambiarla.
  * Esc o un clic fuori chiudono senza cambiare nulla; frecce su e giù scorrono le voci.
  */
-export function TagPicker(props: { tag: CategoryTag; label: string; onChange: (tag: CategoryTag) => void }) {
+export function TagPicker(props: {
+  /** `null`: categoria ancora da scegliere. */
+  tag: CategoryTag | null;
+  label: string;
+  onChange: (tag: CategoryTag) => void;
+  disabled?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -58,15 +64,16 @@ export function TagPicker(props: { tag: CategoryTag; label: string; onChange: (t
       <button
         ref={buttonRef}
         type="button"
-        className={`${tagClass(props.tag)} tag-button`}
+        className={props.tag ? `${tagClass(props.tag)} tag-button` : "tag tag-button tag-unset"}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        aria-label={`${props.label}: ${props.tag}. Cambia categoria`}
-        title="Cambia categoria"
+        aria-label={props.tag ? `${props.label}: ${props.tag}. Cambia categoria` : `${props.label}: da scegliere`}
+        title={props.tag ? "Cambia categoria" : "Scegli la categoria"}
+        disabled={props.disabled}
         onClick={() => setOpen((o) => !o)}
       >
-        {props.tag}
+        {props.tag ?? "Scegli categoria"}
         <span className="tag-caret" aria-hidden="true">
           ▾
         </span>

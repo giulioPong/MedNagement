@@ -256,14 +256,36 @@ pub(super) fn write_zip_atomic<T>(dest: &Path, fill: impl FnOnce(&mut ZipWriter<
 impl Storage {
     /// ZIP dei file indicati (i log diagnostici), ognuno col suo nome. Restituisce quanti.
     pub fn zip_plain_files(&self, files: &[PathBuf], dest: &Path) -> Result<u32> {
+        let entries: Vec<(String, PathBuf)> = files
+            .iter()
+            .map(|p| (p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), p.clone()))
+            .collect();
+        self.zip_files(&entries, &[], dest, &|| true)
+    }
+
+    /// ZIP di file (nome nello ZIP, percorso) e di testi. I file già cifrati o compressi
+    /// (`.enc`, database, immagini) si mettono così come sono, il resto si comprime.
+    /// `proceed()` si controlla prima di ogni file. Restituisce quanti elementi contiene.
+    pub fn zip_files(
+        &self, files: &[(String, PathBuf)], texts: &[(String, Vec<u8>)], dest: &Path, proceed: &dyn Fn() -> bool,
+    ) -> Result<u32> {
         write_zip_atomic(dest, |zip| {
-            let opts = FileOptions::default().compression_method(CompressionMethod::Deflated);
-            for p in files {
-                let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                zip.start_file(name, opts)?;
+            let text_opts = FileOptions::default().compression_method(CompressionMethod::Deflated);
+            for (name, bytes) in texts {
+                zip.start_file(name.as_str(), text_opts)?;
+                zip.write_all(bytes)?;
+            }
+            for (name, p) in files {
+                if !proceed() {
+                    return Err(StorageError::Cancelled);
+                }
+                let len = fs::metadata(p)?.len();
+                let method = if name.ends_with(".enc") || name.ends_with(".db") { CompressionMethod::Stored } else { compression_for(name) };
+                let opts = FileOptions::default().compression_method(method).large_file(len >= 0xFFFF_FFFF);
+                zip.start_file(name.as_str(), opts)?;
                 io::copy(&mut File::open(p)?, zip)?;
             }
-            Ok(files.len() as u32)
+            Ok((files.len() + texts.len()) as u32)
         })
     }
 

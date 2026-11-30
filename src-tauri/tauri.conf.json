@@ -28,6 +28,12 @@
   },
   "bundle": {
     "active": true,
+    "publisher": "Giulio Pongetti",
+    "copyright": "Copyright © 2026 Giulio Pongetti. Licenza Apache-2.0.",
+    "category": "Medical",
+    "shortDescription": "MedNagement - archivio dei pazienti dello studio",
+    "longDescription": "Gestionale per lo studio dentistico: schede dei pazienti, anamnesi, diario clinico e documenti (radiografie, scansioni, consensi), cifrati e conservati solo su questo computer.",
+    "homepage": "https://github.com/giulioPong/MedNagement",
     "targets": [
       "nsis"
     ],
@@ -42,6 +48,7 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
+        "installerIcon": "icons/installer.ico",
         "languages": [
           "Italian"
         ],

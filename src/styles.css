@@ -1014,15 +1014,41 @@ button.tag-button:hover {
   width: min(94vw, 40rem);
 }
 
-.upload-names {
-  margin: 0 0 0.5rem;
-  padding-left: 1.2rem;
+.upload-rows {
+  list-style: none;
+  margin: 0.5rem 0 1rem;
+  padding: 0;
+  border-top: 1px solid var(--linea);
+}
+
+.upload-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  min-height: 52px;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--linea);
+}
+
+.upload-name {
+  font-weight: 700;
   overflow-wrap: anywhere;
 }
 
-.upload-names .more {
-  list-style: none;
+.upload-folder {
+  margin-right: 0.4rem;
+}
+
+.upload-rows .more {
+  padding: 0.5rem 0;
   color: var(--inchiostro-tenue);
+}
+
+.tag.tag-unset {
+  background: none;
+  border: 2px dashed var(--avviso);
+  color: var(--avviso);
 }
 
 .tag-picker {
@@ -2375,12 +2401,200 @@ input.recovery-input {
   color: var(--sala);
 }
 
-.copy-status {
-  font-size: 0.9rem;
-  font-weight: 700;
+/* dopo la copia cambia solo l'icona (stessa misura): niente si sposta */
+.copy-button.copied svg,
+.copy-button.copied:hover svg {
   color: var(--status-safe-text);
 }
 
-.copy-status.failed {
+.copy-button.failed svg,
+.copy-button.failed:hover svg {
   color: var(--allarme);
 }
+
+/* ───── calcolo del codice fiscale (modulo del paziente) ───── */
+
+.cf-input {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.cf-input input {
+  flex: 1;
+  min-width: 0;
+}
+
+.cf-helper {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem 1.25rem;
+  border: 2px solid var(--sala);
+  border-radius: var(--raggio);
+  background: var(--superficie);
+}
+
+.cf-helper h3 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.cf-helper .hint {
+  margin: 0;
+}
+
+.cf-helper fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.cf-helper legend {
+  font-weight: 700;
+  margin-bottom: 0.4rem;
+}
+
+.cf-sex,
+.cf-where {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.cf-where {
+  margin-bottom: 0.75rem;
+}
+
+.cf-helper .chip {
+  display: inline-flex;
+  align-items: center;
+}
+
+.cf-helper .chip input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.cf-helper .chip:focus-within {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.cf-suggestions {
+  list-style: none;
+  margin: 0.35rem 0 0;
+  padding: 0.35rem;
+  border: 1px solid var(--linea);
+  border-radius: var(--raggio-piccolo);
+  background: var(--bg-input);
+}
+
+.cf-suggestions button {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.3rem 0.6rem;
+  border: 0;
+  border-radius: var(--raggio-piccolo);
+  background: none;
+  color: var(--inchiostro);
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cf-suggestions button:hover,
+.cf-suggestions button:focus-visible {
+  background: var(--sala-velo);
+}
+
+.cf-prov {
+  font-weight: 400;
+  color: var(--inchiostro-tenue);
+}
+
+.cf-chosen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.cf-code {
+  max-width: 8rem;
+  text-transform: uppercase;
+}
+
+.cf-missing strong {
+  color: var(--avviso);
+}
+
+/* ───── disinstallazione (in fondo alle Impostazioni) ───── */
+
+.uninstall {
+  margin-top: 2.5rem;
+}
+
+.uninstall-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.uninstall-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.uninstall-choices legend {
+  font-weight: 700;
+  margin-bottom: 0.5rem;
+}
+
+.uninstall-choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border: 2px solid var(--linea);
+  border-radius: var(--raggio-piccolo);
+  background: var(--superficie);
+  cursor: pointer;
+}
+
+.uninstall-choice input {
+  width: 1.2rem;
+  height: 1.2rem;
+  min-height: 0;
+  margin-top: 0.2rem;
+  accent-color: var(--sala);
+}
+
+.uninstall-choice > span {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.uninstall-choice .hint {
+  margin: 0;
+}
+
+.uninstall-choice.selected {
+  border-color: var(--sala);
+  background: var(--sala-velo);
+}
+
+.uninstall-choice.danger.selected {
+  border-color: var(--allarme);
+  background: var(--allarme-velo);
+}
+

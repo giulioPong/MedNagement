@@ -88,28 +88,33 @@ impl AppCore {
     pub fn upload_documents(
         &self,
         patient_id: &str,
-        paths: &[String],
-        category_tag: &str,
+        items: &[UploadItem],
         mut on_progress: impl FnMut(usize, usize),
     ) -> Res<UploadReport> {
         let _op = self.begin_op();
         let (keys, epoch) = self.op_session()?;
         let db = self.heavy_db(&keys)?;
         let mut report = UploadReport::default();
-        let files = self.collect_files(paths, &mut report.failed)?;
+        // ogni file prende la categoria del suo elemento (una cartella la dà a tutto il contenuto)
+        let mut files: Vec<(PathBuf, &str)> = Vec::new();
+        for item in items {
+            for f in self.collect_files(std::slice::from_ref(&item.path), &mut report.failed)? {
+                files.push((f, item.category.as_str()));
+            }
+        }
         let total = files.len();
-        let total_bytes: u64 = files.iter().filter_map(|p| fs::metadata(p).ok()).map(|m| m.len()).sum();
+        let total_bytes: u64 = files.iter().filter_map(|(p, _)| fs::metadata(p).ok()).map(|m| m.len()).sum();
         if total_bytes > MAX_UPLOAD_BATCH_BYTES {
             return Err(CommandError::new(ErrorCode::TooLarge, "Import troppo grande (massimo 20 GB per operazione): dividilo in più parti."));
         }
         let mut budget = MAX_UPLOAD_BATCH_BYTES;
 
-        for (i, path) in files.iter().enumerate() {
+        for (i, (path, category_tag)) in files.iter().enumerate() {
             let name = display_name(path);
             let session = self.auth().and_then(|_| if self.still_current(epoch) { Ok(()) } else { Err(CommandError::locked()) });
             if let Err(e) = session {
                 // archivio bloccato a metà: i file restanti non vengono importati
-                for rest in &files[i..] {
+                for (rest, _) in &files[i..] {
                     report.failed.push(UploadFailure { name: display_name(rest), code: e.code, message: e.message.clone() });
                 }
                 break;
@@ -327,15 +332,7 @@ impl AppCore {
         }
         let _op = self.begin_op();
         let (keys, epoch) = self.op_session()?;
-        self.lock_throttle().check()?;
-        match self.storage.verify_password(password) {
-            Ok(()) => self.lock_throttle().reset(),
-            Err(StorageError::Crypto(CryptoError::WrongPasswordOrCorrupted)) => {
-                self.lock_throttle().fail();
-                return Err(CommandError::new(ErrorCode::WrongPassword, "La password non è corretta."));
-            }
-            Err(e) => return Err(e.into()),
-        }
+        self.check_password(password)?;
         let _single = self.maintenance_lock.lock().unwrap_or_else(|e| e.into_inner());
         let db = self.heavy_db(&keys)?;
         let scope = PurgeScope { documents: document_ids.to_vec(), patients: patient_ids.to_vec() };

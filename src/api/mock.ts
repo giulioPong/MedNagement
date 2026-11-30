@@ -67,7 +67,7 @@ withPatient.add("d8");
 documents.find((d) => d.id === "d3")!.deletedAt = daysAgo(25);
 
 const prefs: Preferences = {
-  idleTimeoutMinutes: 15, fontScale: "normal", checkUpdatesOnStart: true, theme: "dark", studioName: "", patientTab: "overview",
+  idleTimeoutMinutes: 15, fontScale: "normal", checkUpdatesOnStart: true, theme: "dark", studioName: "", patientTab: "overview", lockOnSessionEvents: true,
 };
 const dayIso = (n: number) => daysAgo(-n).slice(0, 10);
 const notes: PatientNote[] = [
@@ -333,7 +333,8 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       return { documents: list.length, plainBytes: list.reduce((s, d) => s + d.sizeBytes, 0) } as T;
     }
     case "upload_documents": {
-      const paths = (a.paths as string[]) ?? [];
+      const items = (a.items as { path: string; category: DocumentInfo["categoryTag"] }[]) ?? [];
+      const paths = items.map((x) => x.path);
       const report = { uploaded: [] as { id: string; name: string }[], failed: [] as { name: string; code: CommandError["code"]; message: string }[] };
       for (let i = 0; i < paths.length; i++) {
         await wait(350);
@@ -344,7 +345,7 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
           const ext = name.split(".").pop()?.toLowerCase() ?? "";
           const mime = ext === "pdf" ? "application/pdf" : ["jpg", "jpeg"].includes(ext) ? "image/jpeg" : ext === "png" ? "image/png" : ext === "stl" ? "model/stl" : "application/octet-stream";
           const id = `d${Date.now()}-${i}`;
-          documents.push(doc(id, String(a.patientId), name, mime, a.categoryTag as DocumentInfo["categoryTag"], 1_200_000, new Date().toISOString()));
+          documents.push(doc(id, String(a.patientId), name, mime, items[i].category, 1_200_000, new Date().toISOString()));
           report.uploaded.push({ id, name });
         }
         listeners.get("upload-progress")?.forEach((h) => h({ done: i + 1, total: paths.length }));
@@ -506,6 +507,13 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       };
       return { ...p.anamnesis } as T;
     }
+    case "export_archive_zip":
+      await wait(800);
+      if (a.password !== MOCK_PASSWORD) fail("WRONG_PASSWORD", "La password non è corretta.");
+      return { files: documents.length + 5, bytes: documents.reduce((s, d) => s + d.sizeBytes, 0) } as T;
+    case "uninstall_app":
+      if (a.deleteData && a.password !== MOCK_PASSWORD) fail("WRONG_PASSWORD", "La password non è corretta.");
+      return fail("INVALID_STATE", "Disinstallatore non trovato: funziona solo nell'app installata. Usa Impostazioni di Windows → App.");
     case "export_logs":
       await wait(300);
       return 12 as T;

@@ -4,6 +4,7 @@
 import { call } from "./client";
 import type {
   Anamnesis,
+  ArchiveExport,
   AnamnesisInput,
   AuditExportResult,
   CategoryTag,
@@ -30,6 +31,7 @@ import type {
   Status,
   Trash,
   UnlockInfo,
+  UploadItem,
   UploadReport,
 } from "./types";
 
@@ -82,8 +84,7 @@ export const api = {
   purgeTrash: (password: string, documentIds: string[], patientIds: string[]) =>
     call<PurgeResult>("purge_trash", { password, documentIds, patientIds }),
   /** Percorsi reali su disco (drag-and-drop nativo o dialog), anche cartelle. */
-  uploadDocuments: (patientId: string, paths: string[], categoryTag: CategoryTag) =>
-    call<UploadReport>("upload_documents", { patientId, paths, categoryTag }),
+  uploadDocuments: (patientId: string, items: UploadItem[]) => call<UploadReport>("upload_documents", { patientId, items }),
   /** Byte in chiaro: tenerli solo in un Blob e scartarli alla chiusura. */
   openDocument: (id: string) => call<ArrayBuffer>("open_document", { id }),
   /** Scarica in chiaro un solo documento; restituisce i byte scritti. */
@@ -112,6 +113,10 @@ export const api = {
   restoreQuarantined: (name: string, patientId: string, filename: string, category: CategoryTag) =>
     call<string>("restore_quarantined", { name, patientId, filename, category }),
   exportLogs: (destPath: string) => call<number>("export_logs", { destPath }),
+  /** Copia completa dell'archivio, cifrato, in uno ZIP. Serve la password. */
+  exportArchiveZip: (password: string, destPath: string) => call<ArchiveExport>("export_archive_zip", { password, destPath }),
+  /** Chiude l'app e avvia il disinstallatore; `deleteData` (con password) elimina anche l'archivio. */
+  uninstallApp: (deleteData: boolean, password: string | null) => call<void>("uninstall_app", { deleteData, password }),
   /** `null` se non ci sono aggiornamenti. Non scarica nulla. */
   checkUpdate: () => call<UpdateInfo | null>("check_update"),
   /** Scarica, verifica la firma, chiude l'archivio e avvia l'installer: l'app si riapre aggiornata. */

@@ -200,6 +200,14 @@ pub struct UploadedDto {
     pub name: String,
 }
 
+/// Un elemento da caricare (file o cartella, con tutto il contenuto) e la sua categoria.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadItem {
+    pub path: String,
+    pub category: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UploadFailure {
