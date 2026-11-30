@@ -1,4 +1,6 @@
 use super::*;
+#[allow(unused_imports)]
+use crate::db::PatientFields;
 use crate::crypto::{create_vault_with_params, KdfParams};
 use sha2::Digest;
 use std::path::PathBuf;
@@ -15,7 +17,7 @@ fn tmpdir() -> PathBuf {
     d
 }
 fn patient(d: &Db, first: &str, last: &str, birth: &str) -> String {
-    d.create_patient(first, last, birth, None).unwrap()
+    d.create_patient(&PatientFields::new(first, last, birth, None)).unwrap()
 }
 fn doc(d: &Db, patient_id: &str, tag: &str) -> String {
     let id = new_uuid();
@@ -191,7 +193,15 @@ fn aggiornamento_da_v1_conserva_dati_e_audit() {
     assert_eq!(v, MIGRATIONS.len());
     let p = d.get_patient(&pid).unwrap();
     assert_eq!(p.last_name, "Rossi");
-    assert_eq!((p.phone, p.email), (None, None), "recapiti (V3) presenti e vuoti");
+    assert_eq!((p.phone, p.email, p.address), (None, None, None), "recapiti (V3, V5) presenti e vuoti");
+    // V6: l'ultima apertura ricavata una volta dal registro (VIEW_PATIENT scritto in V1)
+    let (list, _) = d.list_patients(PatientSort::LastOpened, 10, 0).unwrap();
+    assert!(list[0].last_opened.is_some(), "ultima apertura recuperata dal registro");
+    // la tabella dei documenti ricostruita in V5 ha tenuto tutto, e accetta le categorie nuove
+    let docs = d.list_documents(&pid, None).unwrap();
+    assert_eq!((docs.len(), docs[0].category_tag.as_str()), (1, "Panoramica"));
+    d.conn.execute("UPDATE documents SET category_tag = 'Documenti cartacei' WHERE id = ?1", params![docs[0].id]).unwrap();
+    assert!(d.conn.execute("UPDATE documents SET category_tag = 'Radiografia' WHERE id = ?1", params![docs[0].id]).is_err());
     assert_eq!(d.list_documents(&pid, None).unwrap().len(), 1);
     assert_eq!(d.verify_audit_chain(None).unwrap(), events, "catena dell'audit intatta");
 
@@ -209,14 +219,11 @@ fn aggiornamento_da_v1_conserva_dati_e_audit() {
         assert_eq!(n, 1);
     }
 
-    // la tabella nuova funziona, e di serie nulla si elimina da solo
-    assert_eq!(d.trash_retention_days().unwrap(), None);
-    d.set_setting(settings::SETTING_TRASH_RETENTION_DAYS, Some("90")).unwrap();
-    assert_eq!(d.trash_retention_days().unwrap(), Some(90));
-    d.set_setting(settings::SETTING_TRASH_RETENTION_DAYS, Some("abc")).unwrap();
-    assert_eq!(d.trash_retention_days().unwrap(), None, "valore illeggibile: non si cancella niente");
-    d.set_setting(settings::SETTING_TRASH_RETENTION_DAYS, None).unwrap();
-    assert_eq!(d.get_setting(settings::SETTING_TRASH_RETENTION_DAYS).unwrap(), None);
+    // la tabella nuova funziona
+    d.set_setting(SETTING_AUDIT_FULL_CHECK_AT, Some("90")).unwrap();
+    assert_eq!(d.get_setting(SETTING_AUDIT_FULL_CHECK_AT).unwrap().as_deref(), Some("90"));
+    d.set_setting(SETTING_AUDIT_FULL_CHECK_AT, None).unwrap();
+    assert_eq!(d.get_setting(SETTING_AUDIT_FULL_CHECK_AT).unwrap(), None);
     assert!(d.set_setting("chiave_inventata", Some("1")).is_err());
     // una nuova scrittura di audit si aggancia alla catena vecchia
     d.log_audit("VIEW_PATIENT", Some(&pid), None).unwrap();
@@ -268,10 +275,10 @@ fn data_di_nascita_solo_date_reali() {
 #[test]
 fn data_futura_rifiutata_in_rust_e_oggi_accettato() {
     let d = db();
-    assert!(matches!(d.create_patient("A", "Bbb", "2999-01-01", None), Err(DbError::InvalidInput(_))));
-    assert!(matches!(d.create_patient("A", "Bbb", "2023-02-30", None), Err(DbError::InvalidInput(_))));
+    assert!(matches!(d.create_patient(&PatientFields::new("A", "Bbb", "2999-01-01", None)), Err(DbError::InvalidInput(_))));
+    assert!(matches!(d.create_patient(&PatientFields::new("A", "Bbb", "2023-02-30", None)), Err(DbError::InvalidInput(_))));
     let today: String = d.conn.query_row("SELECT date('now','localtime')", [], |r| r.get(0)).unwrap();
-    assert!(d.create_patient("Neo", "Nato", &today, None).is_ok());
+    assert!(d.create_patient(&PatientFields::new("Neo", "Nato", &today, None)).is_ok());
 }
 
 #[test]
@@ -319,7 +326,7 @@ fn vincoli_sui_documenti() {
 #[test]
 fn ricerca_per_sottostringa_case_insensitive() {
     let d = db();
-    d.create_patient("Mario", "Rossi", "1980-05-12", Some(CF)).unwrap();
+    d.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", Some(CF))).unwrap();
     patient(&d, "Luca", "Bianchi", "1975-01-02");
     assert_eq!(d.search_patients("ross", 10).unwrap().len(), 1);
     assert_eq!(d.search_patients("ROSSI mar", 10).unwrap().len(), 1);
@@ -364,16 +371,16 @@ fn indice_fts_segue_gli_update() {
 #[test]
 fn codice_fiscale_normalizzato_univoco_e_validato() {
     let d = db();
-    let id = d.create_patient("Mario", "Rossi", "1980-05-12", Some(" rssmra80e12a944x ")).unwrap();
+    let id = d.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", Some(" rssmra80e12a944x "))).unwrap();
     let stored: String = d.conn.query_row("SELECT fiscal_code FROM patients WHERE id=?1", params![id], |r| r.get(0)).unwrap();
     assert_eq!(stored, CF);
-    match d.create_patient("Altro", "Paziente", "1990-01-01", Some(CF)) {
+    match d.create_patient(&PatientFields::new("Altro", "Paziente", "1990-01-01", Some(CF))) {
         Err(DbError::DuplicateFiscalCode { existing_id }) => assert_eq!(existing_id, id),
         other => panic!("atteso DuplicateFiscalCode, trovato {other:?}"),
     }
-    assert!(d.create_patient("A", "Bbb", "1990-01-01", Some("  ")).is_ok());
-    assert!(d.create_patient("C", "Ddd", "1990-01-01", Some("")).is_ok());
-    assert!(matches!(d.create_patient("E", "Fff", "1990-01-01", Some("ABC")), Err(DbError::InvalidInput(_))));
+    assert!(d.create_patient(&PatientFields::new("A", "Bbb", "1990-01-01", Some("  "))).is_ok());
+    assert!(d.create_patient(&PatientFields::new("C", "Ddd", "1990-01-01", Some(""))).is_ok());
+    assert!(matches!(d.create_patient(&PatientFields::new("E", "Fff", "1990-01-01", Some("ABC"))), Err(DbError::InvalidInput(_))));
     // il CHECK vale anche fuori da Rust
     let raw = |cf: &str| d.conn.execute(
         "INSERT INTO patients (id, first_name, last_name, birth_date, fiscal_code) VALUES (?1,'A','Bbb','2000-01-01',?2)",
@@ -415,9 +422,9 @@ fn cestino_paziente_con_documenti_e_ripristino() {
 #[test]
 fn ripristino_paziente_fallisce_se_il_cf_e_stato_riusato() {
     let d = db();
-    let a = d.create_patient("Mario", "Rossi", "1980-05-12", Some(CF)).unwrap();
+    let a = d.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", Some(CF))).unwrap();
     d.soft_delete_patient(&a).unwrap();
-    let b = d.create_patient("Genitore", "Rossi", "1950-01-01", Some(CF)).unwrap();
+    let b = d.create_patient(&PatientFields::new("Genitore", "Rossi", "1950-01-01", Some(CF))).unwrap();
     match d.restore_patient(&a) {
         Err(DbError::DuplicateFiscalCode { existing_id }) => assert_eq!(existing_id, b),
         other => panic!("atteso DuplicateFiscalCode, trovato {other:?}"),
@@ -445,20 +452,20 @@ fn aggiunta_documento_valida_gli_input() {
 #[test]
 fn modifica_paziente_e_lettura_documenti() {
     let d = db();
-    let a = d.create_patient("Mario", "Rossi", "1980-05-12", Some(CF)).unwrap();
-    let b = d.create_patient("Luca", "Bianchi", "1975-01-02", Some("BNCLCU75A02A944Z")).unwrap();
-    d.update_patient(&a, "Marco", "Rossetti", "1980-05-13", Some(CF), "allergia al lattice").unwrap();
+    let a = d.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", Some(CF))).unwrap();
+    let b = d.create_patient(&PatientFields::new("Luca", "Bianchi", "1975-01-02", Some("BNCLCU75A02A944Z"))).unwrap();
+    d.update_patient(&a, &PatientFields { ..PatientFields::new("Marco", "Rossetti", "1980-05-13", Some(CF)) }).unwrap();
     assert!(d.search_patients("rossi", 10).unwrap().is_empty()); // FTS aggiornato
     assert_eq!(d.search_patients("rossett", 10).unwrap()[0].birth_date, "1980-05-13");
     assert!(matches!(
-        d.update_patient(&a, "Marco", "Rossetti", "1980-05-13", Some("BNCLCU75A02A944Z"), ""),
+        d.update_patient(&a, &PatientFields { ..PatientFields::new("Marco", "Rossetti", "1980-05-13", Some("BNCLCU75A02A944Z")) }),
         Err(DbError::DuplicateFiscalCode { existing_id }) if existing_id == b
     ));
-    assert!(matches!(d.update_patient(&a, "", "X", "1980-05-13", None, ""), Err(DbError::InvalidInput(_))));
-    assert!(matches!(d.update_patient(&a, "M", "R", "2023-02-30", None, ""), Err(DbError::InvalidInput(_))));
-    assert!(matches!(d.update_patient(&new_uuid(), "M", "R", "1980-01-01", None, ""), Err(DbError::NotFound)));
+    assert!(matches!(d.update_patient(&a, &PatientFields { ..PatientFields::new("", "X", "1980-05-13", None) }), Err(DbError::InvalidInput(_))));
+    assert!(matches!(d.update_patient(&a, &PatientFields { ..PatientFields::new("M", "R", "2023-02-30", None) }), Err(DbError::InvalidInput(_))));
+    assert!(matches!(d.update_patient(&new_uuid(), &PatientFields { ..PatientFields::new("M", "R", "1980-01-01", None) }), Err(DbError::NotFound)));
     d.soft_delete_patient(&b).unwrap();
-    assert!(matches!(d.update_patient(&b, "L", "B", "1975-01-02", None, ""), Err(DbError::PatientInTrash)));
+    assert!(matches!(d.update_patient(&b, &PatientFields { ..PatientFields::new("L", "B", "1975-01-02", None) }), Err(DbError::PatientInTrash)));
 
     let d1 = doc(&d, &a, "Panoramica");
     let d2 = doc(&d, &a, "Endorale");
@@ -501,10 +508,10 @@ fn riassegnazione_documento() {
 #[test]
 fn lettura_paziente_e_contenuto_del_cestino() {
     let d = db();
-    let a = d.create_patient("Mario", "Rossi", "1980-05-12", Some(CF)).unwrap();
-    d.update_patient(&a, "Mario", "Rossi", "1980-05-12", Some(CF), "allergia al lattice").unwrap();
+    let a = d.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", Some(CF))).unwrap();
+    d.update_patient(&a, &PatientFields { ..PatientFields::new("Mario", "Rossi", "1980-05-12", Some(CF)) }).unwrap();
     let rec = d.get_patient(&a).unwrap();
-    assert_eq!((rec.last_name.as_str(), rec.notes.as_str()), ("Rossi", "allergia al lattice"));
+    assert_eq!(rec.last_name.as_str(), "Rossi");
     assert_eq!(rec.fiscal_code.as_deref(), Some(CF));
     assert!(rec.deleted_at.is_none());
     assert!(matches!(d.get_patient(&new_uuid()), Err(DbError::NotFound)));
@@ -543,7 +550,7 @@ fn purge_elimina_solo_il_cestino_scaduto_ed_e_ripetibile() {
     d.soft_delete_patient(&p2).unwrap();
     backdate(&d, "patients", &p2, 40);
     backdate(&d, "documents", &p2_doc, 40);
-    // P3: cestinato da 5 giorni
+    // P3: nel cestino ma non scelto
     let p3 = patient(&d, "Recente", "Tre", "1980-01-01");
     let p3_doc = doc(&d, &p3, "Altro");
     d.soft_delete_patient(&p3).unwrap();
@@ -558,8 +565,9 @@ fn purge_elimina_solo_il_cestino_scaduto_ed_e_ripetibile() {
 
     let mut removed: Vec<String> = Vec::new();
     let blocked = format!("{p4_doc}.enc");
-    let r = d.purge_expired(
-        30,
+    let scope = PurgeScope { documents: vec![p1_old.clone()], patients: vec![p2.clone(), p4.clone()] };
+    let r = d.purge(
+        &scope,
         || true,
         |name| {
             if name == blocked { return Err(io::Error::new(io::ErrorKind::PermissionDenied, "occupato")); }
@@ -583,7 +591,7 @@ fn purge_elimina_solo_il_cestino_scaduto_ed_e_ripetibile() {
     let _ = p1_live;
 
     // seconda esecuzione: ora il file di p4 è rimovibile ("non trovato" conta come ok)
-    let r2 = d.purge_expired(30, || true, |_| Ok(false), |_, staged, _| { assert!(!staged); true }).unwrap();
+    let r2 = d.purge(&scope, || true, |_| Ok(false), |_, staged, _| { assert!(!staged); true }).unwrap();
     assert_eq!(r2, PurgeReport { documents: 1, patients: 1, ..Default::default() });
     assert_eq!(count("SELECT count(*) FROM patients"), 2);
     assert!(d.verify_audit_chain(None).is_ok()); // l'audit resta integro e non viene toccato
@@ -830,9 +838,9 @@ fn cambio_categoria_con_audit_e_limiti() {
 #[test]
 fn ripristino_senza_codice_fiscale_quando_e_stato_riassegnato() {
     let d = db();
-    let old = d.create_patient("Mario", "Rossi", "1980-05-12", Some(CF)).unwrap();
+    let old = d.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", Some(CF))).unwrap();
     d.soft_delete_patient(&old).unwrap();
-    let new = d.create_patient("Mario", "Rossi", "1980-05-12", Some(CF)).unwrap(); // CF ora qui
+    let new = d.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", Some(CF))).unwrap(); // CF ora qui
     assert!(matches!(d.restore_patient(&old), Err(DbError::DuplicateFiscalCode { existing_id }) if existing_id == new));
     d.restore_patient_without_fiscal_code(&old).unwrap();
     let p = d.get_patient(&old).unwrap();
@@ -858,8 +866,8 @@ fn purge_non_elimina_un_documento_ripristinato_nel_frattempo() {
     // il purge ha già letto l'elenco; mentre sposta il file, l'utente ripristina il documento
     let mut finished = Vec::new();
     let r = d
-        .purge_expired(
-            30,
+        .purge(
+            &PurgeScope { documents: vec![id.clone()], ..Default::default() },
             || true,
             |_| {
                 d.restore_document(&id).unwrap();
@@ -888,8 +896,8 @@ fn purge_non_elimina_un_paziente_ripristinato_nel_frattempo_e_si_ferma_al_blocco
     backdate(&d, "patients", &p, 40);
     // `proceed` viene chiamato subito prima del paziente: è il momento del ripristino
     let r = d
-        .purge_expired(
-            30,
+        .purge(
+            &PurgeScope { patients: vec![p.clone()], ..Default::default() },
             || {
                 let _ = d.restore_patient(&p);
                 true
@@ -907,7 +915,7 @@ fn purge_non_elimina_un_paziente_ripristinato_nel_frattempo_e_si_ferma_al_blocco
     d.soft_delete_patient(&q).unwrap();
     backdate(&d, "patients", &q, 40);
     backdate(&d, "documents", &qd, 40);
-    let r = d.purge_expired(30, || false, |_| panic!("non deve spostare file"), |_, _, _| true).unwrap();
+    let r = d.purge(&PurgeScope { patients: vec![q.clone()], ..Default::default() }, || false, |_| panic!("non deve spostare file"), |_, _, _| true).unwrap();
     assert!(r.interrupted && r.documents == 0 && r.patients == 0);
     assert!(d.get_patient(&q).is_ok() && d.get_document(&qd).is_ok());
 }
@@ -920,16 +928,18 @@ fn purge_non_elimina_un_paziente_ripristinato_nel_frattempo_e_si_ferma_al_blocco
 fn recapiti_validati_e_salvati() {
     let d = db();
     let id = d
-        .create_patient_with_contacts("Mario", "Rossi", "1980-05-12", None, Some(" +39 333  123 4567 "), Some("mario.rossi@example.it"))
+        .create_patient(&PatientFields { phone: Some(" +39 333  123 4567 "), email: Some("mario.rossi@example.it"), address: None, ..PatientFields::new("Mario", "Rossi", "1980-05-12", None) })
         .unwrap();
     let p = d.get_patient(&id).unwrap();
     assert_eq!((p.phone.as_deref(), p.email.as_deref()), (Some("+39 333 123 4567"), Some("mario.rossi@example.it")));
 
-    // update_patient (senza recapiti) li lascia com'erano
-    d.update_patient(&id, "Mario", "Rossi", "1980-05-12", None, "nota").unwrap();
-    assert_eq!(d.get_patient(&id).unwrap().phone.as_deref(), Some("+39 333 123 4567"));
+    // update_patient riscrive i recapiti passati
+    let keep = p.phone.clone();
+    d.update_patient(&id, &PatientFields { phone: keep.as_deref(), ..PatientFields::new("Mario", "Rossi", "1980-05-12", None) }).unwrap();
+    let p = d.get_patient(&id).unwrap();
+    assert_eq!((p.phone.as_deref(), p.email.as_deref()), (Some("+39 333 123 4567"), None));
     // vuoti = cancellati
-    d.update_patient_with_contacts(&id, "Mario", "Rossi", "1980-05-12", None, "", Some("  "), None).unwrap();
+    d.update_patient(&id, &PatientFields { phone: Some("  "), email: None, address: None, ..PatientFields::new("Mario", "Rossi", "1980-05-12", None) }).unwrap();
     let p = d.get_patient(&id).unwrap();
     assert_eq!((p.phone, p.email), (None, None));
 
@@ -951,4 +961,317 @@ fn recapiti_validati_e_salvati() {
         .query_row("SELECT count(*) FROM audit_log WHERE action = 'CREATE_PATIENT' AND target_id = ?1", params![id], |r| r.get(0))
         .unwrap();
     assert_eq!(n, 1);
+}
+
+
+// ── V5: indirizzo e categorie nuove ──
+
+#[test]
+fn indirizzo_e_categorie_nuove() {
+    let d = db();
+    let id = d
+        .create_patient(&PatientFields { phone: None, email: None, address: Some("  Via Roma 12,\n 00100   Roma "), ..PatientFields::new("Mario", "Rossi", "1980-05-12", None) })
+        .unwrap();
+    assert_eq!(d.get_patient(&id).unwrap().address.as_deref(), Some("Via Roma 12, 00100 Roma"));
+    d.update_patient(&id, &PatientFields { ..PatientFields::new("Mario", "Rossi", "1980-05-12", None) }).unwrap();
+    assert_eq!(d.get_patient(&id).unwrap().address, None, "indirizzo non passato = cancellato");
+    assert!(matches!(patients::normalize_address(Some("ab")), Err(DbError::InvalidInput(_))));
+    assert!(matches!(patients::normalize_address(Some(&"x".repeat(301))), Err(DbError::InvalidInput(_))));
+    assert_eq!(patients::normalize_address(Some("   ")).unwrap(), None);
+
+    for tag in ["Foto", "Documenti cartacei"] {
+        let doc_id = doc(&d, &id, tag);
+        assert_eq!(d.get_document(&doc_id).unwrap().category_tag, tag);
+    }
+    // cambio di categoria: nel registro la posizione, con le vecchie invariate
+    let doc_id = doc(&d, &id, "Altro");
+    d.update_document_category(&doc_id, "Foto").unwrap();
+    let details: String = d
+        .conn
+        .query_row("SELECT details FROM audit_log WHERE action = 'UPDATE_DOCUMENT' ORDER BY id DESC LIMIT 1", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(details, "from=5;to=6");
+}
+
+
+/// Misura (non un controllo): `cargo test --lib misura_registro_grande -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn misura_registro_grande() {
+    use std::time::Instant;
+    let d = db();
+    let ids: Vec<String> = (0..2000).map(|i| patient(&d, "Mario", &format!("Rossi{i}"), "1980-05-12")).collect();
+    let t = Instant::now();
+    for n in 0..300_000 {
+        d.log_audit("VIEW_PATIENT", Some(&ids[n % ids.len()]), None).unwrap();
+    }
+    eprintln!("scrittura di 300.000 righe: {:?}", t.elapsed());
+    let cp = d.audit_checkpoint().unwrap();
+    for _ in 0..50 {
+        d.log_audit("OPEN_FILE", Some(&ids[0]), None).unwrap();
+    }
+    let t = Instant::now();
+    let n = d.verify_audit_chain(None).unwrap();
+    eprintln!("controllo completo ({n} righe): {:?}", t.elapsed());
+    let t = Instant::now();
+    d.verify_audit_since_checkpoint(&cp).unwrap();
+    eprintln!("controllo rapido (50 righe nuove): {:?}", t.elapsed());
+    let t = Instant::now();
+    d.conn.query_row(
+        "SELECT count(*) FROM (SELECT target_id, max(timestamp) FROM audit_log WHERE action = 'VIEW_PATIENT' GROUP BY target_id)",
+        [], |r| r.get::<_, i64>(0)).unwrap();
+    eprintln!("elenco con il vecchio metodo (raggruppamento sul registro): {:?}", t.elapsed());
+    let t = Instant::now();
+    d.list_patients(PatientSort::LastOpened, 50, 0).unwrap();
+    eprintln!("elenco con la tabella patient_opened: {:?}", t.elapsed());
+}
+
+
+// ── allineamento con il frontend ──
+
+/// Elenco di stringhe tra `[` e `]` subito dopo `marker` in un sorgente TypeScript.
+fn ts_string_list(src: &str, marker: &str) -> Vec<String> {
+    let start = src.find(marker).unwrap_or_else(|| panic!("{marker} non trovato")) + marker.len();
+    let body = &src[start..];
+    let body = &body[body.find('[').unwrap() + 1..];
+    let body = &body[..body.find(']').unwrap()];
+    body.split(',').map(|s| s.trim().trim_matches('"').to_string()).filter(|s| !s.is_empty()).collect()
+}
+
+#[test]
+fn categorie_uguali_a_quelle_del_frontend_e_codici_stabili() {
+    let ts = include_str!("../../../src/api/types.ts");
+    assert_eq!(ts_string_list(ts, "export const CATEGORY_TAGS"), CATEGORY_TAGS.to_vec(), "stesso elenco e stesso ordine");
+    // i codici del registro: fissi, uno per categoria
+    let codes: Vec<u8> = CATEGORY_TAGS.iter().map(|t| category_code(t).expect(t)).collect();
+    let mut sorted = codes.clone();
+    sorted.sort();
+    sorted.dedup();
+    assert_eq!(sorted.len(), CATEGORY_TAGS.len(), "codici ripetuti");
+    for (tag, code) in [("Panoramica", 0), ("Endorale", 1), ("Scan 3D", 2), ("Consenso", 3), ("Preventivo", 4), ("Altro", 5), ("Foto", 6), ("Documenti cartacei", 7)] {
+        assert_eq!(category_code(tag), Some(code), "il codice di {tag} è già nel registro: non si cambia");
+    }
+    assert_eq!(category_code("Inventata"), None);
+}
+
+#[test]
+fn simulazione_del_frontend_alla_versione_dello_schema() {
+    let mock = include_str!("../../../src/api/mock.ts");
+    assert!(
+        mock.contains(&format!("schemaVersion: {},", MIGRATIONS.len())),
+        "aggiorna schemaVersion in src/api/mock.ts a {}",
+        MIGRATIONS.len()
+    );
+}
+
+
+// ── V7: anamnesi, visite, documenti collegati, richiami ──
+
+fn visit<'a>(date: &'a str, reason: &'a str, body: &'a str) -> NoteFields<'a> {
+    NoteFields { visit_date: date, reason, body, ..Default::default() }
+}
+
+/// `n` giorni da oggi (ora locale), `YYYY-MM-DD`.
+fn day(d: &Db, n: i64) -> String {
+    d.conn.query_row("SELECT date('now','localtime', ?1)", params![format!("{n:+} days")], |r| r.get(0)).unwrap()
+}
+
+fn audit_details(d: &Db, target: &str) -> Vec<String> {
+    let mut st = d.conn.prepare("SELECT coalesce(details,'') FROM audit_log WHERE target_id = ?1 ORDER BY id").unwrap();
+    st.query_map(params![target], |r| r.get(0)).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap()
+}
+
+#[test]
+fn anamnesi_salvata_senza_testo_nel_registro() {
+    let d = db();
+    let p = patient(&d, "Mario", "Rossi", "1980-05-12");
+    assert_eq!(d.get_anamnesis(&p).unwrap(), Anamnesis::default(), "mai compilata: vuota");
+    let f = AnamnesisFields { allergies: "  Penicillina  ", conditions: "Diabete tipo 2", medications: "", clinical_notes: "Protesi mobile" };
+    let a = d.save_anamnesis(&p, &f).unwrap();
+    assert_eq!((a.allergies.as_str(), a.conditions.as_str(), a.clinical_notes.as_str()), ("Penicillina", "Diabete tipo 2", "Protesi mobile"));
+    assert!(a.updated_at.is_some());
+    // uguale: niente da scrivere, niente nel registro
+    let before = audit_details(&d, &p).len();
+    assert_eq!(d.save_anamnesis(&p, &f).unwrap(), a);
+    assert_eq!(audit_details(&d, &p).len(), before);
+    d.save_anamnesis(&p, &AnamnesisFields { allergies: "", ..f }).unwrap();
+    let log = audit_details(&d, &p);
+    assert_eq!(log.iter().filter(|x| *x == "anamnesis=1").count(), 2);
+    assert!(!log.iter().any(|x| x.contains("Penicillina")));
+
+    assert!(matches!(d.save_anamnesis(&p, &AnamnesisFields { allergies: &"x".repeat(2001), ..f }), Err(DbError::InvalidInput(_))));
+    assert!(matches!(d.save_anamnesis(&new_uuid(), &f), Err(DbError::NotFound)));
+    d.soft_delete_patient(&p).unwrap();
+    assert!(matches!(d.save_anamnesis(&p, &f), Err(DbError::PatientInTrash)));
+    assert_eq!(d.get_anamnesis(&p).unwrap().conditions, "Diabete tipo 2", "leggibile anche dal cestino");
+    // eliminata definitivamente insieme al paziente
+    d.purge(&PurgeScope { patients: vec![p.clone()], ..Default::default() }, || true, |_| Ok(true), |_, _, _| true).unwrap();
+    let left: i64 = d.conn.query_row("SELECT count(*) FROM patient_anamnesis", [], |r| r.get(0)).unwrap();
+    assert_eq!(left, 0);
+    assert!(d.verify_audit_chain(None).is_ok());
+}
+
+#[test]
+fn visite_con_data_motivo_richiamo_e_controlli() {
+    let d = db();
+    let p = patient(&d, "Mario", "Rossi", "1980-05-12");
+    let n = d.add_note(&p, &NoteFields { next_visit_date: Some("2026-07-01"), ..visit("2026-01-10", " Igiene ", "") }).unwrap();
+    assert_eq!((n.visit_date.as_str(), n.reason.as_str(), n.body.as_str()), ("2026-01-10", "Igiene", ""));
+    assert_eq!(n.next_visit_date.as_deref(), Some("2026-07-01"));
+    d.add_note(&p, &visit("2025-03-02", "", "Prima visita")).unwrap();
+    d.add_note(&p, &visit("2026-02-20", "Controllo", "")).unwrap();
+    let dates: Vec<String> = d.list_notes(&p).unwrap().into_iter().map(|n| n.visit_date).collect();
+    assert_eq!(dates, vec!["2026-02-20", "2026-01-10", "2025-03-02"], "dalla visita più recente");
+
+    for bad in [
+        visit("2026-02-30", "x", ""),
+        visit("1899-12-31", "x", ""),
+        visit("ieri", "x", ""),
+        visit("2026-01-10", "  ", "  "),
+        NoteFields { next_visit_date: Some("2026-01-10"), ..visit("2026-01-10", "x", "") },
+        NoteFields { next_visit_date: Some("2025-12-31"), ..visit("2026-01-10", "x", "") },
+        visit("2026-01-10", &"x".repeat(201), ""),
+    ] {
+        assert!(matches!(d.add_note(&p, &bad), Err(DbError::InvalidInput(_))), "{bad:?}");
+    }
+    let tomorrow2 = day(&d, 2);
+    assert!(matches!(d.add_note(&p, &visit(&tomorrow2, "x", "")), Err(DbError::InvalidInput(_))), "visita nel futuro");
+    // il richiamo si toglie lasciando il campo vuoto
+    let n2 = d.update_note(&n.id, &NoteFields { next_visit_date: Some("  "), ..visit("2026-01-10", "Igiene", "") }).unwrap();
+    assert_eq!(n2.next_visit_date, None);
+    assert!(d.verify_audit_chain(None).is_ok());
+}
+
+#[test]
+fn documenti_collegati_alle_visite() {
+    let d = db();
+    let p = patient(&d, "Mario", "Rossi", "1980-05-12");
+    let q = patient(&d, "Anna", "Bianchi", "1975-01-02");
+    let (rx, consent) = (doc(&d, &p, "Panoramica"), doc(&d, &p, "Consenso"));
+    let other = doc(&d, &q, "Altro");
+    let ids = vec![rx.clone(), consent.clone(), rx.clone()];
+    let n = d.add_note(&p, &NoteFields { document_ids: &ids, ..visit("2026-01-10", "Estrazione", "") }).unwrap();
+    let mut got = n.document_ids.clone();
+    got.sort();
+    let mut want = vec![rx.clone(), consent.clone()];
+    want.sort();
+    assert_eq!(got, want, "doppioni ignorati");
+    // solo documenti attivi dello stesso paziente
+    let foreign = vec![other.clone()];
+    assert!(matches!(d.update_note(&n.id, &NoteFields { document_ids: &foreign, ..visit("2026-01-10", "x", "") }), Err(DbError::InvalidInput(_))));
+    assert_eq!(d.list_notes(&p).unwrap()[0].document_ids.len(), 2, "l'errore non ha toccato nulla");
+
+    // nel cestino il collegamento non si vede e una modifica non lo perde; torna col documento
+    d.soft_delete_document(&rx).unwrap();
+    assert_eq!(d.list_notes(&p).unwrap()[0].document_ids, vec![consent.clone()]);
+    let only_consent = vec![consent.clone()];
+    d.update_note(&n.id, &NoteFields { document_ids: &only_consent, ..visit("2026-01-10", "Estrazione", "") }).unwrap();
+    d.restore_document(&rx).unwrap();
+    assert_eq!(d.list_notes(&p).unwrap()[0].document_ids.len(), 2);
+
+    // spostato a un altro paziente: il collegamento sparisce
+    d.reassign_document(&consent, &q).unwrap();
+    assert_eq!(d.list_notes(&p).unwrap()[0].document_ids, vec![rx.clone()]);
+    // eliminato definitivamente: idem; eliminata la visita: i collegamenti con lei
+    d.soft_delete_document(&rx).unwrap();
+    d.purge(&PurgeScope { documents: vec![rx.clone()], ..Default::default() }, || true, |_| Ok(true), |_, _, _| true).unwrap();
+    let links = |d: &Db| -> i64 { d.conn.query_row("SELECT count(*) FROM note_documents", [], |r| r.get(0)).unwrap() };
+    assert_eq!(links(&d), 0);
+    let ids = vec![doc(&d, &p, "Foto")];
+    let n2 = d.add_note(&p, &NoteFields { document_ids: &ids, ..visit("2026-01-11", "Foto", "") }).unwrap();
+    assert_eq!(links(&d), 1);
+    d.delete_note(&n2.id).unwrap();
+    assert_eq!(links(&d), 0);
+    assert!(d.verify_audit_chain(None).is_ok());
+}
+
+#[test]
+fn richiami_in_scadenza() {
+    let d = db();
+    let names = |d: &Db| d.list_recalls().unwrap().into_iter().map(|r| r.last_name).collect::<Vec<_>>();
+    let with_recall = |d: &Db, p: &str, visit_ago: i64, next_in: i64, reason: &str| {
+        let (v, n) = (day(d, -visit_ago), day(d, next_in));
+        d.add_note(p, &NoteFields { next_visit_date: Some(&n), ..visit(&v, reason, "") }).unwrap()
+    };
+    let a = patient(&d, "A", "Scaduto", "1980-01-01");
+    with_recall(&d, &a, 200, -10, "Igiene");
+    let b = patient(&d, "B", "Prossimo", "1980-01-01");
+    with_recall(&d, &b, 150, 20, "Controllo");
+    let c = patient(&d, "C", "Lontano", "1980-01-01");
+    with_recall(&d, &c, 10, 120, "Controllo");
+    let e = patient(&d, "E", "Vecchissimo", "1980-01-01");
+    with_recall(&d, &e, 400, -200, "Igiene");
+    assert_eq!(names(&d), vec!["Scaduto", "Prossimo"], "dal più vicino, solo nella finestra");
+    let r = &d.list_recalls().unwrap()[0];
+    assert_eq!((r.reason.as_str(), r.next_visit_date.clone()), ("Igiene", day(&d, -10)));
+
+    // tornato per il controllo: il richiamo non c'è più
+    d.add_note(&a, &visit(&day(&d, 0), "Igiene", "")).unwrap();
+    // una telefonata mesi prima del richiamo non lo cancella
+    d.add_note(&b, &visit(&day(&d, -100), "", "Telefonata: conferma")).unwrap();
+    assert_eq!(names(&d), vec!["Prossimo"]);
+    // una visita successiva con un richiamo nuovo lo sostituisce
+    with_recall(&d, &b, 50, 25, "Controllo");
+    let r = d.list_recalls().unwrap();
+    assert_eq!((r.len(), r[0].next_visit_date.clone()), (1, day(&d, 25)));
+    // pazienti nel cestino esclusi
+    d.soft_delete_patient(&b).unwrap();
+    assert!(d.list_recalls().unwrap().is_empty());
+}
+
+#[test]
+fn aggiornamento_da_v6_anamnesi_visite_e_categorie() {
+    let dir = tmpdir();
+    let path = dir.join("v6.db");
+    let k = keys();
+    let (pid, empty, note_id, created) = {
+        let mut conn = Connection::open(&path).unwrap();
+        apply_key(&conn, &k).unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        migrate_to(&mut conn, 6).unwrap();
+        let d = Db { conn, audit_key: Zeroizing::new(*k.audit_key()), actor: "admin".into() };
+        let (pid, empty) = (new_uuid(), new_uuid());
+        d.conn
+            .execute(
+                "INSERT INTO patients (id, first_name, last_name, birth_date, notes) VALUES (?1, 'Mario', 'Rossi', '1980-05-12', '  Allergia alla penicillina  ')",
+                params![pid],
+            )
+            .unwrap();
+        d.conn.execute("INSERT INTO patients (id, first_name, last_name, birth_date) VALUES (?1, 'Anna', 'Bianchi', '1975-01-02')", params![empty]).unwrap();
+        let note_id = new_uuid();
+        d.conn
+            .execute(
+                "INSERT INTO patient_notes (id, patient_id, body, created_at) VALUES (?1, ?2, 'Controllo tra sei mesi', '2026-03-04T23:30:00.000Z')",
+                params![note_id, pid],
+            )
+            .unwrap();
+        doc(&d, &pid, "Panoramica");
+        let created: String = d.conn.query_row("SELECT date('2026-03-04T23:30:00.000Z', 'localtime')", [], |r| r.get(0)).unwrap();
+        (pid, empty, note_id, created)
+    };
+
+    let d = Db::open(&path, &k, "admin").unwrap();
+    assert_eq!(d.schema_version().unwrap() as usize, MIGRATIONS.len());
+    assert!(pre_migration_path(&path, 6).exists(), "copia della V6 prima della migrazione");
+    // le note della scheda sono diventate le note cliniche dell'anamnesi, e la colonna non c'è più
+    assert_eq!(d.get_anamnesis(&pid).unwrap().clinical_notes, "Allergia alla penicillina");
+    assert_eq!(d.get_anamnesis(&empty).unwrap(), Anamnesis::default());
+    let has_notes: i64 = d.conn.query_row("SELECT count(*) FROM pragma_table_info('patients') WHERE name = 'notes'", [], |r| r.get(0)).unwrap();
+    assert_eq!(has_notes, 0);
+    // l'annotazione è una visita del giorno in cui era stata scritta (ora locale)
+    let n = &d.list_notes(&pid).unwrap()[0];
+    assert_eq!((n.id.as_str(), n.visit_date.as_str(), n.body.as_str(), n.reason.as_str()), (note_id.as_str(), created.as_str(), "Controllo tra sei mesi", ""));
+    // documenti ricostruiti: tutto al suo posto, categorie nuove accettate
+    let docs = d.list_documents(&pid, None).unwrap();
+    assert_eq!(docs.len(), 1);
+    d.update_document_category(&docs[0].id, "Referto").unwrap();
+    d.update_document_category(&docs[0].id, "Certificato").unwrap();
+    let ids = vec![docs[0].id.clone()];
+    d.update_note(&n.id, &NoteFields { document_ids: &ids, ..visit(&n.visit_date, "", &n.body) }).unwrap();
+    assert_eq!(d.list_notes(&pid).unwrap()[0].document_ids, ids);
+    // la ricerca (FTS sulla tabella ricostruita da DROP COLUMN) funziona ancora
+    assert_eq!(d.search_patients("rossi", 5).unwrap().len(), 1);
+    assert!(d.verify_audit_chain(None).is_ok());
+    drop(d);
+    std::fs::remove_dir_all(dir).ok();
 }

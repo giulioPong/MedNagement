@@ -2,9 +2,9 @@
 
 use super::*;
 
-/// Destinazione di un export in chiaro: estensione attesa, cartella esistente e non dentro
-/// il vault (finirebbe nel raggio del backup).
-pub(super) fn check_export_dest(vault_dir: &Path, dest: &Path, ext: &str) -> Res<()> {
+/// Destinazione di un export in chiaro: estensione attesa, cartella esistente, fuori dalla
+/// cartella dei dati (vedi `check_plain_dest`).
+pub(super) fn check_export_dest(data_dir: &Path, dest: &Path, ext: &str) -> Res<()> {
     let ok_ext = dest.extension().map(|e| e.eq_ignore_ascii_case(ext)).unwrap_or(false);
     if !ok_ext {
         return Err(CommandError::new(
@@ -12,21 +12,13 @@ pub(super) fn check_export_dest(vault_dir: &Path, dest: &Path, ext: &str) -> Res
             &format!("Il file di destinazione deve avere estensione .{ext}."),
         ));
     }
-    let parent = match dest.parent() {
-        Some(p) if !p.as_os_str().is_empty() => p.to_path_buf(),
-        _ => PathBuf::from("."),
-    };
-    let parent_canon = fs::canonicalize(&parent).map_err(|_| CommandError::invalid("La cartella di destinazione non esiste."))?;
-    if let Ok(vault) = fs::canonicalize(vault_dir) {
-        if parent_canon.starts_with(&vault) {
-            return Err(CommandError::invalid("Scegli una cartella fuori dall'archivio."));
-        }
-    }
-    Ok(())
+    check_plain_dest(data_dir, dest)
 }
 
-/// Destinazione di un file in chiaro con qualsiasi estensione: cartella esistente, fuori dal vault.
-pub(super) fn check_plain_dest(vault_dir: &Path, dest: &Path) -> Res<()> {
+/// Destinazione di un file in chiaro con qualsiasi estensione: cartella esistente e FUORI
+/// dall'intera cartella dei dati di MedNagement (non solo `vault/`): `backup-staging/`,
+/// `logs/` e il resto finiscono nel backup notturno, che non deve mai contenere dati in chiaro.
+pub(super) fn check_plain_dest(data_dir: &Path, dest: &Path) -> Res<()> {
     if dest.file_name().is_none() {
         return Err(CommandError::invalid("Scegli un nome per il file."));
     }
@@ -35,9 +27,11 @@ pub(super) fn check_plain_dest(vault_dir: &Path, dest: &Path) -> Res<()> {
         _ => PathBuf::from("."),
     };
     let parent_canon = fs::canonicalize(&parent).map_err(|_| CommandError::invalid("La cartella di destinazione non esiste."))?;
-    if let Ok(vault) = fs::canonicalize(vault_dir) {
-        if parent_canon.starts_with(&vault) {
-            return Err(CommandError::invalid("Scegli una cartella fuori dall'archivio."));
+    if let Ok(data) = fs::canonicalize(data_dir) {
+        if parent_canon.starts_with(&data) {
+            return Err(CommandError::invalid(
+                "Scegli una cartella fuori da quella dei dati di MedNagement: un file in chiaro lì finirebbe nei backup.",
+            ));
         }
     }
     Ok(())
@@ -60,6 +54,27 @@ pub(super) fn mime_for(name: &str) -> &'static str {
         "stl" => "model/stl",
         "txt" => "text/plain",
         _ => "application/octet-stream",
+    }
+}
+
+/// Tipo dai primi byte del file, per i formati da anteprima che arrivano senza estensione
+/// (DICOM con "DICM" dopo 128 byte, TIFF). `None` se non riconosciuto o non leggibile.
+pub(super) fn sniff_mime(path: &Path) -> Option<&'static str> {
+    use std::io::Read;
+    let mut head = [0u8; 132];
+    let mut f = File::open(path).ok()?;
+    let mut n = 0;
+    while n < head.len() {
+        match f.read(&mut head[n..]) {
+            Ok(0) => break,
+            Ok(k) => n += k,
+            Err(_) => return None,
+        }
+    }
+    match crate::preview::sniff_ext(&head[..n])? {
+        "dcm" => Some("application/dicom"),
+        "tif" => Some("image/tiff"),
+        _ => None,
     }
 }
 

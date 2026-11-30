@@ -106,7 +106,7 @@ export function ImportWizard({ onOpenPatient, onBack }: { onOpenPatient: (id: st
           <ul className="rules">
             <li>Data come 1958-03-14, 14-03-1958 oppure 14.03.1958.</li>
             <li>
-              Le sottocartelle con il nome di una categoria (Panoramica, Endorale, Scan 3D, Consenso, Preventivo) danno la
+              Le sottocartelle con il nome di una categoria (Panoramica, Endorale, Scan 3D, Foto, Consenso, Preventivo, Documenti cartacei) danno la
               categoria ai file; tutto il resto va in “Altro” e si può cambiare dopo dalla scheda.
             </li>
             <li>Se un paziente esiste già, i file vengono aggiunti alla sua scheda.</li>

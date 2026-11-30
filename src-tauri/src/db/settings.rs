@@ -3,11 +3,10 @@
 
 use super::*;
 
-/// Giorni dopo cui il cestino si svuota da solo. Assente = solo eliminazione manuale.
-pub const SETTING_TRASH_RETENTION_DAYS: &str = "trash_retention_days";
+/// Secondi dal 1970 dell'ultimo controllo completo riuscito della catena del registro.
+pub const SETTING_AUDIT_FULL_CHECK_AT: &str = "audit_full_check_at";
 
-#[cfg_attr(not(test), allow(dead_code))]
-const KNOWN_SETTINGS: &[&str] = &[SETTING_TRASH_RETENTION_DAYS];
+const KNOWN_SETTINGS: &[&str] = &[SETTING_AUDIT_FULL_CHECK_AT];
 
 impl Db {
     /// Versione dello schema (`user_version`): 2 dopo MIGRATION_V2.
@@ -23,7 +22,6 @@ impl Db {
     }
 
     /// `None` rimuove l'impostazione (torna al comportamento di serie).
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn set_setting(&self, key: &str, value: Option<&str>) -> Result<()> {
         if !KNOWN_SETTINGS.contains(&key) {
             return Err(DbError::InvalidInput("impostazione sconosciuta"));
@@ -41,12 +39,4 @@ impl Db {
         })
     }
 
-    /// Conservazione del cestino in giorni; `None` (di serie) = nulla si elimina da solo.
-    /// Un valore illeggibile vale come `None`: nel dubbio non si cancella niente.
-    pub fn trash_retention_days(&self) -> Result<Option<u32>> {
-        Ok(self
-            .get_setting(SETTING_TRASH_RETENTION_DAYS)?
-            .and_then(|v| v.parse::<u32>().ok())
-            .filter(|d| *d >= 1))
-    }
 }

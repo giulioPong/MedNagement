@@ -1,4 +1,6 @@
 use super::*;
+#[allow(unused_imports)]
+use crate::db::{AnamnesisFields, NoteFields, PatientFields};
 use super::export::{sanitize_filename, unique_name};
 use std::io::Cursor;
 
@@ -18,6 +20,9 @@ fn setup() -> (PathBuf, Storage, Db, Keys) {
     let keys = st.create_vault_with_params(PW, tp()).unwrap();
     let db = Db::open_in_memory(&keys, "admin").unwrap();
     (dir, st, db, keys)
+}
+fn only_docs(ids: &[&str]) -> PurgeScope {
+    PurgeScope { documents: ids.iter().map(|s| s.to_string()).collect(), ..Default::default() }
 }
 fn up(st: &Storage, db: &Db, k: &Keys, pid: &str, name: &str, tag: &str, bytes: &[u8]) -> String {
     st.upload_document(
@@ -65,7 +70,7 @@ fn creazione_e_sblocco_del_vault() {
 #[test]
 fn non_si_crea_un_vault_sopra_file_cifrati_esistenti() {
     let (dir, st, db, keys) = setup();
-    let pid = db.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = db.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     up(&st, &db, &keys, &pid, "rx.jpg", "Panoramica", &data(100));
     fs::remove_file(st.meta_path()).unwrap(); // vault.meta perso
     assert!(matches!(st.unlock(PW), Err(StorageError::VaultMissing)));
@@ -76,7 +81,7 @@ fn non_si_crea_un_vault_sopra_file_cifrati_esistenti() {
 #[test]
 fn cambio_password_atomico_senza_residui_e_file_ancora_leggibili() {
     let (dir, st, db, keys) = setup();
-    let pid = db.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = db.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let id = up(&st, &db, &keys, &pid, "rx.jpg", "Panoramica", &data(5000));
 
     st.change_password(PW, PW2).unwrap();
@@ -132,7 +137,7 @@ fn unlock_non_ignora_il_fallimento_rimozione_backup() {
 #[test]
 fn upload_e_apertura_con_file_multi_blocco() {
     let (dir, st, db, keys) = setup();
-    let pid = db.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = db.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let big = data(2 * 1024 * 1024 + 123_456);
     let id = up(&st, &db, &keys, &pid, "C:\\Users\\papa\\scan 3d.stl", "Scan 3D", &big);
 
@@ -153,7 +158,7 @@ fn upload_e_apertura_con_file_multi_blocco() {
 #[test]
 fn upload_fallito_non_lascia_ne_file_ne_righe() {
     let (dir, st, db, keys) = setup();
-    let pid = db.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = db.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let req = |tag| UploadRequest { patient_id: &pid, original_filename: "rx.jpg", mime_type: "image/jpeg", category_tag: tag };
 
     // sorgente che si interrompe a metà (chiavetta staccata)
@@ -189,7 +194,7 @@ fn open_all_avvio_svuota_tmp() {
 #[test]
 fn apertura_rileva_file_alterati_troncati_scambiati_o_mancanti() {
     let (dir, st, db, keys) = setup();
-    let pid = db.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = db.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let a = up(&st, &db, &keys, &pid, "a.jpg", "Panoramica", &data(5000));
     let b = up(&st, &db, &keys, &pid, "b.jpg", "Endorale", &data(5000));
     let open = |id: &str| st.open_document(&db, &keys, id, 1 << 20).map(|(_, p)| p.len());
@@ -236,7 +241,7 @@ fn read_zip(path: &Path) -> Vec<(String, Vec<u8>, CompressionMethod)> {
 #[test]
 fn export_zip_nomi_contenuti_compressione_e_audit() {
     let (dir, st, db, keys) = setup();
-    let pid = db.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = db.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let (j1, j2, t, gone) = (data(3000), data(4000), b"referto di testo ".repeat(200), data(10));
     let id1 = up(&st, &db, &keys, &pid, "rx.jpg", "Panoramica", &j1);
     up(&st, &db, &keys, &pid, "RX.JPG", "Panoramica", &j2); // stesso nome (maiuscole diverse)
@@ -251,6 +256,22 @@ fn export_zip_nomi_contenuti_compressione_e_audit() {
     assert!(!dir.join("export.zip.part").exists());
 
     let mut entries = read_zip(&dest);
+    // in testa la scheda del paziente (testo e JSON), poi i documenti
+    assert_eq!((entries[0].0.as_str(), entries[1].0.as_str()), ("00_Scheda_paziente.txt", "00_Scheda_paziente.json"));
+    let record: Vec<_> = entries.drain(..2).collect();
+    let txt = String::from_utf8(record[0].1.clone()).unwrap();
+    assert!(txt.starts_with('\u{feff}') && txt.contains("\r\n"));
+    assert!(txt.contains("Rossi") && txt.contains("12/05/1980") && txt.contains("DOCUMENTI (3)"));
+    assert!(!txt.contains("scartato.png"), "i documenti nel cestino non ci sono");
+    let json: serde_json::Value = serde_json::from_slice(&record[1].1).unwrap();
+    assert_eq!(json["format"], "mednagement-patient-record");
+    assert_eq!(json["patient"]["lastName"], "Rossi");
+    assert_eq!(json["documents"].as_array().unwrap().len(), 3);
+    let in_zip: Vec<&str> = entries.iter().map(|e| e.0.as_str()).collect();
+    for d in json["documents"].as_array().unwrap() {
+        assert!(in_zip.contains(&d["fileInZip"].as_str().unwrap()));
+        assert_eq!(d["sha256"].as_str().unwrap().len(), 64);
+    }
     entries.sort_by(|a, b| a.0.cmp(&b.0));
     let names: Vec<&str> = entries.iter().map(|e| e.0.as_str()).collect();
     // i due file con lo stesso nome (maiuscole a parte) hanno lo stesso created_at:
@@ -283,9 +304,54 @@ fn export_zip_nomi_contenuti_compressione_e_audit() {
 }
 
 #[test]
+fn export_zip_scheda_completa_anche_senza_documenti() {
+    let (dir, st, db, keys) = setup();
+    let pid = db
+        .create_patient(&PatientFields {
+            phone: Some("333 1234567"),
+            email: Some("luca@example.it"),
+            address: Some("Via Roma 1, Città"),
+            ..PatientFields::new("Luca", "Bianchi", "1975-01-02", Some("BNCLCU75A02H501X"))
+        })
+        .unwrap();
+    db.save_anamnesis(
+        &pid,
+        &AnamnesisFields { allergies: "Allergia alla penicillina", conditions: "Ipertensione", medications: "Ramipril", clinical_notes: "Protesi superiore" },
+    )
+    .unwrap();
+    db.add_note(&pid, &NoteFields { visit_date: "2026-01-10", reason: "Prima visita", body: "Prima visita: carie 36", next_visit_date: Some("2026-07-10"), ..Default::default() }).unwrap();
+    db.add_note(&pid, &NoteFields { visit_date: "2026-02-01", body: "Controllo dopo 6 mesi", ..Default::default() }).unwrap();
+    let dest = dir.join("scheda.zip");
+    assert_eq!(st.export_patient_zip(&db, &keys, &pid, &dest).unwrap(), ExportReport { documents: 0, plain_bytes: 0 });
+    let entries = read_zip(&dest);
+    assert_eq!(entries.len(), 2);
+    let txt = String::from_utf8(entries[0].1.clone()).unwrap();
+    for want in [
+        "Bianchi", "Luca", "02/01/1975", "BNCLCU75A02H501X", "333 1234567", "luca@example.it", "Via Roma 1, Città",
+        "Allergia alla penicillina", "Ipertensione", "Ramipril", "Protesi superiore", "DIARIO CLINICO (2",
+        "Visita del 10/01/2026 — Prima visita", "Prima visita: carie 36", "Richiamo: 10/07/2026", "Controllo dopo 6 mesi",
+        "Nessun documento.",
+    ] {
+        assert!(txt.contains(want), "manca {want:?}");
+    }
+    let json: serde_json::Value = serde_json::from_slice(&entries[1].1).unwrap();
+    assert_eq!(json["patient"]["fiscalCode"], "BNCLCU75A02H501X");
+    assert_eq!(json["version"], 2);
+    assert_eq!(json["anamnesis"]["allergies"], "Allergia alla penicillina");
+    assert_eq!(json["anamnesis"]["medications"], "Ramipril");
+    assert_eq!(json["clinicalDiary"].as_array().unwrap().len(), 2);
+    assert_eq!(json["clinicalDiary"][0]["visitDate"], "2026-02-01", "dalla visita più recente");
+    assert_eq!(json["clinicalDiary"][1]["nextVisitDate"], "2026-07-10");
+    assert!(json["documents"].as_array().unwrap().is_empty());
+    let n: i64 = db.conn().query_row("SELECT count(*) FROM audit_log WHERE action='EXPORT_ZIP' AND details='documents=0'", [], |r| r.get(0)).unwrap();
+    assert_eq!(n, 1);
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn export_fallito_non_lascia_zip_parziali() {
     let (dir, st, db, keys) = setup();
-    let pid = db.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = db.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let a = up(&st, &db, &keys, &pid, "a.jpg", "Panoramica", &data(5000));
     up(&st, &db, &keys, &pid, "b.jpg", "Endorale", &data(5000));
     let dest = dir.join("out.zip");
@@ -303,9 +369,7 @@ fn export_fallito_non_lascia_zip_parziali() {
     assert!(matches!(st.export_patient_zip(&db, &keys, &pid, &dest), Err(StorageError::Crypto(CryptoError::SizeMismatch { .. }))));
     assert!(!dest.exists() && !dir.join("out.zip.part").exists());
 
-    // nessun documento / paziente nel cestino
-    let empty = db.create_patient("Luca", "Bianchi", "1975-01-02", None).unwrap();
-    assert!(matches!(st.export_patient_zip(&db, &keys, &empty, &dest), Err(StorageError::InvalidInput(_))));
+    // paziente nel cestino
     db.soft_delete_patient(&pid).unwrap();
     assert!(matches!(st.export_patient_zip(&db, &keys, &pid, &dest), Err(StorageError::Db(DbError::PatientInTrash))));
     fs::remove_dir_all(dir).ok();
@@ -351,7 +415,7 @@ fn nomi_duplicati_nello_zip() {
 #[test]
 fn coerenza_orfani_mancanti_e_quarantena() {
     let (dir, st, db, keys) = setup();
-    let pid = db.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = db.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let ok = up(&st, &db, &keys, &pid, "ok.jpg", "Altro", &data(2000));
     let missing = up(&st, &db, &keys, &pid, "manca.jpg", "Altro", &data(2000));
     let short = up(&st, &db, &keys, &pid, "corto.jpg", "Altro", &data(2000));
@@ -386,7 +450,7 @@ fn coerenza_orfani_mancanti_e_quarantena() {
 #[test]
 fn purge_elimina_prima_il_file_poi_la_riga() {
     let (dir, st, db, keys) = setup();
-    let pid = db.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = db.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let old = up(&st, &db, &keys, &pid, "vecchio.jpg", "Altro", &data(500));
     let recent = up(&st, &db, &keys, &pid, "recente.jpg", "Altro", &data(500));
     let live = up(&st, &db, &keys, &pid, "attivo.jpg", "Altro", &data(500));
@@ -398,7 +462,7 @@ fn purge_elimina_prima_il_file_poi_la_riga() {
             rusqlite::params![old],
         )
         .unwrap();
-    let rep = st.purge_expired(&db, 30).unwrap();
+    let rep = st.purge_checked(&db, &only_docs(&[&old]), &|| true).unwrap();
     assert_eq!(rep, PurgeReport { documents: 1, ..Default::default() });
     assert!(!st.enc_path(&old).exists());
     assert!(st.enc_path(&recent).exists() && st.enc_path(&live).exists());
@@ -467,7 +531,7 @@ fn errori_di_pulizia_non_vengono_ignorati() {
 #[test]
 fn senza_audit_ne_viewer_ne_export_consegnano_dati() {
     let (dir, st, db, keys) = setup();
-    let pid = db.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = db.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let id = up(&st, &db, &keys, &pid, "rx.jpg", "Panoramica", &data(3000));
     db.conn().execute_batch("DROP TABLE audit_log;").unwrap(); // l'audit non può più scrivere
 
@@ -490,7 +554,7 @@ fn nomi_enc_validi() {
 #[test]
 fn purge_con_errore_del_database_rimette_il_file_al_suo_posto() {
     let (dir, st, db, keys) = setup();
-    let pid = db.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = db.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let old = up(&st, &db, &keys, &pid, "vecchio.jpg", "Altro", &data(500));
     db.soft_delete_document(&old).unwrap();
     db.conn()
@@ -503,14 +567,14 @@ fn purge_con_errore_del_database_rimette_il_file_al_suo_posto() {
     db.conn()
         .execute_batch("CREATE TRIGGER blocca_purge BEFORE DELETE ON documents BEGIN SELECT RAISE(ABORT, 'disco pieno'); END;")
         .unwrap();
-    assert!(st.purge_expired(&db, 30).is_err());
+    assert!(st.purge_checked(&db, &only_docs(&[&old]), &|| true).is_err());
     assert!(st.enc_path(&old).exists(), "il file deve tornare al suo posto");
     assert!(files_in(&st.purging_dir()).is_empty());
     assert_eq!(st.check_consistency(&db).unwrap(), ConsistencyReport::default());
 
     // risolto il problema, il purge successivo va a buon fine
     db.conn().execute_batch("DROP TRIGGER blocca_purge;").unwrap();
-    assert_eq!(st.purge_expired(&db, 30).unwrap().documents, 1);
+    assert_eq!(st.purge_checked(&db, &only_docs(&[&old]), &|| true).unwrap().documents, 1);
     assert!(!st.enc_path(&old).exists());
     assert!(files_in(&st.purging_dir()).is_empty());
     fs::remove_dir_all(dir).ok();
@@ -519,7 +583,7 @@ fn purge_con_errore_del_database_rimette_il_file_al_suo_posto() {
 #[test]
 fn purge_interrotto_si_recupera_alla_volta_successiva() {
     let (dir, st, db, keys) = setup();
-    let pid = db.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = db.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     // crash dopo lo spostamento ma PRIMA del commit: la riga c'è ancora → il file torna
     let alive = up(&st, &db, &keys, &pid, "ancora.jpg", "Altro", &data(500));
     fs::rename(st.enc_path(&alive), st.purging_dir().join(format!("{alive}.enc"))).unwrap();
@@ -529,7 +593,7 @@ fn purge_interrotto_si_recupera_alla_volta_successiva() {
     // altro nella cartella: non si tocca
     fs::write(st.purging_dir().join("leggimi.txt"), b"x").unwrap();
 
-    assert_eq!(st.purge_expired(&db, 30).unwrap(), PurgeReport::default());
+    assert_eq!(st.purge_checked(&db, &PurgeScope::default(), &|| true).unwrap(), PurgeReport::default());
     assert!(st.enc_path(&alive).exists());
     assert_eq!(files_in(&st.purging_dir()), vec!["leggimi.txt".to_string()]);
     assert_eq!(st.open_document(&db, &keys, &alive, 1 << 20).unwrap().1.len(), 500);
@@ -539,7 +603,7 @@ fn purge_interrotto_si_recupera_alla_volta_successiva() {
 #[test]
 fn viewer_ed_export_non_consegnano_nulla_se_la_sessione_finisce() {
     let (dir, st, db, keys) = setup();
-    let pid = db.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = db.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let id = up(&st, &db, &keys, &pid, "rx.jpg", "Panoramica", &data(5000));
     up(&st, &db, &keys, &pid, "rx2.jpg", "Panoramica", &data(5000));
     let opens = || -> i64 {
@@ -572,7 +636,7 @@ fn viewer_ed_export_non_consegnano_nulla_se_la_sessione_finisce() {
 #[test]
 fn coerenza_segnala_file_illeggibili_e_purge_riporta_pulizie_in_sospeso() {
     let (dir, st, db, keys) = setup();
-    let pid = db.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    let pid = db.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let id = up(&st, &db, &keys, &pid, "rx.jpg", "Altro", &data(500));
     // intestazione rovinata, lunghezza invariata
     let mut bytes = fs::read(st.enc_path(&id)).unwrap();
@@ -591,7 +655,7 @@ fn coerenza_segnala_file_illeggibili_e_purge_riporta_pulizie_in_sospeso() {
             rusqlite::params![old],
         )
         .unwrap();
-    let r = st.purge_expired_checked(&db, 30, &|| false).unwrap();
+    let r = st.purge_checked(&db, &only_docs(&[&old]), &|| false).unwrap();
     assert!(r.interrupted && r.documents == 0);
     assert!(st.enc_path(&old).exists());
     assert!(st.quarantine_orphans_checked(&db, Duration::ZERO, &|| false).unwrap().is_empty());

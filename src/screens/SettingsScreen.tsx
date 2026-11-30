@@ -6,7 +6,7 @@ import { DateField } from "../components/DateField";
 import { todayIso } from "../dates";
 import { useSession } from "../session/SessionContext";
 import { ExportLogsBlock, QuarantineBlock, SystemInfoBlock, VerifyArchiveBlock } from "./settings/AdvancedBlocks";
-import { PreferencesBlock } from "./settings/SecurityBlocks";
+import { PreferencesBlock, StudioBlock } from "./settings/SecurityBlocks";
 import { AuditStatusBlock, BackupStatusBlock } from "./settings/StatusBlocks";
 import { UpdatesBlock } from "./settings/UpdatesBlock";
 
@@ -240,6 +240,7 @@ export function SettingsScreen({ onOpenPatient, onImport }: { onOpenPatient: (id
     <section className="settings">
       <h1>Impostazioni</h1>
       <BackupStatusBlock />
+      <StudioBlock />
       <ChangePassword />
       <RecoveryKey />
       <PreferencesBlock />

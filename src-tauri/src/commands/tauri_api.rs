@@ -13,7 +13,7 @@
 //! Win+L, cambio utente e sospensione, vedi `session_watcher`),
 //! `upload-progress` e `import-progress` `{ done, total }` e `backup-error` `{ message }` (archivio bloccato,
 //! ma checkpoint o snapshot non salvati: va mostrato un avviso), `maintenance-report`
-//! (esito della manutenzione dopo lo sblocco: `failedFiles > 0` va segnalato) e
+//! (esito della manutenzione dopo lo sblocco) e
 //! `maintenance-error` `{ message }`.
 //!
 //! Upload: il frontend NON legge i file in JavaScript. Ottiene i percorsi dal drag-and-drop
@@ -35,6 +35,7 @@ use crate::session_watcher::SessionWatcher;
 use std::sync::{Arc, Mutex};
 use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State};
+use serde::Deserialize;
 use tauri_plugin_updater::UpdaterExt;
 
 type Core<'a> = State<'a, Arc<AppCore>>;
@@ -85,7 +86,7 @@ where
 /// Comandi chiamati di continuo (ricerca mentre si scrive, keep-alive, liste): l'esito
 /// positivo va a `debug`, altrimenti 30 giorni di log sarebbero quasi solo questi.
 const FREQUENT: &[&str] =
-    &["status", "keep_alive", "search_patients", "list_patients", "get_patient", "list_documents", "list_notes", "list_trash"];
+    &["status", "keep_alive", "search_patients", "list_patients", "get_patient", "list_documents", "list_notes", "list_trash", "list_recalls"];
 
 /// Una riga per comando: nome, durata e, se fallito, solo il codice. Mai il messaggio
 /// (vedi `logging`), mai argomenti o id.
@@ -100,17 +101,13 @@ fn log_command(command: &'static str, elapsed: Duration, err: Option<&CommandErr
     }
 }
 
-/// Dopo ogni sblocco: quarantena orfani e purge del cestino, senza bloccare nessuno.
+/// Dopo ogni sblocco: quarantena degli orfani, senza bloccare nessuno.
 /// L'esito arriva al frontend come evento; un blocco nel frattempo non è un errore.
 fn spawn_maintenance(app: AppHandle, core: Arc<AppCore>) {
     tauri::async_runtime::spawn_blocking(move || match core.maintenance() {
         Ok(report) => {
             tracing::info!(
                 quarantined = report.quarantined_files,
-                purged_documents = report.purged_documents,
-                purged_patients = report.purged_patients,
-                failed = report.failed_files,
-                deferred = report.deferred_files,
                 interrupted = report.interrupted,
                 already_running = report.already_running,
                 "manutenzione"
@@ -205,17 +202,16 @@ pub async fn create_patient(
     fiscal_code: Option<String>,
     phone: Option<String>,
     email: Option<String>,
+    address: Option<String>,
 ) -> Res<String> {
     let core = core.inner().clone();
     blocking("create_patient", move || {
-        core.create_patient_with_contacts(
-            &first_name,
-            &last_name,
-            &birth_date,
-            fiscal_code.as_deref(),
-            phone.as_deref(),
-            email.as_deref(),
-        )
+        core.create_patient(&PatientFields {
+            phone: phone.as_deref(),
+            email: email.as_deref(),
+            address: address.as_deref(),
+            ..PatientFields::new(&first_name, &last_name, &birth_date, fiscal_code.as_deref())
+        })
     })
     .await
 }
@@ -228,21 +224,20 @@ pub async fn update_patient(
     last_name: String,
     birth_date: String,
     fiscal_code: Option<String>,
-    notes: String,
     phone: Option<String>,
     email: Option<String>,
+    address: Option<String>,
 ) -> Res<()> {
     let core = core.inner().clone();
     blocking("update_patient", move || {
         core.update_patient(
             &id,
-            &first_name,
-            &last_name,
-            &birth_date,
-            fiscal_code.as_deref(),
-            &notes,
-            phone.as_deref(),
-            email.as_deref(),
+            &PatientFields {
+                phone: phone.as_deref(),
+                email: email.as_deref(),
+                address: address.as_deref(),
+                ..PatientFields::new(&first_name, &last_name, &birth_date, fiscal_code.as_deref())
+            },
         )
     })
     .await
@@ -350,16 +345,79 @@ pub async fn list_notes(core: Core<'_>, patient_id: String) -> Res<Vec<PatientNo
     blocking("list_notes", move || core.list_notes(&patient_id)).await
 }
 
-#[tauri::command]
-pub async fn add_note(core: Core<'_>, patient_id: String, body: String) -> Res<PatientNoteDto> {
-    let core = core.inner().clone();
-    blocking("add_note", move || core.add_note(&patient_id, &body)).await
+/// Annotazione del diario clinico come arriva dal frontend.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteInput {
+    visit_date: String,
+    #[serde(default)]
+    reason: String,
+    #[serde(default)]
+    body: String,
+    next_visit_date: Option<String>,
+    #[serde(default)]
+    document_ids: Vec<String>,
+}
+
+impl NoteInput {
+    fn fields(&self) -> NoteFields<'_> {
+        NoteFields {
+            visit_date: &self.visit_date,
+            reason: &self.reason,
+            body: &self.body,
+            next_visit_date: self.next_visit_date.as_deref(),
+            document_ids: &self.document_ids,
+        }
+    }
 }
 
 #[tauri::command]
-pub async fn update_note(core: Core<'_>, note_id: String, body: String) -> Res<PatientNoteDto> {
+pub async fn add_note(core: Core<'_>, patient_id: String, note: NoteInput) -> Res<PatientNoteDto> {
     let core = core.inner().clone();
-    blocking("update_note", move || core.update_note(&note_id, &body)).await
+    blocking("add_note", move || core.add_note(&patient_id, &note.fields())).await
+}
+
+#[tauri::command]
+pub async fn update_note(core: Core<'_>, note_id: String, note: NoteInput) -> Res<PatientNoteDto> {
+    let core = core.inner().clone();
+    blocking("update_note", move || core.update_note(&note_id, &note.fields())).await
+}
+
+/// Richiami in scadenza (pagina iniziale).
+#[tauri::command]
+pub async fn list_recalls(core: Core<'_>) -> Res<Vec<RecallDto>> {
+    let core = core.inner().clone();
+    blocking("list_recalls", move || core.list_recalls()).await
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AnamnesisInput {
+    #[serde(default)]
+    allergies: String,
+    #[serde(default)]
+    conditions: String,
+    #[serde(default)]
+    medications: String,
+    #[serde(default)]
+    clinical_notes: String,
+}
+
+#[tauri::command]
+pub async fn save_anamnesis(core: Core<'_>, patient_id: String, anamnesis: AnamnesisInput) -> Res<AnamnesisDto> {
+    let core = core.inner().clone();
+    blocking("save_anamnesis", move || {
+        core.save_anamnesis(
+            &patient_id,
+            &AnamnesisFields {
+                allergies: &anamnesis.allergies,
+                conditions: &anamnesis.conditions,
+                medications: &anamnesis.medications,
+                clinical_notes: &anamnesis.clinical_notes,
+            },
+        )
+    })
+    .await
 }
 
 #[tauri::command]
@@ -707,7 +765,6 @@ pub fn run() {
     };
 
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
@@ -798,6 +855,8 @@ pub fn run() {
             add_note,
             update_note,
             delete_note,
+            list_recalls,
+            save_anamnesis,
             export_document,
             export_audit_csv,
             preview_import,

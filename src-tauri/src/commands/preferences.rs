@@ -12,6 +12,8 @@ pub const IDLE_TIMEOUT_CHOICES: [u32; 5] = [5, 10, 15, 30, 0];
 const IDLE_MIN: u32 = 5;
 const IDLE_MAX: u32 = 30;
 pub const DEFAULT_IDLE_MINUTES: u32 = 15;
+/// Lunghezza massima del nome dello studio (caratteri).
+pub const MAX_STUDIO_NAME_CHARS: usize = 80;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -29,6 +31,16 @@ pub enum Theme {
     Light,
 }
 
+/// Scheda del paziente: tab aperta all'ingresso (l'ultima consultata).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum PatientTab {
+    #[default]
+    Overview,
+    Diary,
+    Documents,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Preferences {
@@ -38,11 +50,15 @@ pub struct Preferences {
     pub check_updates_on_start: bool,
     /// Sfondo scuro (di serie) o chiaro.
     pub theme: Theme,
+    /// Nome dello studio, mostrato nella schermata iniziale e in alto. Vuoto = solo "MedNagement".
+    pub studio_name: String,
+    /// Tab della scheda del paziente aperta all'ingresso.
+    pub patient_tab: PatientTab,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
-        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal, check_updates_on_start: true, theme: Theme::Dark }
+        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal, check_updates_on_start: true, theme: Theme::Dark, studio_name: String::new(), patient_tab: PatientTab::Overview }
     }
 }
 
@@ -53,6 +69,7 @@ impl Preferences {
             .ok()
             .and_then(|b| serde_json::from_slice::<Preferences>(&b).ok())
             .unwrap_or_default();
+        p.studio_name = clean_studio_name(&p.studio_name);
         if p.idle_timeout_minutes != 0 {
             p.idle_timeout_minutes = p.idle_timeout_minutes.clamp(IDLE_MIN, IDLE_MAX);
         }
@@ -92,10 +109,25 @@ impl AppCore {
         if !IDLE_TIMEOUT_CHOICES.contains(&p.idle_timeout_minutes) {
             return Err(CommandError::invalid("Tempo di blocco non valido."));
         }
+        if p.studio_name.trim().chars().count() > MAX_STUDIO_NAME_CHARS {
+            return Err(CommandError::invalid("Il nome dello studio è troppo lungo (massimo 80 caratteri)."));
+        }
+        let p = Preferences { studio_name: clean_studio_name(&p.studio_name), ..p };
         let json = serde_json::to_vec_pretty(&p).map_err(|_| CommandError::new(ErrorCode::Internal, "Preferenze non salvate."))?;
         write_replace_synced(&self.preferences_path(), &json)
             .map_err(|_| CommandError::new(ErrorCode::IoError, "Non è stato possibile salvare le preferenze."))?;
         self.keystore.set_idle_timeout(p.idle_timeout());
         Ok(p)
     }
+}
+
+/// Una riga, spazi ridotti, niente caratteri di controllo, al massimo 80 caratteri.
+fn clean_studio_name(name: &str) -> String {
+    name.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_STUDIO_NAME_CHARS)
+        .collect()
 }

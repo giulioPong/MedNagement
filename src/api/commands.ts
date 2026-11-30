@@ -3,6 +3,8 @@
 
 import { call } from "./client";
 import type {
+  Anamnesis,
+  AnamnesisInput,
   AuditExportResult,
   CategoryTag,
   DocumentInfo,
@@ -14,8 +16,10 @@ import type {
   PatientHit,
   PurgeResult,
   PatientList,
+  NoteInput,
   PatientNote,
   PatientSort,
+  Recall,
   AuditStatus,
   BackupStatus,
   IntegrityReport,
@@ -46,14 +50,17 @@ export const api = {
   // pazienti
   searchPatients: (query: string, limit = 20) => call<PatientHit[]>("search_patients", { query, limit }),
   listPatients: (sort: PatientSort, limit: number, offset = 0) => call<PatientList>("list_patients", { sort, limit, offset }),
-  createPatient: (p: Pick<Patient, "firstName" | "lastName" | "birthDate" | "fiscalCode" | "phone" | "email">) =>
+  createPatient: (p: Pick<Patient, "firstName" | "lastName" | "birthDate" | "fiscalCode" | "phone" | "email" | "address">) =>
     call<string>("create_patient", { ...p }),
   updatePatient: (
-    p: Pick<Patient, "id" | "firstName" | "lastName" | "birthDate" | "fiscalCode" | "notes" | "phone" | "email">,
+    p: Pick<Patient, "id" | "firstName" | "lastName" | "birthDate" | "fiscalCode" | "phone" | "email" | "address">,
   ) => call<void>("update_patient", { ...p }),
   listNotes: (patientId: string) => call<PatientNote[]>("list_notes", { patientId }),
-  addNote: (patientId: string, body: string) => call<PatientNote>("add_note", { patientId, body }),
-  updateNote: (noteId: string, body: string) => call<PatientNote>("update_note", { noteId, body }),
+  addNote: (patientId: string, note: NoteInput) => call<PatientNote>("add_note", { patientId, note }),
+  updateNote: (noteId: string, note: NoteInput) => call<PatientNote>("update_note", { noteId, note }),
+  /** Richiami in scadenza o scaduti da poco, per la pagina iniziale. */
+  listRecalls: () => call<Recall[]>("list_recalls"),
+  saveAnamnesis: (patientId: string, anamnesis: AnamnesisInput) => call<Anamnesis>("save_anamnesis", { patientId, anamnesis }),
   deleteNote: (noteId: string) => call<void>("delete_note", { noteId }),
   /** Apertura esplicita della scheda: registra VIEW_PATIENT. */
   getPatient: (id: string) => call<Patient>("get_patient", { id }),

@@ -14,16 +14,11 @@ pub enum PatientMatch {
 }
 
 impl Db {
-    pub fn create_patient(&self, first: &str, last: &str, birth: &str, fiscal_code: Option<&str>) -> Result<String> {
-        self.create_patient_with_contacts(first, last, birth, fiscal_code, None, None)
-    }
-
-    /// Come `create_patient`, con cellulare ed email (facoltativi, già nello stesso INSERT:
-    /// un solo CREATE_PATIENT nel registro).
-    pub fn create_patient_with_contacts(
-        &self, first: &str, last: &str, birth: &str, fiscal_code: Option<&str>, phone: Option<&str>, email: Option<&str>,
-    ) -> Result<String> {
-        let (phone, email) = normalize_contacts(phone, email)?;
+    /// Nuova scheda (dati e recapiti nello stesso INSERT: un solo CREATE_PATIENT nel registro).
+    pub fn create_patient(&self, f: &PatientFields) -> Result<String> {
+        let (first, last, birth, fiscal_code) = (f.first_name, f.last_name, f.birth_date, f.fiscal_code);
+        let (phone, email) = normalize_contacts(f.phone, f.email)?;
+        let address = normalize_address(f.address)?;
         let (first, last) = (first.trim(), last.trim());
         if first.is_empty() || last.is_empty() {
             return Err(DbError::InvalidInput("nome e cognome obbligatori"));
@@ -43,9 +38,9 @@ impl Db {
             }
             let id = new_uuid();
             c.execute(
-                "INSERT INTO patients (id, first_name, last_name, birth_date, fiscal_code, phone, email)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                params![id, first, last, birth, cf, phone, email],
+                "INSERT INTO patients (id, first_name, last_name, birth_date, fiscal_code, phone, email, address)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![id, first, last, birth, cf, phone, email, address],
             )?;
             self.audit_append(c, "CREATE_PATIENT", Some(&id), None)?;
             Ok(id)
@@ -63,6 +58,7 @@ impl Db {
                 None => Err(DbError::NotFound),
                 Some(Some(_)) => Err(DbError::InvalidState("paziente già nel cestino")),
                 Some(None) => {
+                    super::documents::check_trash_room(c)?;
                     let ts = now(c)?;
                     let n = c.execute(
                         "UPDATE documents SET deleted_at = ?1, trashed_with_patient = 1
@@ -115,24 +111,13 @@ impl Db {
         })
     }
 
-    /// Modifica l'anagrafica di un paziente attivo (stessi controlli della creazione).
-    /// Aggiorna i dati lasciando i recapiti com'erano.
-    #[cfg(test)]
-    pub fn update_patient(
-        &self, id: &str, first: &str, last: &str, birth: &str, fiscal_code: Option<&str>, notes: &str,
-    ) -> Result<()> {
-        let current = self.get_patient(id)?;
-        self.update_patient_with_contacts(id, first, last, birth, fiscal_code, notes, current.phone.as_deref(), current.email.as_deref())
-    }
-
-    /// Aggiorna dati e recapiti; un recapito `None` o vuoto viene cancellato.
-    #[allow(clippy::too_many_arguments)]
-    pub fn update_patient_with_contacts(
-        &self, id: &str, first: &str, last: &str, birth: &str, fiscal_code: Option<&str>, notes: &str,
-        phone: Option<&str>, email: Option<&str>,
-    ) -> Result<()> {
-        let (phone, email) = normalize_contacts(phone, email)?;
-        let (first, last, cf) = clean_patient_fields(first, last, fiscal_code)?;
+    /// Modifica dati e recapiti di un paziente attivo (stessi controlli della creazione); un
+    /// recapito `None` o vuoto viene cancellato.
+    pub fn update_patient(&self, id: &str, f: &PatientFields) -> Result<()> {
+        let birth = f.birth_date;
+        let (phone, email) = normalize_contacts(f.phone, f.email)?;
+        let address = normalize_address(f.address)?;
+        let (first, last, cf) = clean_patient_fields(f.first_name, f.last_name, f.fiscal_code)?;
         self.tx(|c| {
             let st: Option<Option<String>> = c
                 .query_row("SELECT deleted_at FROM patients WHERE id = ?1", params![id], |r| r.get(0))
@@ -149,10 +134,10 @@ impl Db {
                 }
             }
             c.execute(
-                "UPDATE patients SET first_name = ?1, last_name = ?2, birth_date = ?3, fiscal_code = ?4, notes = ?5,
-                                     phone = ?7, email = ?8
-                 WHERE id = ?6",
-                params![first, last, birth, cf, notes, id, phone, email],
+                "UPDATE patients SET first_name = ?1, last_name = ?2, birth_date = ?3, fiscal_code = ?4,
+                                     phone = ?6, email = ?7, address = ?8
+                 WHERE id = ?5",
+                params![first, last, birth, cf, id, phone, email, address],
             )?;
             self.audit_append(c, "UPDATE_PATIENT", Some(id), None)
         })
@@ -208,21 +193,31 @@ impl Db {
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
+    /// Annota l'apertura della scheda (per "Aperte di recente"). Non è un evento del registro:
+    /// quello è VIEW_PATIENT, scritto a parte.
+    pub fn touch_patient_opened(&self, id: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO patient_opened (patient_id, opened_at) VALUES (?1, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+             ON CONFLICT(patient_id) DO UPDATE SET opened_at = excluded.opened_at",
+            params![id],
+        )?;
+        Ok(())
+    }
+
     /// Pazienti fuori dal cestino, ordinati e a pagine. Restituisce anche il totale.
     pub fn list_patients(&self, sort: PatientSort, limit: u32, offset: u32) -> Result<(Vec<PatientListItem>, u32)> {
         let order = match sort {
             PatientSort::Created => "p.created_at DESC, p.id",
-            PatientSort::LastOpened => "v.last IS NULL, v.last DESC, p.created_at DESC, p.id",
+            PatientSort::LastOpened => "v.opened_at IS NULL, v.opened_at DESC, p.created_at DESC, p.id",
             PatientSort::Name => "p.last_name COLLATE NOCASE, p.first_name COLLATE NOCASE, p.id",
             PatientSort::Youngest => "p.birth_date DESC, p.last_name COLLATE NOCASE, p.id",
             PatientSort::Oldest => "p.birth_date ASC, p.last_name COLLATE NOCASE, p.id",
         };
         let sql = format!(
-            "SELECT p.id, p.first_name, p.last_name, p.birth_date, p.created_at, v.last,
+            "SELECT p.id, p.first_name, p.last_name, p.birth_date, p.created_at, v.opened_at,
                     (SELECT count(*) FROM documents d WHERE d.patient_id = p.id AND d.deleted_at IS NULL)
              FROM patients p
-             LEFT JOIN (SELECT target_id, max(timestamp) AS last FROM audit_log
-                        WHERE action = 'VIEW_PATIENT' GROUP BY target_id) v ON v.target_id = p.id
+             LEFT JOIN patient_opened v ON v.patient_id = p.id
              WHERE p.deleted_at IS NULL
              ORDER BY {order} LIMIT ?1 OFFSET ?2"
         );
@@ -249,14 +244,14 @@ impl Db {
     pub fn get_patient(&self, id: &str) -> Result<PatientRecord> {
         self.conn
             .query_row(
-                "SELECT id, first_name, last_name, birth_date, fiscal_code, notes, created_at, deleted_at, phone, email
+                "SELECT id, first_name, last_name, birth_date, fiscal_code, created_at, deleted_at, phone, email, address
                  FROM patients WHERE id = ?1",
                 params![id],
                 |r| {
                     Ok(PatientRecord {
                         id: r.get(0)?, first_name: r.get(1)?, last_name: r.get(2)?, birth_date: r.get(3)?,
-                        fiscal_code: r.get(4)?, notes: r.get(5)?, created_at: r.get(6)?, deleted_at: r.get(7)?,
-                        phone: r.get(8)?, email: r.get(9)?,
+                        fiscal_code: r.get(4)?, created_at: r.get(5)?, deleted_at: r.get(6)?,
+                        phone: r.get(7)?, email: r.get(8)?, address: r.get(9)?,
                     })
                 },
             )
@@ -374,4 +369,16 @@ pub fn normalize_contacts(phone: Option<&str>, email: Option<&str>) -> Result<(O
         }
     };
     Ok((phone, email))
+}
+
+/// Indirizzo su una riga: spazi e a capo ridotti a uno spazio, da 3 a 300 caratteri. Vuoto = `None`.
+pub fn normalize_address(address: Option<&str>) -> Result<Option<String>> {
+    let a = address.map(|a| a.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|a| !a.is_empty());
+    match a {
+        None => Ok(None),
+        Some(a) if a.chars().count() < 3 || a.chars().count() > 300 || a.chars().any(char::is_control) => {
+            Err(DbError::InvalidInput("indirizzo non valido"))
+        }
+        Some(a) => Ok(Some(a)),
+    }
 }

@@ -73,20 +73,9 @@ impl Storage {
         Ok(moved)
     }
 
-    /// Elimina definitivamente il cestino scaduto. Il file passa da `purging/` e si cancella
-    /// solo dopo che la riga è stata eliminata; prima si sistemano i resti di un purge
-    /// interrotto.
-    #[cfg(test)]
-    pub fn purge_expired(&self, db: &Db, retention_days: u32) -> Result<PurgeReport> {
-        self.purge_expired_checked(db, retention_days, &|| true)
-    }
-
-    /// Come `purge_expired`; si ferma tra un elemento e l'altro se `proceed()` è falso.
-    pub fn purge_expired_checked(&self, db: &Db, retention_days: u32, proceed: &dyn Fn() -> bool) -> Result<PurgeReport> {
-        self.purge_checked(db, &PurgeScope::Expired { retention_days }, proceed)
-    }
-
-    /// Eliminazione definitiva di ciò che `scope` indica (scaduto o scelto dall'utente).
+    /// Eliminazione definitiva di ciò che l'utente ha scelto. Il file passa da `purging/` e
+    /// si cancella solo dopo che la riga è stata eliminata; prima si sistemano i resti di
+    /// un'eliminazione interrotta.
     pub fn purge_checked(&self, db: &Db, scope: &PurgeScope, proceed: &dyn Fn() -> bool) -> Result<PurgeReport> {
         self.recover_purging(db)?;
         let staged_path = |name: &str| self.purging_dir().join(name);

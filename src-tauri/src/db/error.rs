@@ -18,6 +18,8 @@ pub enum DbError {
     InvalidState(&'static str),
     DuplicateFiscalCode { existing_id: String },
     PatientInTrash,
+    /// Il cestino ha raggiunto `MAX_TRASH_ITEMS`: va svuotato prima di spostarci altro.
+    TrashFull,
     /// Catena dell'audit non coerente. `row_id`: prima riga dove la verifica fallisce
     /// (`None` se il problema è il checkpoint stesso).
     AuditTampered { row_id: Option<i64>, reason: String },
@@ -38,6 +40,7 @@ impl std::fmt::Display for DbError {
             Self::DuplicateFiscalCode { existing_id } => {
                 write!(f, "esiste già una scheda con questo codice fiscale ({existing_id})")
             }
+            Self::TrashFull => write!(f, "cestino pieno"),
             Self::PatientInTrash => write!(f, "il paziente è nel cestino"),
             Self::AuditTampered { reason, .. } => write!(f, "audit log manomesso: {reason}"),
         }

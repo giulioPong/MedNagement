@@ -18,7 +18,7 @@
 //! controlli e dallo stesso audit dell'inserimento a mano.
 
 use super::*;
-use crate::db::{PatientMatch, CATEGORY_TAGS};
+use crate::db::{PatientFields, PatientMatch, CATEGORY_TAGS};
 use sha2::{Digest, Sha256};
 use std::io::Read;
 
@@ -135,7 +135,7 @@ impl AppCore {
                     continue;
                 }
             };
-            if let Err(e) = Self::check_patient_fields(&first, &last, cf.as_deref(), "") {
+            if let Err(e) = Self::check_patient_fields(&PatientFields::new(&first, &last, "", cf.as_deref())) {
                 problems.push(issue(&folder, None, e.code, &e.message));
                 continue;
             }
@@ -247,7 +247,7 @@ impl AppCore {
                     report.patients_matched += 1;
                     id
                 }
-                Ok(PatientMatch::None) => match db.create_patient(&p.first, &p.last, &p.birth, p.fiscal_code.as_deref()) {
+                Ok(PatientMatch::None) => match db.create_patient(&PatientFields::new(&p.first, &p.last, &p.birth, p.fiscal_code.as_deref())) {
                     Ok(id) => {
                         report.patients_created += 1;
                         id

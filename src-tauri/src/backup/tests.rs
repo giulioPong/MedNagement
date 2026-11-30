@@ -1,4 +1,6 @@
 use super::*;
+#[allow(unused_imports)]
+use crate::db::PatientFields;
 use crate::commands::AppCore;
 use crate::crypto::KdfParams;
 
@@ -22,7 +24,7 @@ fn app_core(data: &Path) -> AppCore {
 fn archive_closed(data: &Path) {
     let c = app_core(data);
     c.setup_vault(PW).unwrap();
-    c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     c.lock().unwrap();
 }
 
@@ -79,9 +81,9 @@ fn app_aperta_copia_lo_snapshot_dell_app() {
     assert!(e.contains("nessuno snapshot"), "{e}");
     assert!(!staging.join(DB_FILE).exists());
 
-    c.create_patient("Mario", "Rossi", "1980-05-12", None).unwrap();
+    c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     c.snapshot_db().unwrap(); // snapshot periodico
-    c.create_patient("Luigi", "Verdi", "1970-01-01", None).unwrap(); // dopo lo snapshot
+    c.create_patient(&PatientFields::new("Luigi", "Verdi", "1970-01-01", None)).unwrap(); // dopo lo snapshot
     let o = backup_db(&data, &staging).unwrap();
     assert_eq!(o.source, BackupSource::AppSnapshot);
     assert!(o.snapshot_age.is_some());

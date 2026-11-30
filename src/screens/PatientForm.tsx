@@ -10,9 +10,9 @@ interface Values {
   /** ISO; `""` se vuota, `null` se il testo scritto non è una data valida. */
   birthDate: string | null;
   fiscalCode: string;
-  notes: string;
   phone: string;
   email: string;
+  address: string;
 }
 
 /** Stessi controlli di Rust (`normalize_contacts`), per dirlo subito. */
@@ -54,9 +54,9 @@ export function PatientForm(props: {
     firstName: props.patient?.firstName ?? "",
     birthDate: props.patient?.birthDate ?? "",
     fiscalCode: props.patient?.fiscalCode ?? "",
-    notes: props.patient?.notes ?? "",
     phone: props.patient?.phone ?? "",
     email: props.patient?.email ?? "",
+    address: props.patient?.address ?? "",
   });
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<CfConflict | null>(null);
@@ -83,6 +83,8 @@ export function PatientForm(props: {
     if (contactError) return setError(contactError);
     const phone = values.phone.trim() || null;
     const email = values.email.trim() || null;
+    const address = values.address.replace(/\s+/g, " ").trim() || null;
+    if (address && address.length < 3) return setError("L'indirizzo è troppo corto.");
     inFlight.current = true;
     setBusy(true);
     try {
@@ -94,9 +96,9 @@ export function PatientForm(props: {
           lastName: values.lastName.trim(),
           birthDate,
           fiscalCode,
-          notes: values.notes,
           phone,
           email,
+          address,
         });
         props.onSaved(props.patient!.id);
       } else {
@@ -108,6 +110,7 @@ export function PatientForm(props: {
             fiscalCode,
             phone,
             email,
+            address,
           }),
         );
       }
@@ -201,12 +204,20 @@ export function PatientForm(props: {
             placeholder="nome@esempio.it"
           />
         </div>
-        {editing && (
-          <div className="field wide">
-            <label htmlFor="pf-notes">Note</label>
-            <textarea id="pf-notes" rows={5} value={v.notes} onChange={(e) => set("notes")(e.target.value)} maxLength={10000} />
-          </div>
-        )}
+        <div className="field wide">
+          <label htmlFor="pf-address">
+            Indirizzo <span className="optional">(facoltativo)</span>
+          </label>
+          <input
+            id="pf-address"
+            type="text"
+            value={v.address}
+            onChange={(e) => set("address")(e.target.value)}
+            maxLength={300}
+            autoComplete="off"
+            placeholder="Via Roma 12, 00100 Roma"
+          />
+        </div>
 
         <div className="wide" aria-live="assertive">
           {error && (
