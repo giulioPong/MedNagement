@@ -37,6 +37,7 @@ pub enum Theme {
 pub enum PatientTab {
     #[default]
     Overview,
+    Chart,
     Diary,
     Documents,
 }

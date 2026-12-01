@@ -4,6 +4,7 @@ mod crypto;
 mod db;
 mod logging;
 mod preview;
+mod scheduled_task;
 mod session_watcher;
 mod storage;
 

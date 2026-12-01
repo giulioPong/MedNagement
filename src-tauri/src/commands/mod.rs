@@ -55,12 +55,18 @@ mod import;
 mod preferences;
 mod system;
 mod uninstall;
+mod backup_config;
+mod restore;
+mod dental;
 
 pub use dto::*;
 pub use error::*;
 pub use preferences::*;
 pub use system::*;
 pub use uninstall::*;
+pub use backup_config::*;
+pub use restore::*;
+pub use dental::*;
 use throttle::*;
 use util::*;
 

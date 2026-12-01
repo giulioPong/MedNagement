@@ -68,6 +68,41 @@ export interface Patient {
   address: string | null;
   /** Anamnesi (campi vuoti se mai compilata). */
   anamnesis: Anamnesis;
+  /** Odontogramma: i denti con almeno una condizione. */
+  chart: ToothState[];
+  privacy: Privacy;
+}
+
+/** Condizioni di un dente, nell'ordine della legenda; uguali a `TOOTH_CONDITIONS` in Rust (lo controlla un test). */
+export const TOOTH_CONDITIONS = [
+  "carie",
+  "otturazione",
+  "devitalizzato",
+  "corona",
+  "ponte",
+  "impianto",
+  "da_estrarre",
+  "mancante",
+] as const;
+export type ToothCondition = (typeof TOOTH_CONDITIONS)[number];
+
+export interface ToothState {
+  /** Numerazione FDI (11–48 permanenti, 51–85 decidui). */
+  tooth: number;
+  conditions: ToothCondition[];
+}
+
+/** Informativa privacy firmata. */
+export interface Privacy {
+  /** `YYYY-MM-DD` */
+  signedOn: string | null;
+  documentId: string | null;
+}
+
+/** Testi dei moduli da stampare; `null` = testo di serie. */
+export interface PrintTemplates {
+  consent: string | null;
+  privacy: string | null;
 }
 
 export interface Anamnesis {
@@ -93,13 +128,15 @@ export interface PatientNote {
   body: string;
   /** Richiamo: quando rivedere il paziente. */
   nextVisitDate: string | null;
+  /** Denti (FDI) a cui si riferisce. */
+  teeth: number[];
   /** Documenti collegati (fuori dal cestino). */
   documentIds: string[];
   createdAt: string;
   updatedAt: string | null;
 }
 
-export type NoteInput = Pick<PatientNote, "visitDate" | "reason" | "body" | "nextVisitDate" | "documentIds">;
+export type NoteInput = Pick<PatientNote, "visitDate" | "reason" | "body" | "nextVisitDate" | "documentIds" | "teeth">;
 
 /** Richiamo in scadenza (pagina iniziale). */
 export interface Recall {
@@ -136,6 +173,8 @@ export interface DocumentInfo {
   sizeBytes: number;
   createdAt: string;
   deletedAt: string | null;
+  /** Denti (FDI) a cui si riferisce. */
+  teeth: number[];
 }
 
 export interface TrashedPatient {
@@ -168,7 +207,7 @@ export const IDLE_TIMEOUT_CHOICES = [5, 10, 15, 30, 0] as const;
 
 export type PatientSort = "created" | "lastOpened" | "name" | "youngest" | "oldest";
 /** Tab della scheda del paziente. */
-export type PatientTab = "overview" | "diary" | "documents";
+export type PatientTab = "overview" | "chart" | "diary" | "documents";
 
 export interface PatientListItem {
   id: string;
@@ -219,6 +258,29 @@ export interface BackupStatus {
   lastSnapshotMs: number | null;
   /** Ultimo backup notturno, se ne è mai girato uno. */
   lastBackup: LastBackup | null;
+}
+
+export interface BackupConfig {
+  /** Cartella scelta (il backup va in `MedNagement-backup` lì dentro), se configurato. */
+  folder: string | null;
+  /** `HH:MM` */
+  time: string;
+  /** L'attività pianificata di Windows esiste. */
+  taskActive: boolean;
+  /** Il disco del backup è raggiungibile adesso. */
+  folderAvailable: boolean;
+  /** Stesso disco dei dati (non protegge da un guasto). */
+  sameDisk: boolean;
+}
+
+/** Copia dell'archivio aperta (verifica o ripristino). */
+export interface RestoreReport {
+  patients: number;
+  documents: number;
+  missingFiles: number;
+  auditOk: boolean;
+  /** Solo dopo un ripristino: cartella con l'archivio messo da parte. */
+  setAside: string | null;
 }
 
 export interface AuditStatus {

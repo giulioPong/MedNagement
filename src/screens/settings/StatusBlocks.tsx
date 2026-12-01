@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../api/commands";
 import type { AuditStatus, BackupStatus, CommandError } from "../../api/types";
 import { formatDateTime, formatRelative } from "../../format";
+import { BackupSetup } from "./BackupSetup";
 
 /** Oltre questo tempo senza un backup notturno riuscito si mostra l'allarme. */
 export const BACKUP_MAX_AGE_MS = 48 * 60 * 60 * 1000;
@@ -19,8 +20,9 @@ export function BackupStatusBlock() {
   const [status, setStatus] = useState<BackupStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const reload = () => api.backupStatus().then(setStatus, (e: CommandError) => setError(e.message));
   useEffect(() => {
-    api.backupStatus().then(setStatus, (e: CommandError) => setError(e.message));
+    void reload();
   }, []);
 
   let body = null;
@@ -54,15 +56,7 @@ export function BackupStatusBlock() {
             </div>
           </div>
         )}
-        {v === "never" && (
-          <div className="callout warning">
-            <div>
-              <strong>Nessun backup notturno registrato su questo computer.</strong> Se il backup è stato configurato,
-              non è ancora partito; altrimenti va configurato (attività pianificata con <code>--backup-db</code>
-              ).
-            </div>
-          </div>
-        )}
+        {v === "never" && <p className="hint">Nessun backup ancora eseguito su questo computer.</p>}
         <p className="hint">
           {status.lastSnapshotMs
             ? `Copia interna dell'archivio aggiornata ${formatRelative(status.lastSnapshotMs)} (si aggiorna a ogni blocco e ogni 30 minuti): è quella che il backup notturno porta sul disco esterno.`
@@ -81,6 +75,7 @@ export function BackupStatusBlock() {
         </p>
       )}
       {body}
+      <BackupSetup onBackupDone={() => void reload()} />
     </section>
   );
 }

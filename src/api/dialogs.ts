@@ -36,6 +36,14 @@ export async function pickFiles(): Promise<string[]> {
   return r === null ? [] : Array.isArray(r) ? r : [r];
 }
 
+/** Un file ZIP. `null` se l'utente annulla. */
+export async function pickZipFile(title: string): Promise<string | null> {
+  const d = await dialog();
+  if (!d) return window.prompt(`[simulazione] ${title}`, "E:\\MedNagement-archivio.zip") || null;
+  const r = await d.open({ title, multiple: false, directory: false, filters: [{ name: "Archivio ZIP", extensions: ["zip"] }] });
+  return typeof r === "string" ? r : null;
+}
+
 /** Una cartella. `null` se l'utente annulla. */
 export async function pickFolder(title: string): Promise<string | null> {
   const d = await dialog();

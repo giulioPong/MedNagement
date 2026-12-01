@@ -286,3 +286,163 @@ fn il_segnale_di_backup_sparisce_anche_in_caso_di_errore() {
     fs::remove_dir_all(data).ok();
     fs::remove_dir_all(staging.parent().unwrap()).ok();
 }
+
+
+// ── backup completo e ripristino ──
+
+/// Archivio con un paziente e un documento, sessione chiusa. Restituisce l'id del paziente.
+fn archive_with_document(data: &Path, bytes: &[u8]) -> String {
+    let c = app_core(data);
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let src = tmpdir();
+    let f = src.join("panoramica.jpg");
+    fs::write(&f, bytes).unwrap();
+    let item = crate::commands::UploadItem { path: f.to_string_lossy().into_owned(), category: "Panoramica".into() };
+    let rep = c.upload_documents(&pid, &[item], |_, _| {}).unwrap();
+    assert_eq!(rep.uploaded.len(), 1);
+    c.lock().unwrap();
+    fs::remove_dir_all(src).ok();
+    pid
+}
+
+#[test]
+fn backup_completo_incrementale_con_storico() {
+    let data = tmpdir();
+    let bytes: Vec<u8> = (0..20_000u32).map(|i| (i * 7 % 251) as u8).collect();
+    archive_with_document(&data, &bytes);
+    let disk = tmpdir();
+
+    let o = backup_full(&data, &disk).unwrap();
+    assert_eq!((o.total_files, o.new_files, o.db.source), (1, 1, BackupSource::LiveDatabase));
+    let b = disk.join(BACKUP_FOLDER);
+    for f in [DB_FILE, "LEGGIMI.txt", "vault/vault.meta", "vault/vault.recovery", "vault/audit.checkpoint"] {
+        assert!(b.join(f).is_file(), "manca {f}");
+    }
+    let enc: Vec<_> = fs::read_dir(b.join(VAULT_DIR)).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".enc")).collect();
+    assert_eq!(enc.len(), 1);
+    assert!(!fs::read(enc[0].path()).unwrap().windows(4).any(|w| w == &bytes[100..104]), "documento cifrato");
+    let today = &humantime_utc(SystemTime::now())[..10];
+    assert!(b.join(HISTORY_DIR).join(today).join(DB_FILE).is_file());
+    assert!(o.summary(5).starts_with("OK backup completo: 1 documenti (1 nuovi)"));
+
+    // la seconda volta i documenti già copiati non si ricopiano
+    let o2 = backup_full(&data, &disk).unwrap();
+    assert_eq!((o2.total_files, o2.new_files), (1, 0));
+
+    // storico: restano le ultime HISTORY_KEEP copie giornaliere
+    for d in 1..=9 {
+        fs::create_dir_all(b.join(HISTORY_DIR).join(format!("2020-01-0{d}"))).unwrap();
+    }
+    fs::create_dir_all(b.join(HISTORY_DIR).join("non-una-data")).unwrap();
+    backup_full(&data, &disk).unwrap();
+    let mut days: Vec<String> = fs::read_dir(b.join(HISTORY_DIR)).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    days.sort();
+    assert_eq!(days.len(), HISTORY_KEEP + 1, "{days:?}");
+    assert!(days.contains(&"non-una-data".to_string()) && days.contains(&today.to_string()));
+    assert!(!days.contains(&"2020-01-01".to_string()));
+
+    // disco scollegato, cartella dentro quella dei dati
+    assert!(backup_full(&data, &disk.join("non-collegato")).unwrap_err().contains("collegato"));
+    assert!(backup_full(&data, &data.join("logs")).is_err());
+    fs::create_dir_all(data.join("sotto")).unwrap();
+    assert!(backup_full(&data, &data.join("sotto")).unwrap_err().contains("dentro la cartella dei dati"));
+    // a riga di comando, come dall'attività pianificata: esito nella cartella dei dati
+    let args: Vec<String> = ["app", "--backup", &disk.to_string_lossy(), "--data-dir", &data.to_string_lossy()].iter().map(|s| s.to_string()).collect();
+    assert_eq!(cli_main(&args), Some(exit::OK));
+    assert!(LastBackup::read(&data).unwrap().ok);
+    let bad: Vec<String> = ["app", "--backup", &disk.join("no").to_string_lossy(), "--data-dir", &data.to_string_lossy()].iter().map(|s| s.to_string()).collect();
+    assert_eq!(cli_main(&bad), Some(exit::FAILED));
+    assert!(!LastBackup::read(&data).unwrap().ok);
+    fs::remove_dir_all(data).ok();
+    fs::remove_dir_all(disk).ok();
+}
+
+#[test]
+fn backup_dalle_impostazioni_con_app_aperta() {
+    let data = tmpdir();
+    archive_with_document(&data, b"contenuto qualsiasi del documento");
+    let disk = tmpdir();
+    let c = app_core(&data);
+    let _app = InstanceLock::try_acquire(&data).unwrap().unwrap(); // come l'app vera
+    c.unlock(PW).unwrap();
+    assert!(c.run_backup_now().is_err(), "non configurato");
+    let cfg = format!(r#"{{"folder": {}, "time": "20:00"}}"#, serde_json::to_string(&disk.to_string_lossy()).unwrap());
+    fs::write(data.join(crate::commands::BACKUP_CONFIG_FILE), cfg).unwrap();
+    c.create_patient(&PatientFields::new("Anna", "Bianchi", "1975-01-02", None)).unwrap();
+    let last = c.run_backup_now().unwrap();
+    assert!(last.ok, "{}", last.message);
+    assert!(last.message.contains("app aperta"));
+    let conf = c.backup_config().unwrap();
+    assert_eq!((conf.time.as_str(), conf.folder_available), ("20:00", true));
+    c.lock().unwrap();
+    drop(_app);
+
+    // la copia contiene anche il paziente aggiunto prima di "Esegui adesso"
+    let fresh = tmpdir();
+    let r = app_core(&fresh);
+    let rep = r.restore_backup(&disk, PW).unwrap();
+    assert_eq!((rep.patients, rep.documents, rep.missing_files, rep.audit_ok, rep.set_aside.clone()), (2, 1, 0, true, None));
+    for d in [data, disk, fresh] {
+        fs::remove_dir_all(d).ok();
+    }
+}
+
+#[test]
+fn ripristino_da_backup_e_da_zip() {
+    let data = tmpdir();
+    let bytes = b"radiografia di prova, contenuto noto".to_vec();
+    let pid = archive_with_document(&data, &bytes);
+    let disk = tmpdir();
+    backup_full(&data, &disk).unwrap();
+
+    // computer nuovo: nessun archivio, si ripristina dalla cartella del backup
+    let fresh = tmpdir();
+    let c = app_core(&fresh);
+    assert!(!c.status().initialized);
+    assert_eq!(code_of(c.restore_backup(&disk, "password sbagliata")), crate::commands::ErrorCode::WrongPassword);
+    assert!(!fresh.join(DB_FILE).exists(), "password errata: nulla toccato");
+    let rep = c.restore_backup(&disk.join(BACKUP_FOLDER), PW).unwrap();
+    assert_eq!((rep.patients, rep.documents, rep.missing_files, rep.audit_ok), (1, 1, 0, true));
+    assert_eq!(rep.set_aside, None);
+    assert!(!fresh.join("ripristino-in-corso").exists());
+    assert!(c.status().initialized);
+    assert!(c.unlock(PW).unwrap().audit_ok);
+    let doc = &c.list_documents(&pid, None).unwrap()[0];
+    assert_eq!(&c.open_document(&doc.id).unwrap().1[..], &bytes[..]);
+    // archivio aperto: niente ripristino
+    assert_eq!(code_of(c.restore_backup(&disk, PW)), crate::commands::ErrorCode::InvalidState);
+
+    // ZIP completo (Impostazioni / disinstallazione): prima la sola verifica
+    let out = tmpdir();
+    let zip = out.join("archivio.zip");
+    c.create_patient(&PatientFields::new("Anna", "Bianchi", "1975-01-02", None)).unwrap();
+    c.export_archive_zip(PW, &zip).unwrap();
+    let v = c.verify_backup(&zip, PW).unwrap();
+    assert_eq!((v.patients, v.documents, v.audit_ok), (2, 1, true));
+    assert_eq!(c.list_patients("name", 10, 0).unwrap().total, 2, "la verifica non tocca l'archivio in uso");
+    c.lock().unwrap();
+
+    // ripristino sopra un archivio esistente: quello attuale va da parte, intero
+    let rep = c.restore_backup(&disk, PW).unwrap();
+    assert_eq!(rep.patients, 1, "torna la copia con un solo paziente");
+    let aside = fresh.join(rep.set_aside.clone().expect("archivio messo da parte"));
+    assert!(aside.join(DB_FILE).is_file() && aside.join(VAULT_DIR).join("vault.meta").is_file());
+    c.unlock(PW).unwrap();
+    assert_eq!(c.list_patients("name", 10, 0).unwrap().total, 1);
+    c.lock().unwrap();
+
+    // copie non valide
+    let empty = tmpdir();
+    assert_eq!(code_of(c.verify_backup(&empty, PW)), crate::commands::ErrorCode::InvalidInput);
+    assert_eq!(code_of(c.verify_backup(&fresh, PW)), crate::commands::ErrorCode::InvalidInput, "la cartella in uso non è una copia");
+    fs::write(out.join("finto.zip"), b"non sono uno zip").unwrap();
+    assert_eq!(code_of(c.verify_backup(&out.join("finto.zip"), PW)), crate::commands::ErrorCode::InvalidInput);
+    for d in [data, disk, fresh, out, empty] {
+        fs::remove_dir_all(d).ok();
+    }
+}
+
+fn code_of<T: std::fmt::Debug>(r: Result<T, crate::commands::CommandError>) -> crate::commands::ErrorCode {
+    r.unwrap_err().code
+}

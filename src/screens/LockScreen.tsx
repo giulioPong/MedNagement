@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { RestoreDialog } from "../components/RestoreDialog";
 import type { CommandError } from "../api/types";
 import { useSession } from "../session/SessionContext";
 import { Notices } from "../components/Notices";
@@ -51,6 +52,7 @@ export function LockScreen({ mode: initialMode }: { mode: "setup" | "unlock" }) 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [waitUntil, setWaitUntil] = useState<number | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const [now, setNow] = useState(Date.now());
   const inFlight = useRef(false);
 
@@ -205,6 +207,14 @@ export function LockScreen({ mode: initialMode }: { mode: "setup" | "unlock" }) 
           <button type="button" className="button quiet small recover-link" onClick={() => { setMode("unlock"); setError(null); setPassword(""); setRepeat(""); }} disabled={busy}>
             Torna alla password
           </button>
+        )}
+        {mode !== "recover" && (
+          <button type="button" className="button quiet small recover-link" onClick={() => setRestoring(true)} disabled={busy}>
+            {mode === "setup" ? "Hai un backup? Ripristina da una copia" : "Ripristina da una copia"}
+          </button>
+        )}
+        {restoring && (
+          <RestoreDialog hasArchive={mode === "unlock"} onRestored={(pw) => unlock(pw)} onClose={() => setRestoring(false)} />
         )}
       </div>
     </div>

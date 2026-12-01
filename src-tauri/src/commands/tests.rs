@@ -1250,7 +1250,7 @@ fn stato_di_backup_registro_e_sistema() {
     assert!(again.checked_at_ms >= a.checked_at_ms);
 
     let info = c.system_info().unwrap();
-    assert_eq!(info.schema_version, 7);
+    assert_eq!(info.schema_version, 8);
     assert_eq!(info.app_version, env!("CARGO_PKG_VERSION"));
     fs::remove_dir_all(dir).ok();
 }

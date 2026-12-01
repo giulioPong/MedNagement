@@ -7,6 +7,9 @@ import type {
   ArchiveExport,
   AnamnesisInput,
   AuditExportResult,
+  BackupConfig,
+  LastBackup,
+  RestoreReport,
   CategoryTag,
   DocumentInfo,
   ExportResult,
@@ -15,6 +18,9 @@ import type {
   MaintenanceReport,
   Patient,
   PatientHit,
+  Privacy,
+  PrintTemplates,
+  ToothCondition,
   PurgeResult,
   PatientList,
   NoteInput,
@@ -63,6 +69,15 @@ export const api = {
   /** Richiami in scadenza o scaduti da poco, per la pagina iniziale. */
   listRecalls: () => call<Recall[]>("list_recalls"),
   saveAnamnesis: (patientId: string, anamnesis: AnamnesisInput) => call<Anamnesis>("save_anamnesis", { patientId, anamnesis }),
+  /** Condizioni di un dente (vuoto = sano). */
+  setTooth: (patientId: string, tooth: number, conditions: ToothCondition[]) =>
+    call<ToothCondition[]>("set_tooth", { patientId, tooth, conditions }),
+  setDocumentTeeth: (docId: string, teeth: number[]) => call<number[]>("set_document_teeth", { docId, teeth }),
+  /** Firma dell'informativa privacy: data e documento firmato (entrambi `null` per toglierla). */
+  setPrivacy: (patientId: string, signedOn: string | null, documentId: string | null) =>
+    call<Privacy>("set_privacy", { patientId, signedOn, documentId }),
+  getPrintTemplates: () => call<PrintTemplates>("get_print_templates"),
+  setPrintTemplates: (templates: PrintTemplates) => call<PrintTemplates>("set_print_templates", { templates }),
   deleteNote: (noteId: string) => call<void>("delete_note", { noteId }),
   /** Apertura esplicita della scheda: registra VIEW_PATIENT. */
   getPatient: (id: string) => call<Patient>("get_patient", { id }),
@@ -103,6 +118,15 @@ export const api = {
   getPreferences: () => call<Preferences>("get_preferences"),
   setPreferences: (preferences: Preferences) => call<Preferences>("set_preferences", { preferences }),
   backupStatus: () => call<BackupStatus>("backup_status"),
+  backupConfig: () => call<BackupConfig>("backup_config"),
+  /** Salva cartella e ora, crea l'attività pianificata e fa subito il primo backup. */
+  configureBackup: (folder: string, time: string) => call<LastBackup>("configure_backup", { folder, time }),
+  runBackupNow: () => call<LastBackup>("run_backup_now"),
+  disableBackup: () => call<void>("disable_backup"),
+  /** Riapre una copia (cartella del backup o ZIP) senza toccare l'archivio in uso. */
+  verifyBackup: (source: string, password: string) => call<RestoreReport>("verify_backup", { source, password }),
+  /** Ad archivio bloccato: la copia prende il posto dell'archivio (che resta da parte). */
+  restoreBackup: (source: string, password: string) => call<RestoreReport>("restore_backup", { source, password }),
   auditStatus: () => call<AuditStatus | null>("audit_status"),
   verifyAuditNow: () => call<AuditStatus>("verify_audit_now"),
   systemInfo: () => call<SystemInfo>("system_info"),

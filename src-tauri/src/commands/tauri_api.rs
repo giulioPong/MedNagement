@@ -356,6 +356,8 @@ pub struct NoteInput {
     next_visit_date: Option<String>,
     #[serde(default)]
     document_ids: Vec<String>,
+    #[serde(default)]
+    teeth: Vec<u8>,
 }
 
 impl NoteInput {
@@ -366,6 +368,7 @@ impl NoteInput {
             body: &self.body,
             next_visit_date: self.next_visit_date.as_deref(),
             document_ids: &self.document_ids,
+            teeth: &self.teeth,
         }
     }
 }
@@ -602,6 +605,82 @@ pub async fn install_update(app: AppHandle, core: Core<'_>) -> Res<()> {
         err
     })?;
     Ok(())
+}
+
+// ───────── odontogramma, privacy, moduli ─────────
+
+/// Condizioni di un dente (vuoto = sano).
+#[tauri::command]
+pub async fn set_tooth(core: Core<'_>, patient_id: String, tooth: u8, conditions: Vec<String>) -> Res<Vec<String>> {
+    let core = core.inner().clone();
+    blocking("set_tooth", move || core.set_tooth(&patient_id, tooth, &conditions)).await
+}
+
+#[tauri::command]
+pub async fn set_document_teeth(core: Core<'_>, doc_id: String, teeth: Vec<u8>) -> Res<Vec<u8>> {
+    let core = core.inner().clone();
+    blocking("set_document_teeth", move || core.set_document_teeth(&doc_id, &teeth)).await
+}
+
+/// Data della firma dell'informativa privacy e documento firmato (entrambi facoltativi).
+#[tauri::command]
+pub async fn set_privacy(core: Core<'_>, patient_id: String, signed_on: Option<String>, document_id: Option<String>) -> Res<PrivacyDto> {
+    let core = core.inner().clone();
+    blocking("set_privacy", move || core.set_privacy(&patient_id, signed_on.as_deref(), document_id.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn get_print_templates(core: Core<'_>) -> Res<PrintTemplates> {
+    let core = core.inner().clone();
+    blocking("get_print_templates", move || core.print_templates()).await
+}
+
+#[tauri::command]
+pub async fn set_print_templates(core: Core<'_>, templates: PrintTemplates) -> Res<PrintTemplates> {
+    let core = core.inner().clone();
+    blocking("set_print_templates", move || core.set_print_templates(templates)).await
+}
+
+// ───────── backup e ripristino ─────────
+
+#[tauri::command]
+pub async fn backup_config(core: Core<'_>) -> Res<BackupConfigDto> {
+    let core = core.inner().clone();
+    blocking("backup_config", move || core.backup_config()).await
+}
+
+/// Salva cartella e ora del backup notturno, crea l'attività di Windows e fa il primo backup.
+#[tauri::command]
+pub async fn configure_backup(core: Core<'_>, folder: String, time: String) -> Res<crate::backup::LastBackup> {
+    let core = core.inner().clone();
+    let exe = std::env::current_exe().map_err(|_| CommandError::new(ErrorCode::Internal, "Percorso del programma non disponibile."))?;
+    blocking("configure_backup", move || core.configure_backup(&folder, &time, &exe)).await
+}
+
+#[tauri::command]
+pub async fn run_backup_now(core: Core<'_>) -> Res<crate::backup::LastBackup> {
+    let core = core.inner().clone();
+    blocking("run_backup_now", move || core.run_backup_now()).await
+}
+
+#[tauri::command]
+pub async fn disable_backup(core: Core<'_>) -> Res<()> {
+    let core = core.inner().clone();
+    blocking("disable_backup", move || core.disable_backup()).await
+}
+
+/// Riapre una copia (cartella del backup o ZIP) senza toccare l'archivio in uso.
+#[tauri::command]
+pub async fn verify_backup(core: Core<'_>, source: String, password: String) -> Res<RestoreReportDto> {
+    let core = core.inner().clone();
+    blocking("verify_backup", move || core.verify_backup(Path::new(&source), &password)).await
+}
+
+/// Sostituisce l'archivio con una copia (l'attuale resta da parte). Ad archivio bloccato.
+#[tauri::command]
+pub async fn restore_backup(core: Core<'_>, source: String, password: String) -> Res<RestoreReportDto> {
+    let core = core.inner().clone();
+    blocking("restore_backup", move || core.restore_backup(Path::new(&source), &password)).await
 }
 
 // ───────── disinstallazione ─────────
@@ -925,6 +1004,17 @@ pub fn run() {
             save_anamnesis,
             export_archive_zip,
             uninstall_app,
+            backup_config,
+            configure_backup,
+            run_backup_now,
+            disable_backup,
+            verify_backup,
+            restore_backup,
+            set_tooth,
+            set_document_teeth,
+            set_privacy,
+            get_print_templates,
+            set_print_templates,
             export_document,
             export_audit_csv,
             preview_import,

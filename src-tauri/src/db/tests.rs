@@ -1275,3 +1275,125 @@ fn aggiornamento_da_v6_anamnesi_visite_e_categorie() {
     drop(d);
     std::fs::remove_dir_all(dir).ok();
 }
+
+
+// ── V8: odontogramma, denti, informativa privacy ──
+
+#[test]
+fn odontogramma_e_denti_di_visite_e_documenti() {
+    let d = db();
+    let p = patient(&d, "Mario", "Rossi", "1980-05-12");
+    assert!(d.dental_chart(&p).unwrap().is_empty(), "tutti sani");
+    assert_eq!(d.set_tooth(&p, 36, &["corona", "devitalizzato", "corona"]).unwrap(), vec!["devitalizzato", "corona"]);
+    d.set_tooth(&p, 11, &["carie"]).unwrap();
+    d.set_tooth(&p, 55, &["mancante"]).unwrap(); // deciduo
+    let chart = d.dental_chart(&p).unwrap();
+    assert_eq!(chart.iter().map(|t| t.tooth).collect::<Vec<_>>(), vec![11, 36, 55]);
+    assert_eq!(chart[1].conditions, vec!["devitalizzato", "corona"], "ordine della legenda");
+    // uguale: niente registro; vuoto: torna sano
+    let before = audit_details(&d, &p).len();
+    d.set_tooth(&p, 36, &["devitalizzato", "corona"]).unwrap();
+    assert_eq!(audit_details(&d, &p).len(), before);
+    d.set_tooth(&p, 11, &[]).unwrap();
+    assert_eq!(d.dental_chart(&p).unwrap().len(), 2);
+    assert!(audit_details(&d, &p).iter().filter(|x| *x == "teeth=1").count() >= 4);
+    for bad in [10u8, 19, 49, 56, 0, 91] {
+        assert!(matches!(d.set_tooth(&p, bad, &["carie"]), Err(DbError::InvalidInput(_))), "{bad}");
+    }
+    assert!(matches!(d.set_tooth(&p, 36, &["rotto"]), Err(DbError::InvalidInput(_))));
+    // il vincolo del database tiene anche aggirando la validazione
+    assert!(d.conn.execute("INSERT INTO tooth_conditions VALUES (?1, 99, 'carie')", params![p]).is_err());
+
+    // visita e documento sui denti
+    let teeth = [37u8, 36, 36];
+    let n = d.add_note(&p, &NoteFields { teeth: &teeth, ..visit("2026-01-10", "Corona 36", "") }).unwrap();
+    assert_eq!(n.teeth, vec![36, 37]);
+    assert_eq!(d.list_notes(&p).unwrap()[0].teeth, vec![36, 37]);
+    assert!(matches!(d.add_note(&p, &NoteFields { teeth: &[19], ..visit("2026-01-10", "x", "") }), Err(DbError::InvalidInput(_))));
+    let doc_id = doc(&d, &p, "Endorale");
+    assert_eq!(d.set_document_teeth(&doc_id, &[46, 36]).unwrap(), vec![36, 46]);
+    assert_eq!(d.get_document(&doc_id).unwrap().teeth, vec![36, 46]);
+    d.set_document_teeth(&doc_id, &[]).unwrap();
+    assert!(d.get_document(&doc_id).unwrap().teeth.is_empty());
+    // cestino: il paziente non si modifica; eliminato: l'odontogramma sparisce con lui
+    d.soft_delete_patient(&p).unwrap();
+    assert!(matches!(d.set_tooth(&p, 36, &[]), Err(DbError::PatientInTrash)));
+    d.purge(&PurgeScope { patients: vec![p.clone()], ..Default::default() }, || true, |_| Ok(true), |_, _, _| true).unwrap();
+    let left: i64 = d.conn.query_row("SELECT count(*) FROM tooth_conditions", [], |r| r.get(0)).unwrap();
+    assert_eq!(left, 0);
+    assert!(d.verify_audit_chain(None).is_ok());
+}
+
+#[test]
+fn informativa_privacy_firmata() {
+    let d = db();
+    let p = patient(&d, "Mario", "Rossi", "1980-05-12");
+    let q = patient(&d, "Anna", "Bianchi", "1975-01-02");
+    assert_eq!(d.privacy(&p).unwrap(), PrivacyRecord::default());
+    let signed = d.add_document(&NewDocument {
+        id: &new_uuid(), patient_id: &p, original_filename: "informativa.pdf", mime_type: "application/pdf",
+        category_tag: "Consenso", size_bytes: 10, sha256: [1; 32],
+    });
+    signed.unwrap();
+    let doc_id = d.list_documents(&p, None).unwrap()[0].id.clone();
+    let r = d.set_privacy(&p, Some("2026-03-12"), Some(&doc_id)).unwrap();
+    assert_eq!((r.signed_on.as_deref(), r.document_id.as_deref()), (Some("2026-03-12"), Some(doc_id.as_str())));
+    assert_eq!(d.privacy(&p).unwrap(), r);
+    assert!(audit_details(&d, &p).contains(&"privacy=1".to_string()));
+    // controlli
+    let other = doc(&d, &q, "Consenso");
+    assert!(matches!(d.set_privacy(&p, Some("2026-03-12"), Some(&other)), Err(DbError::InvalidInput(_))), "documento di un altro");
+    assert!(matches!(d.set_privacy(&p, None, Some(&doc_id)), Err(DbError::InvalidInput(_))), "documento senza data");
+    assert!(matches!(d.set_privacy(&p, Some("2026-02-30"), None), Err(DbError::InvalidInput(_))));
+    let future = day(&d, 5);
+    assert!(matches!(d.set_privacy(&p, Some(&future), None), Err(DbError::InvalidInput(_))));
+    // solo data, poi tolta
+    d.set_privacy(&p, Some("2025-01-02"), None).unwrap();
+    assert_eq!(d.privacy(&p).unwrap().document_id, None);
+    d.set_privacy(&p, None, None).unwrap();
+    assert_eq!(d.privacy(&p).unwrap(), PrivacyRecord::default());
+    // documento firmato eliminato definitivamente: il collegamento si svuota, la data resta
+    d.set_privacy(&p, Some("2026-03-12"), Some(&doc_id)).unwrap();
+    d.soft_delete_document(&doc_id).unwrap();
+    d.purge(&PurgeScope { documents: vec![doc_id.clone()], ..Default::default() }, || true, |_| Ok(true), |_, _, _| true).unwrap();
+    assert_eq!(d.privacy(&p).unwrap(), PrivacyRecord { signed_on: Some("2026-03-12".into()), document_id: None });
+    assert!(d.verify_audit_chain(None).is_ok());
+}
+
+#[test]
+fn aggiornamento_da_v7_odontogramma_e_privacy() {
+    let dir = tmpdir();
+    let path = dir.join("v7.db");
+    let k = keys();
+    let (pid, note_id) = {
+        let mut conn = Connection::open(&path).unwrap();
+        apply_key(&conn, &k).unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        migrate_to(&mut conn, 7).unwrap();
+        let d = Db { conn, audit_key: Zeroizing::new(*k.audit_key()), actor: "admin".into() };
+        let pid = new_uuid();
+        d.conn.execute("INSERT INTO patients (id, first_name, last_name, birth_date) VALUES (?1, 'Mario', 'Rossi', '1980-05-12')", params![pid]).unwrap();
+        let note_id = new_uuid();
+        d.conn.execute("INSERT INTO patient_notes (id, patient_id, visit_date, reason) VALUES (?1, ?2, '2026-01-10', 'Igiene')", params![note_id, pid]).unwrap();
+        doc(&d, &pid, "Referto");
+        (pid, note_id)
+    };
+    let d = Db::open(&path, &k, "admin").unwrap();
+    assert_eq!(d.schema_version().unwrap() as usize, MIGRATIONS.len());
+    assert!(pre_migration_path(&path, 7).exists());
+    let n = &d.list_notes(&pid).unwrap()[0];
+    assert_eq!((n.id.as_str(), n.reason.as_str(), n.teeth.len()), (note_id.as_str(), "Igiene", 0));
+    let docs = d.list_documents(&pid, None).unwrap();
+    assert_eq!((docs.len(), docs[0].teeth.len()), (1, 0));
+    assert_eq!(d.privacy(&pid).unwrap(), PrivacyRecord::default());
+    d.set_tooth(&pid, 36, &["impianto"]).unwrap();
+    assert_eq!(d.search_patients("rossi", 5).unwrap().len(), 1);
+    drop(d);
+    std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn condizioni_dei_denti_uguali_a_quelle_del_frontend() {
+    let ts = include_str!("../../../src/api/types.ts");
+    assert_eq!(ts_string_list(ts, "export const TOOTH_CONDITIONS"), TOOTH_CONDITIONS.to_vec());
+}

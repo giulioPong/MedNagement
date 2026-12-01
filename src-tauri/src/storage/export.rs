@@ -97,6 +97,8 @@ fn opt(v: &Option<String>) -> &str {
 struct Record<'a> {
     patient: &'a PatientRecord,
     anamnesis: &'a Anamnesis,
+    chart: &'a [crate::db::ToothState],
+    privacy: &'a crate::db::PrivacyRecord,
     notes: &'a [PatientNote],
     docs: &'a [DocumentRecord],
     /// Nome di ogni documento dentro lo ZIP (stesso ordine di `docs`).
@@ -108,6 +110,10 @@ impl Record<'_> {
     fn name_in_zip(&self, doc_id: &str) -> Option<&str> {
         self.docs.iter().position(|d| d.id == doc_id).map(|i| self.names[i].as_str())
     }
+}
+
+fn teeth_text(t: &[u8]) -> String {
+    t.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ")
 }
 
 fn or_none<'a>(text: &'a str, none: &'a str) -> &'a str {
@@ -131,6 +137,14 @@ fn patient_record_txt(r: &Record) -> String {
     let _ = writeln!(t, "Email:            {}", opt(&p.email));
     let _ = writeln!(t, "Indirizzo:        {}", opt(&p.address));
     let _ = writeln!(t, "Scheda creata il: {}", it_date(&p.created_at));
+    let privacy = match (&r.privacy.signed_on, &r.privacy.document_id) {
+        (Some(d), Some(doc)) => {
+            format!("firmata il {}{}", it_date(d), r.name_in_zip(doc).map(|n| format!(" (documento {n})")).unwrap_or_default())
+        }
+        (Some(d), None) => format!("firmata il {}", it_date(d)),
+        _ => "non registrata".to_string(),
+    };
+    let _ = writeln!(t, "Informativa privacy: {privacy}");
 
     let updated = a.updated_at.as_deref().map(|u| format!(" (aggiornata il {})", it_date(u))).unwrap_or_default();
     let _ = writeln!(t, "\nANAMNESI{updated}\n{rule}");
@@ -139,6 +153,13 @@ fn patient_record_txt(r: &Record) -> String {
     let _ = writeln!(t, "Terapie / farmaci in corso:\n{}\n", or_none(&a.medications, "Nessuna indicata."));
     let _ = writeln!(t, "Note cliniche:\n{}", or_none(&a.clinical_notes, "Nessuna nota."));
 
+    let _ = writeln!(t, "\nODONTOGRAMMA (numerazione FDI)\n{rule}");
+    if r.chart.is_empty() {
+        let _ = writeln!(t, "Nessuna condizione registrata.");
+    }
+    for tooth in r.chart {
+        let _ = writeln!(t, "{}: {}", tooth.tooth, tooth.conditions.join(", ").replace('_', " "));
+    }
     let _ = writeln!(t, "\nDIARIO CLINICO ({} annotazioni, dalla visita più recente)\n{rule}", r.notes.len());
     if r.notes.is_empty() {
         let _ = writeln!(t, "Il diario clinico è vuoto.");
@@ -149,6 +170,9 @@ fn patient_record_txt(r: &Record) -> String {
         let _ = writeln!(t, "[Visita del {}{reason}] (scritta il {}{edited})", it_date(&n.visit_date), it_date(&n.created_at));
         if !n.body.trim().is_empty() {
             let _ = writeln!(t, "{}", n.body.trim());
+        }
+        if !n.teeth.is_empty() {
+            let _ = writeln!(t, "Denti: {}", teeth_text(&n.teeth));
         }
         if let Some(next) = &n.next_visit_date {
             let _ = writeln!(t, "Richiamo: {}", it_date(next));
@@ -166,8 +190,9 @@ fn patient_record_txt(r: &Record) -> String {
     for (d, name) in r.docs.iter().zip(r.names) {
         let _ = writeln!(
             t,
-            "{name}\n  categoria: {}, caricato il {}, {} byte\n  nome originale: {}\n  SHA-256: {}\n",
+            "{name}\n  categoria: {}{}, caricato il {}, {} byte\n  nome originale: {}\n  SHA-256: {}\n",
             d.category_tag,
+            if d.teeth.is_empty() { String::new() } else { format!(", denti {}", teeth_text(&d.teeth)) },
             it_date(&d.created_at),
             d.size_bytes,
             d.original_filename,
@@ -178,12 +203,12 @@ fn patient_record_txt(r: &Record) -> String {
 }
 
 /// Versione strutturata, per la portabilità dei dati (GDPR, art. 20). Versione 2 dalla 0.2.0
-/// (anamnesi, visite, documenti collegati).
+/// (anamnesi, visite, documenti collegati), 3 con odontogramma, denti e informativa privacy.
 fn patient_record_json(r: &Record) -> String {
     let (p, a) = (r.patient, r.anamnesis);
     let value = serde_json::json!({
         "format": "mednagement-patient-record",
-        "version": 2,
+        "version": 3,
         "exportedAt": r.exported_at,
         "patient": {
             "id": p.id,
@@ -195,7 +220,10 @@ fn patient_record_json(r: &Record) -> String {
             "email": p.email,
             "address": p.address,
             "createdAt": p.created_at,
+            "privacySignedOn": r.privacy.signed_on,
+            "privacyDocument": r.privacy.document_id.as_deref().and_then(|d| r.name_in_zip(d)),
         },
+        "dentalChart": r.chart.iter().map(|t| serde_json::json!({ "tooth": t.tooth, "conditions": t.conditions })).collect::<Vec<_>>(),
         "anamnesis": {
             "allergies": a.allergies,
             "conditions": a.conditions,
@@ -208,6 +236,7 @@ fn patient_record_json(r: &Record) -> String {
             "reason": n.reason,
             "text": n.body,
             "nextVisitDate": n.next_visit_date,
+            "teeth": n.teeth,
             "documents": n.document_ids.iter().filter_map(|id| r.name_in_zip(id)).collect::<Vec<_>>(),
             "createdAt": n.created_at,
             "updatedAt": n.updated_at,
@@ -220,6 +249,7 @@ fn patient_record_json(r: &Record) -> String {
             "uploadedAt": d.created_at,
             "sizeBytes": d.size_bytes,
             "sha256": d.sha256,
+            "teeth": d.teeth,
         })).collect::<Vec<_>>(),
     });
     serde_json::to_string_pretty(&value).unwrap_or_default()
@@ -373,6 +403,8 @@ impl Storage {
         }
         let patient = db.get_patient(patient_id)?;
         let anamnesis = db.get_anamnesis(patient_id)?;
+        let chart = db.dental_chart(patient_id)?;
+        let privacy = db.privacy(patient_id)?;
         let notes = db.list_notes(patient_id)?;
         let docs = db.list_documents(patient_id, None)?;
         for d in &docs {
@@ -385,7 +417,7 @@ impl Storage {
         let names: Vec<String> = docs.iter().map(|d| unique_name(&mut used, export_entry_name(d))).collect();
         let exported_at = db.now_utc()?;
         let record = Record {
-            patient: &patient, anamnesis: &anamnesis, notes: &notes, docs: &docs, names: &names, exported_at: &exported_at,
+            patient: &patient, anamnesis: &anamnesis, chart: &chart, privacy: &privacy, notes: &notes, docs: &docs, names: &names, exported_at: &exported_at,
         };
         let (txt, json) = (patient_record_txt(&record), patient_record_json(&record));
 

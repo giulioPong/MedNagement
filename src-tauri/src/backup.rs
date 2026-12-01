@@ -13,8 +13,15 @@
 //!   checkpoint e poi il DB: il DB può solo essere più recente, mai più vecchio.
 //!
 //! In `<staging>` finiscono sempre `gestionale.db` e `audit.checkpoint`, scritti via file
-//! temporaneo + rename, prima il DB e poi il checkpoint. restic salva poi `<staging>` e
-//! `vault/` (escluso `vault/tmp/`). Per il ripristino vedi `commands/mod.rs`.
+//! temporaneo + rename, prima il DB e poi il checkpoint.
+//!
+//! # Backup completo (`--backup <cartella>`, configurato dalle Impostazioni)
+//! `backup_full` usa la stessa copia coerente del DB e in più porta nella cartella scelta
+//! (di solito un disco esterno) tutto il resto, senza strumenti esterni:
+//! `<cartella>/MedNagement-backup/` con `gestionale.db`, `vault/` (chiavi avvolte e documenti
+//! `.enc`, che non cambiano mai: si copiano solo i nuovi) e `storico/AAAA-MM-GG/` con le
+//! ultime copie giornaliere del database. Ha la stessa struttura della cartella dei dati: si
+//! ripristina con "Ripristina da copia" (`commands/restore.rs`). Tutto resta cifrato.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
@@ -34,6 +41,24 @@ pub const LOCK_FILE: &str = "app.lock";
 pub const BACKUP_MARKER: &str = "backup.running";
 pub const CHECKPOINT_FILE: &str = "audit.checkpoint";
 const LOG_FILE: &str = "backup-db.log";
+/// Cartella creata dentro quella scelta per il backup completo.
+pub const BACKUP_FOLDER: &str = "MedNagement-backup";
+/// Copie giornaliere del database dentro il backup completo.
+pub const HISTORY_DIR: &str = "storico";
+/// Quante copie giornaliere del database tenere.
+pub const HISTORY_KEEP: usize = 7;
+const BACKUP_README: &str = "LEGGIMI.txt";
+const BACKUP_README_TEXT: &str = "MedNagement - backup dell'archivio\r\n\
+\r\n\
+Questa cartella e' la copia di sicurezza dell'archivio dei pazienti, aggiornata ogni\r\n\
+notte. E' tutta CIFRATA: senza la password dell'archivio (o la chiave di recupero)\r\n\
+nessuno puo' leggerne il contenuto.\r\n\
+\r\n\
+Per rimetterla in uso: apri MedNagement, scegli \"Ripristina da una copia\" nella\r\n\
+schermata della password e indica questa cartella. In storico\\ ci sono le copie del\r\n\
+database degli ultimi giorni, se servisse tornare indietro.\r\n\
+\r\n\
+Non modificare e non spostare i file qui dentro.\r\n";
 /// Esito dell'ultimo `--backup-db`, nella cartella DATI (non nello staging, che può essere
 /// ovunque): l'app lo legge per mostrare lo stato del backup senza configurazione.
 pub const LAST_BACKUP_FILE: &str = "backup-last.json";
@@ -55,7 +80,7 @@ impl LastBackup {
     }
 }
 
-fn record_last_backup(data_dir: &Path, ok: bool, message: &str) {
+pub(crate) fn record_last_backup(data_dir: &Path, ok: bool, message: &str) {
     let at_ms = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
     let last = LastBackup { at_ms, ok, message: message.to_string() };
     if let Ok(json) = serde_json::to_vec(&last) {
@@ -303,6 +328,113 @@ pub fn backup_db(data_dir: &Path, staging: &Path) -> Result<BackupOutcome, Strin
     Ok(BackupOutcome { source, bytes, snapshot_age })
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FullBackupOutcome {
+    pub db: BackupOutcome,
+    /// Documenti copiati questa volta (i nuovi).
+    pub new_files: u32,
+    /// Documenti presenti nel backup.
+    pub total_files: u32,
+    /// Byte copiati questa volta (database compreso).
+    pub copied_bytes: u64,
+}
+
+impl FullBackupOutcome {
+    /// Riga di esito per il registro del backup e per le Impostazioni, senza percorsi.
+    pub fn summary(&self, ms: u128) -> String {
+        let how = match self.db.source {
+            BackupSource::LiveDatabase => "app chiusa".to_string(),
+            BackupSource::AppSnapshot => match self.db.snapshot_age {
+                Some(a) => format!("app aperta, copia di {} minuti fa", a.as_secs() / 60),
+                None => "app aperta".to_string(),
+            },
+        };
+        format!(
+            "OK backup completo: {} documenti ({} nuovi), {} byte copiati ({how}) in {ms} ms",
+            self.total_files, self.new_files, self.copied_bytes
+        )
+    }
+}
+
+/// Backup completo in `<dest_root>/MedNagement-backup` (vedi il commento del modulo).
+pub fn backup_full(data_dir: &Path, dest_root: &Path) -> Result<FullBackupOutcome, String> {
+    if !dest_root.is_dir() {
+        return Err("cartella del backup non trovata: il disco del backup è collegato?".into());
+    }
+    if let (Ok(r), Ok(d)) = (fs::canonicalize(dest_root), fs::canonicalize(data_dir)) {
+        if r.starts_with(&d) {
+            return Err("la cartella del backup non può stare dentro la cartella dei dati".into());
+        }
+    }
+    let dest = dest_root.join(BACKUP_FOLDER);
+    let vault_src = data_dir.join(VAULT_DIR);
+    let vault_dst = dest.join(VAULT_DIR);
+    fs::create_dir_all(&vault_dst).map_err(|e| format!("cartella del backup non scrivibile: {e}"))?;
+
+    // 1. database e checkpoint, coerenti tra loro (come --backup-db)
+    let db = backup_db(data_dir, &dest)?;
+    let mut copied_bytes = db.bytes;
+    // il checkpoint sta anche dove l'app lo cerca dopo un ripristino
+    copy_atomic(&dest.join(CHECKPOINT_FILE), &vault_dst.join(CHECKPOINT_FILE))?;
+
+    // 2. chiavi avvolte (cambiano con la password o la chiave di recupero)
+    for name in ["vault.meta", "vault.recovery"] {
+        let src = vault_src.join(name);
+        if src.is_file() {
+            copied_bytes += copy_atomic(&src, &vault_dst.join(name))?;
+        }
+    }
+
+    // 3. documenti: un .enc non cambia mai (il nome è l'id), quindi si copiano solo i nuovi
+    let (mut new_files, mut total_files) = (0u32, 0u32);
+    let entries = fs::read_dir(&vault_src).map_err(|e| format!("cartella dei documenti non leggibile: {e}"))?;
+    for e in entries.flatten() {
+        let name = e.file_name();
+        let is_enc = name.to_str().is_some_and(|n| n.ends_with(".enc"));
+        if !is_enc || !e.file_type().is_ok_and(|t| t.is_file()) {
+            continue;
+        }
+        total_files += 1;
+        let src_len = e.metadata().map(|m| m.len()).unwrap_or(0);
+        let dst = vault_dst.join(&name);
+        if fs::metadata(&dst).map(|m| m.len()).ok() == Some(src_len) {
+            continue;
+        }
+        copied_bytes += copy_atomic(&e.path(), &dst)?;
+        new_files += 1;
+    }
+
+    // 4. storico: la copia del database di oggi, tenendo le ultime HISTORY_KEEP
+    let today = &humantime_utc(SystemTime::now())[..10];
+    let day = dest.join(HISTORY_DIR).join(today);
+    fs::create_dir_all(&day).map_err(|e| format!("storico del backup non scrivibile: {e}"))?;
+    copy_atomic(&dest.join(DB_FILE), &day.join(DB_FILE))?;
+    copy_atomic(&dest.join(CHECKPOINT_FILE), &day.join(CHECKPOINT_FILE))?;
+    prune_history(&dest.join(HISTORY_DIR));
+
+    let _ = write_atomic(&dest.join(BACKUP_README), BACKUP_README_TEXT.as_bytes());
+    Ok(FullBackupOutcome { db, new_files, total_files, copied_bytes })
+}
+
+/// Tiene solo le ultime `HISTORY_KEEP` cartelle giornaliere (nomi `AAAA-MM-GG`).
+fn prune_history(history: &Path) {
+    let Ok(rd) = fs::read_dir(history) else { return };
+    let mut days: Vec<PathBuf> = rd
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir() && p.file_name().and_then(|n| n.to_str()).is_some_and(is_day_name))
+        .collect();
+    days.sort();
+    while days.len() > HISTORY_KEEP {
+        let old = days.remove(0);
+        let _ = fs::remove_dir_all(old);
+    }
+}
+
+fn is_day_name(n: &str) -> bool {
+    n.len() == 10 && n.chars().enumerate().all(|(i, c)| if i == 4 || i == 7 { c == '-' } else { c.is_ascii_digit() })
+}
+
 fn log_line(staging: &Path, line: &str) {
     let ts = humantime_utc(SystemTime::now());
     if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(staging.join(LOG_FILE)) {
@@ -310,6 +442,11 @@ fn log_line(staging: &Path, line: &str) {
     }
     // in release l'eseguibile non ha console: il log è l'unica traccia per lo scheduler
     eprintln!("{line}");
+}
+
+/// `AAAA-MM-GG_HH-MM-SS` (UTC) per nomi di file e cartelle.
+pub(crate) fn utc_stamp(secs: u64) -> String {
+    humantime_utc(SystemTime::UNIX_EPOCH + Duration::from_secs(secs)).trim_end_matches('Z').replace('T', "_").replace(':', "-")
 }
 
 /// `YYYY-MM-DDTHH:MM:SSZ` senza dipendenze esterne.
@@ -329,9 +466,14 @@ fn humantime_utc(t: SystemTime) -> String {
     format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", rem / 3600, rem % 3600 / 60, rem % 60)
 }
 
-/// Riconosce `--backup-db <staging> [--data-dir <cartella>]`. `None`: nessun comando, si
-/// avvia l'app. `Some(codice)`: comando eseguito, il processo deve terminare con quel codice.
+/// Riconosce `--backup <cartella>` (backup completo, quello dell'attività pianificata) e
+/// `--backup-db <staging>` (solo database), entrambi con `[--data-dir <cartella>]`. `None`:
+/// nessun comando, si avvia l'app. `Some(codice)`: comando eseguito, il processo deve
+/// terminare con quel codice.
 pub fn cli_main(args: &[String]) -> Option<i32> {
+    if let Some(pos) = args.iter().position(|a| a == "--backup") {
+        return Some(cli_backup_full(args, pos));
+    }
     let pos = args.iter().position(|a| a == "--backup-db")?;
     let usage = "uso: mednagement --backup-db <cartella_staging> [--data-dir <cartella_dati>]";
     let Some(staging) = args.get(pos + 1).filter(|s| !s.starts_with("--")) else {
@@ -383,6 +525,49 @@ pub fn cli_main(args: &[String]) -> Option<i32> {
             Some(exit::FAILED)
         }
     }
+}
+
+/// `--data-dir` se indicata, altrimenti quella di serie dell'app.
+fn cli_data_dir(args: &[String], usage: &str) -> Result<PathBuf, i32> {
+    match args.iter().position(|a| a == "--data-dir") {
+        Some(i) => args.get(i + 1).map(PathBuf::from).ok_or_else(|| {
+            eprintln!("{usage}");
+            exit::USAGE
+        }),
+        None => default_data_dir().ok_or_else(|| {
+            eprintln!("cartella dati non determinabile: usa --data-dir");
+            exit::USAGE
+        }),
+    }
+}
+
+fn cli_backup_full(args: &[String], pos: usize) -> i32 {
+    let usage = "uso: mednagement --backup <cartella_del_backup> [--data-dir <cartella_dati>]";
+    let Some(dest) = args.get(pos + 1).filter(|s| !s.starts_with("--")) else {
+        eprintln!("{usage}");
+        return exit::USAGE;
+    };
+    let data_dir = match cli_data_dir(args, usage) {
+        Ok(d) => d,
+        Err(code) => return code,
+    };
+    let dest = PathBuf::from(dest);
+    let started = Instant::now();
+    let result = backup_full(&data_dir, &dest);
+    let ms = started.elapsed().as_millis();
+    let (ok, line) = match &result {
+        Ok(o) => (true, o.summary(ms)),
+        Err(e) => (false, format!("ERRORE {e} (dopo {ms} ms)")),
+    };
+    // il registro sta nel backup se il disco c'è; l'esito sempre nella cartella dei dati
+    let log_dir = dest.join(BACKUP_FOLDER);
+    if log_dir.is_dir() {
+        log_line(&log_dir, &line);
+    } else {
+        eprintln!("{line}");
+    }
+    record_last_backup(&data_dir, ok, &line);
+    if ok { exit::OK } else { exit::FAILED }
 }
 
 #[cfg(test)]

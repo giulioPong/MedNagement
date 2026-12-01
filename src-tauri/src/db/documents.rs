@@ -221,7 +221,7 @@ impl Db {
         ))?;
         let documents = st
             .query_map([], |r| {
-                Ok(TrashedDocument { doc: doc_from_row(r)?, patient_first_name: r.get(9)?, patient_last_name: r.get(10)? })
+                Ok(TrashedDocument { doc: doc_from_row(r)?, patient_first_name: r.get(10)?, patient_last_name: r.get(11)? })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(Trash { patients, documents })

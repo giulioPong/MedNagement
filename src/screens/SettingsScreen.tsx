@@ -9,6 +9,7 @@ import { ExportLogsBlock, QuarantineBlock, SystemInfoBlock, VerifyArchiveBlock }
 import { PreferencesBlock, StudioBlock } from "./settings/SecurityBlocks";
 import { AuditStatusBlock, BackupStatusBlock } from "./settings/StatusBlocks";
 import { UninstallBlock } from "./settings/UninstallBlock";
+import { TemplatesBlock } from "./settings/TemplatesBlock";
 import { UpdatesBlock } from "./settings/UpdatesBlock";
 
 const MIN_CHARS = 10;
@@ -245,6 +246,7 @@ export function SettingsScreen({ onOpenPatient, onImport }: { onOpenPatient: (id
       <ChangePassword />
       <RecoveryKey />
       <PreferencesBlock />
+      <TemplatesBlock />
       <AuditExport />
       <UpdatesBlock />
       <ImportBlock onImport={onImport} />

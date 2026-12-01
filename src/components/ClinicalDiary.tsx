@@ -6,6 +6,8 @@ import { formatDate, formatDateTime } from "../format";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DateField } from "./DateField";
 import { TagBadge, TrashIcon } from "./DocTag";
+import { TeethField } from "./TeethField";
+import { formatTeeth } from "../teeth";
 
 const MAX_BODY = 5000;
 const MAX_REASON = 200;
@@ -51,12 +53,14 @@ interface Draft {
   body: string;
   nextVisitDate: string | null;
   documentIds: string[];
+  /** `null`: testo dei denti non valido. */
+  teeth: number[] | null;
 }
 
 function draftOf(n?: PatientNote): Draft {
   return n
-    ? { visitDate: n.visitDate, reason: n.reason, body: n.body, nextVisitDate: n.nextVisitDate ?? "", documentIds: n.documentIds }
-    : { visitDate: todayIso(), reason: "", body: "", nextVisitDate: "", documentIds: [] };
+    ? { visitDate: n.visitDate, reason: n.reason, body: n.body, nextVisitDate: n.nextVisitDate ?? "", documentIds: n.documentIds, teeth: n.teeth }
+    : { visitDate: todayIso(), reason: "", body: "", nextVisitDate: "", documentIds: [], teeth: [] };
 }
 
 /** Controlli prima di inviare (gli stessi li rifà Rust). */
@@ -66,7 +70,11 @@ function toInput(d: Draft): NoteInput | string {
   if (d.nextVisitDate === null) return "La data del richiamo non è valida: scrivila come gg/mm/aaaa.";
   if (d.nextVisitDate && d.nextVisitDate <= d.visitDate) return "Il richiamo deve essere dopo la data della visita.";
   if (!d.reason.trim() && !d.body.trim()) return "Scrivi il motivo della visita o una nota.";
-  return { visitDate: d.visitDate, reason: d.reason, body: d.body, nextVisitDate: d.nextVisitDate || null, documentIds: d.documentIds };
+  if (d.teeth === null) return "Controlla i denti: usa la numerazione FDI (es. 36, 37).";
+  return {
+    visitDate: d.visitDate, reason: d.reason, body: d.body, nextVisitDate: d.nextVisitDate || null, documentIds: d.documentIds,
+    teeth: d.teeth,
+  };
 }
 
 /** Modulo di una visita: nuova (in cima al diario) o in modifica (al posto della voce). */
@@ -149,6 +157,7 @@ function NoteEditor(props: {
           onKeyDown={keys}
         />
       </div>
+      <TeethField id={`${p}-teeth`} value={props.initial.teeth ?? []} onChange={(t) => setD((x) => ({ ...x, teeth: t }))} />
       <div className="note-editor-row">
         <DateField
           id={`${p}-next`}
@@ -326,6 +335,7 @@ export function ClinicalDiary(props: {
                         {formatDate(n.visitDate)}
                       </time>
                       {n.reason && <span className="visit-reason">{n.reason}</span>}
+                      {n.teeth.length > 0 && <span className="visit-teeth">denti {formatTeeth(n.teeth)}</span>}
                       {!props.readOnly && (
                         <span className="qn-actions">
                           <button

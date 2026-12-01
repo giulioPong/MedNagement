@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) const MIGRATIONS: &[&str] =
-    &[MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4, MIGRATION_V5, MIGRATION_V6, MIGRATION_V7];
+    &[MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4, MIGRATION_V5, MIGRATION_V6, MIGRATION_V7, MIGRATION_V8];
 
 /// MIGRATION_V1 è congelata: il test `migration_v1_congelata` fallisce se cambia. Un DB già
 /// creato non la rieseguirebbe, quindi ogni modifica allo schema va in una MIGRATION_V2.
@@ -308,6 +308,26 @@ CREATE TABLE note_documents (
     PRIMARY KEY (note_id, document_id)
 ) WITHOUT ROWID;
 CREATE INDEX note_documents_by_document ON note_documents(document_id);
+"#;
+
+/// V8: odontogramma, denti di visite e documenti, informativa privacy firmata. Solo tabelle e
+/// colonne nuove: nessuna ricostruzione. Da qui anche `patients` fa riferimento a `documents`
+/// (`privacy_document_id`, che torna vuoto se il documento viene eliminato definitivamente).
+pub(super) const MIGRATION_V8: &str = r#"
+CREATE TABLE tooth_conditions (
+    patient_id TEXT NOT NULL REFERENCES patients(id) ON DELETE CASCADE,
+    tooth      INTEGER NOT NULL CHECK (
+        tooth BETWEEN 11 AND 18 OR tooth BETWEEN 21 AND 28 OR tooth BETWEEN 31 AND 38 OR tooth BETWEEN 41 AND 48
+        OR tooth BETWEEN 51 AND 55 OR tooth BETWEEN 61 AND 65 OR tooth BETWEEN 71 AND 75 OR tooth BETWEEN 81 AND 85),
+    condition  TEXT NOT NULL CHECK (condition IN
+        ('carie','otturazione','devitalizzato','corona','ponte','impianto','da_estrarre','mancante')),
+    PRIMARY KEY (patient_id, tooth, condition)
+) WITHOUT ROWID;
+ALTER TABLE patient_notes ADD COLUMN teeth TEXT NOT NULL DEFAULT '' CHECK (length(teeth) <= 200);
+ALTER TABLE documents ADD COLUMN teeth TEXT NOT NULL DEFAULT '' CHECK (length(teeth) <= 200);
+ALTER TABLE patients ADD COLUMN privacy_signed_on TEXT CHECK (
+    privacy_signed_on IS NULL OR date(privacy_signed_on, '+0 days') = privacy_signed_on);
+ALTER TABLE patients ADD COLUMN privacy_document_id TEXT REFERENCES documents(id) ON DELETE SET NULL;
 "#;
 
 pub(super) fn migrate(conn: &mut Connection) -> Result<()> {
