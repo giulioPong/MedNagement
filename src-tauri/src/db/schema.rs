@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) const MIGRATIONS: &[&str] =
-    &[MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4, MIGRATION_V5, MIGRATION_V6, MIGRATION_V7, MIGRATION_V8];
+    &[MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4, MIGRATION_V5, MIGRATION_V6, MIGRATION_V7, MIGRATION_V8, MIGRATION_V9, MIGRATION_V10];
 
 /// MIGRATION_V1 è congelata: il test `migration_v1_congelata` fallisce se cambia. Un DB già
 /// creato non la rieseguirebbe, quindi ogni modifica allo schema va in una MIGRATION_V2.
@@ -349,3 +349,20 @@ pub(super) fn migrate_to(conn: &mut Connection, target: usize) -> Result<()> {
     }
     Ok(())
 }
+
+/// V9: sesso e luogo di nascita, facoltativi (servono al calcolo del codice fiscale e restano
+/// nella scheda). `birth_place` è il nome scritto ("Roma (RM)", "Germania"), `birth_place_code`
+/// il codice catastale del comune o dello stato estero (`H501`, `Z112`). Solo colonne nuove.
+pub(super) const MIGRATION_V9: &str = r#"
+ALTER TABLE patients ADD COLUMN sex TEXT CHECK (sex IS NULL OR sex IN ('M','F'));
+ALTER TABLE patients ADD COLUMN birth_place TEXT CHECK (birth_place IS NULL OR length(birth_place) BETWEEN 1 AND 100);
+ALTER TABLE patients ADD COLUMN birth_place_code TEXT CHECK (
+    birth_place_code IS NULL OR (length(birth_place_code) = 4 AND birth_place_code GLOB '[A-Z][0-9][0-9][0-9]'));
+"#;
+
+/// V10: indice del registro per elemento, così "ultima modifica" della scheda
+/// (`Db::patient_last_change`) resta immediata anche con anni di registro. Solo un indice:
+/// il registro (append-only, a catena) non cambia.
+pub(super) const MIGRATION_V10: &str = r#"
+CREATE INDEX audit_by_target ON audit_log(target_id, timestamp);
+"#;

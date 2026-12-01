@@ -7,13 +7,13 @@ import { applyFontScale, applyTheme, preferencesChanged } from "../../preference
  * inattività, con o senza blocco a Win+L e sospensione. */
 const LOCK_CHOICES = [
   ...IDLE_TIMEOUT_CHOICES.filter((m) => m > 0).map((m) => ({ idle: m, session: true, label: `${m} minuti` })),
-  { idle: 0, session: true, label: "Mai (si blocca con Win+L)" },
-  { idle: 0, session: false, label: "Mai (solo allo spegnimento)" },
+  { idle: 0, session: true, label: "Mai (solo con standby)" },
+  { idle: 0, session: false, label: "Mai" },
 ];
 
 function lockSaved(idle: number, session: boolean): string {
   if (idle > 0) return `Blocco dopo ${idle} minuti di inattività.`;
-  return session ? "Nessun blocco per inattività: resta il blocco con Win+L." : "L'archivio si blocca solo a mano o allo spegnimento.";
+  return session ? "Nessun blocco per inattività: resta il blocco con standby." : "L'archivio si blocca solo a mano o allo spegnimento.";
 }
 
 /** Timeout di inattività, dimensione del testo e sfondo: si salvano appena cambiano. */
@@ -80,14 +80,13 @@ export function PreferencesBlock() {
             </div>
             {prefs.idleTimeoutMinutes === 0 && prefs.lockOnSessionEvents && (
               <p className="callout warning idle-never">
-                L'archivio resta aperto finché non lo blocchi tu, premi Win+L, il computer va in sospensione o si spegne.
-                Chiunque passi davanti al computer può vedere le schede dei pazienti.
+                L'archivio resta aperto finché non lo blocchi tu, il computer va in sospensione o si spegne.
               </p>
             )}
             {prefs.idleTimeoutMinutes === 0 && !prefs.lockOnSessionEvents && (
               <p className="callout danger idle-never">
-                L'archivio resta aperto anche dopo Win+L e la sospensione: si chiude solo con "Blocca archivio" o allo
-                spegnimento del computer. Chi accede a Windows con questo utente vede le schede dei pazienti senza password.
+                L'archivio resta aperto anche dopo la sospensione: si chiude solo con "Blocca archivio" o allo
+                spegnimento del computer. 
               </p>
             )}
           </fieldset>

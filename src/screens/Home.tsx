@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { api } from "../api/commands";
 import type { CommandError, PatientHit, PatientListItem, PatientSort } from "../api/types";
 import { Recalls } from "../components/Recalls";
+import { ClinicalSummaryLine } from "../components/ClinicalSummaryLine";
 import { formatAge, formatDate } from "../format";
 
 const SEARCH_DELAY_MS = 150;
@@ -273,9 +274,10 @@ export function Home(props: {
                 {p.lastName} {p.firstName}
               </span>
               <span className="result-meta">
-                {formatDate(p.birthDate)}, {formatAge(p.birthDate)}
+                {formatAge(p.birthDate)}
               </span>
               {detail && <span className="result-extra">{detail}</span>}
+              <ClinicalSummaryLine summary={p.summary} />
             </li>
           );
         })}

@@ -93,7 +93,8 @@ export function UninstallBlock() {
           {choice !== "keep" && (
             <p className="callout warning">
               La documentazione clinica va conservata per anni (almeno 10): elimina l'archivio dal computer solo se ne hai
-              una copia o se non serve più.
+              una copia o se non serve più. La cartella del backup notturno (MedNagement-backup) non viene toccata:
+              se non serve più, cancellala a mano.
             </p>
           )}
           {needsPassword && (

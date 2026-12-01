@@ -1,8 +1,9 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api } from "../api/commands";
 import type { CommandError, Patient, PatientHit } from "../api/types";
 import { DateField } from "../components/DateField";
-import { FiscalCodeHelper } from "../components/FiscalCodeHelper";
+import { BirthFields, type BirthPlace, type Sex } from "../components/BirthFields";
+import { computeFiscalCode, missingForFiscalCode, PLACE_CODE } from "../fiscalCode";
 import { formatDate } from "../format";
 
 interface Values {
@@ -14,6 +15,20 @@ interface Values {
   phone: string;
   email: string;
   address: string;
+  sex: Sex;
+  birthPlace: BirthPlace;
+}
+
+/** Codice fiscale calcolato dai dati del modulo, o `null` se ne manca qualcuno. */
+function computedCf(v: Values): string | null {
+  const input = {
+    lastName: v.lastName,
+    firstName: v.firstName,
+    birthDate: v.birthDate ?? "",
+    sex: v.sex || undefined,
+    placeCode: v.birthPlace.code,
+  };
+  return missingForFiscalCode(input).length === 0 ? computeFiscalCode(input as Parameters<typeof computeFiscalCode>[0]) : null;
 }
 
 /** Stessi controlli di Rust (`normalize_contacts`), per dirlo subito. */
@@ -58,13 +73,38 @@ export function PatientForm(props: {
     phone: props.patient?.phone ?? "",
     email: props.patient?.email ?? "",
     address: props.patient?.address ?? "",
+    sex: props.patient?.sex ?? "",
+    birthPlace: { name: props.patient?.birthPlace ?? "", code: props.patient?.birthPlaceCode ?? "" },
   });
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<CfConflict | null>(null);
   const [busy, setBusy] = useState(false);
   const [showDateError, setShowDateError] = useState(false);
-  const [cfHelper, setCfHelper] = useState(false);
   const inFlight = useRef(false);
+
+  // Codice fiscale automatico: si compila (e si aggiorna) da solo finché il campo è vuoto o
+  // contiene l'ultimo codice calcolato; uno scritto a mano diverso non si tocca.
+  const computed = useMemo(() => computedCf(v), [v]);
+  const lastAuto = useRef<string | null>(computedCf(v) === (props.patient?.fiscalCode ?? null) ? computedCf(v) : null);
+  useEffect(() => {
+    if (!computed) return;
+    const current = v.fiscalCode.trim();
+    if (current === "" || current === lastAuto.current) {
+      lastAuto.current = computed;
+      if (current !== computed) setV((x) => ({ ...x, fiscalCode: computed }));
+    }
+    // solo quando cambia il calcolo: svuotare il campo a mano non lo riempie di nuovo
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [computed]);
+  const cfTyped = v.fiscalCode.replace(/\s+/g, "").toUpperCase();
+  const birthStarted = v.sex !== "" || v.birthPlace.code !== "" || v.birthPlace.name.trim() !== "";
+  const missing = missingForFiscalCode({
+    lastName: v.lastName,
+    firstName: v.firstName,
+    birthDate: v.birthDate ?? "",
+    sex: v.sex || undefined,
+    placeCode: v.birthPlace.code,
+  });
 
   const set = (k: keyof Values) => (value: string) => setV((x) => ({ ...x, [k]: value }));
 
@@ -87,6 +127,11 @@ export function PatientForm(props: {
     const email = values.email.trim() || null;
     const address = values.address.replace(/\s+/g, " ").trim() || null;
     if (address && address.length < 3) return setError("L'indirizzo è troppo corto.");
+    const birthPlaceCode = values.birthPlace.code.trim().toUpperCase() || null;
+    if (birthPlaceCode && !PLACE_CODE.test(birthPlaceCode)) {
+      return setError("Il codice catastale del luogo di nascita deve essere una lettera e tre cifre (es. Z112).");
+    }
+    const birth = { sex: values.sex || null, birthPlace: values.birthPlace.name.replace(/\s+/g, " ").trim() || null, birthPlaceCode };
     inFlight.current = true;
     setBusy(true);
     try {
@@ -101,6 +146,7 @@ export function PatientForm(props: {
           phone,
           email,
           address,
+          ...birth,
         });
         props.onSaved(props.patient!.id);
       } else {
@@ -113,6 +159,7 @@ export function PatientForm(props: {
             phone,
             email,
             address,
+            ...birth,
           }),
         );
       }
@@ -161,41 +208,46 @@ export function PatientForm(props: {
           onChange={(iso) => setV((x) => ({ ...x, birthDate: iso }))}
           showError={showDateError}
         />
-        <div className="field">
+        <BirthFields
+          sex={v.sex}
+          onSex={(sex) => setV((x) => ({ ...x, sex }))}
+          place={v.birthPlace}
+          onPlace={(birthPlace) => setV((x) => ({ ...x, birthPlace }))}
+        />
+        <div className="field wide cf-field">
           <label htmlFor="pf-cf">
             Codice fiscale <span className="optional">(facoltativo)</span>
           </label>
-          <div className="cf-input">
-            <input
-              id="pf-cf"
-              type="text"
-              value={v.fiscalCode}
-              onChange={(e) => set("fiscalCode")(e.target.value.toUpperCase())}
-              maxLength={20}
-              spellCheck={false}
-              autoComplete="off"
-              className="mono-ish"
-            />
-            <button type="button" className="button" onClick={() => setCfHelper((x) => !x)} aria-expanded={cfHelper}>
-              Calcola
-            </button>
+          <input
+            id="pf-cf"
+            type="text"
+            value={v.fiscalCode}
+            onChange={(e) => set("fiscalCode")(e.target.value.toUpperCase())}
+            maxLength={20}
+            spellCheck={false}
+            autoComplete="off"
+            className="mono-ish"
+            aria-describedby="pf-cf-hint"
+          />
+          <div id="pf-cf-hint" className="hint">
+            {computed && cfTyped === computed && "Calcolato da nome, data, sesso e luogo di nascita: controllalo sulla tessera sanitaria."}
+            {computed && cfTyped !== computed && (
+              <>
+                {cfTyped ? "Diverso da quello calcolato" : "Calcolato"}: <span className="mono-ish">{computed}</span>.{" "}
+                {cfTyped && "Vale quello della tessera sanitaria (in rari casi l'Agenzia delle Entrate assegna un codice diverso). "}
+                <button type="button" className="button quiet small" onClick={() => set("fiscalCode")(computed)}>
+                  Usa quello calcolato
+                </button>
+              </>
+            )}
+            {!computed && birthStarted && (
+              <>
+                Per calcolarlo mancano: <strong>{missing.join(", ")}</strong>.
+              </>
+            )}
+            {!computed && !birthStarted && "Si compila da solo indicando sesso e luogo di nascita, oppure scrivilo dalla tessera sanitaria."}
           </div>
         </div>
-        {cfHelper && (
-          <div className="wide">
-            <FiscalCodeHelper
-              lastName={v.lastName}
-              firstName={v.firstName}
-              birthDate={v.birthDate}
-              onUse={(code) => {
-                set("fiscalCode")(code);
-                setCfHelper(false);
-                document.getElementById("pf-cf")?.focus();
-              }}
-              onClose={() => setCfHelper(false)}
-            />
-          </div>
-        )}
         <div className="field">
           <label htmlFor="pf-phone">
             Cellulare <span className="optional">(facoltativo)</span>

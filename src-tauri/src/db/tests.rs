@@ -1352,6 +1352,11 @@ fn informativa_privacy_firmata() {
     assert_eq!(d.privacy(&p).unwrap().document_id, None);
     d.set_privacy(&p, None, None).unwrap();
     assert_eq!(d.privacy(&p).unwrap(), PrivacyRecord::default());
+    // documento firmato spostato su un altro paziente: non è più l'informativa di questo
+    let moved = doc(&d, &p, "Consenso");
+    d.set_privacy(&p, Some("2026-03-10"), Some(&moved)).unwrap();
+    d.reassign_document(&moved, &q).unwrap();
+    assert_eq!(d.privacy(&p).unwrap(), PrivacyRecord { signed_on: Some("2026-03-10".into()), document_id: None });
     // documento firmato eliminato definitivamente: il collegamento si svuota, la data resta
     d.set_privacy(&p, Some("2026-03-12"), Some(&doc_id)).unwrap();
     d.soft_delete_document(&doc_id).unwrap();
@@ -1422,4 +1427,74 @@ fn cestino_scaduto_per_lo_svuotamento_automatico() {
     assert!(d.trash_purge_needs_password().unwrap());
     d.set_setting(SETTING_TRASH_PURGE_PASSWORD, Some("0")).unwrap();
     assert!(!d.trash_purge_needs_password().unwrap());
+}
+
+#[test]
+fn sesso_e_luogo_di_nascita() {
+    let d = db();
+    let base = PatientFields::new("Anna", "Bianchi", "1975-01-02", None);
+    let id = d
+        .create_patient(&PatientFields { sex: Some("f"), birth_place: Some("  Roma   (RM) "), birth_place_code: Some("h501"), ..base })
+        .unwrap();
+    let p = d.get_patient(&id).unwrap();
+    assert_eq!(
+        (p.sex.as_deref(), p.birth_place.as_deref(), p.birth_place_code.as_deref()),
+        (Some("F"), Some("Roma (RM)"), Some("H501"))
+    );
+    // solo il codice (stato estero scritto a mano) va bene
+    d.update_patient(&id, &PatientFields { birth_place_code: Some("Z112"), ..base }).unwrap();
+    let p = d.get_patient(&id).unwrap();
+    assert_eq!((p.sex, p.birth_place, p.birth_place_code.as_deref()), (None, None, Some("Z112")));
+    for (sex, code) in [(Some("X"), None), (None, Some("H50")), (None, Some("1501")), (None, Some("HH01"))] {
+        let r = d.update_patient(&id, &PatientFields { sex, birth_place_code: code, ..base });
+        assert!(matches!(r, Err(DbError::InvalidInput(_))), "{sex:?} {code:?}");
+    }
+    assert!(d.verify_audit_chain(None).is_ok());
+}
+
+#[test]
+fn ultima_modifica_della_scheda() {
+    let d = db();
+    let p = patient(&d, "Mario", "Rossi", "1980-05-12");
+    let created = d.patient_last_change(&p).unwrap().expect("la creazione conta");
+    d.log_audit("VIEW_PATIENT", Some(&p), None).unwrap();
+    assert_eq!(d.patient_last_change(&p).unwrap().as_deref(), Some(created.as_str()), "aprire non è modificare");
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    let x = doc(&d, &p, "Foto");
+    let after_doc = d.patient_last_change(&p).unwrap().unwrap();
+    assert!(after_doc > created, "un documento caricato conta");
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    d.set_document_teeth(&x, &[36]).unwrap();
+    assert!(d.patient_last_change(&p).unwrap().unwrap() > after_doc);
+    let q = patient(&d, "Anna", "Bianchi", "1975-01-02");
+    assert_ne!(d.patient_last_change(&q).unwrap(), d.patient_last_change(&p).unwrap());
+}
+
+#[test]
+fn riassunto_clinico() {
+    let d = db();
+    let p = patient(&d, "Mario", "Rossi", "1980-05-12");
+    assert_eq!(d.clinical_summary(&p).unwrap(), ClinicalSummary::default(), "scheda vuota");
+    let long = "Penicillina, ".repeat(10);
+    d.save_anamnesis(&p, &AnamnesisFields { allergies: &long, conditions: "", medications: "", clinical_notes: "" }).unwrap();
+    d.set_tooth(&p, 46, &["carie"]).unwrap();
+    d.set_tooth(&p, 16, &["otturazione"]).unwrap();
+    d.set_tooth(&p, 38, &["da_estrarre", "carie"]).unwrap();
+    d.add_note(&p, &visit("2026-01-10", "Igiene", "")).unwrap();
+    d.add_note(&p, &NoteFields { next_visit_date: Some("2026-09-01"), ..visit("2026-03-02", "Otturazione 46", "") }).unwrap();
+    let s = d.clinical_summary(&p).unwrap();
+    let a = s.allergies.unwrap();
+    assert!(a.starts_with("Penicillina, Penicillina") && a.ends_with('…') && a.chars().count() <= 60, "{a}");
+    assert_eq!(s.to_treat, vec![38, 46], "solo carie e da estrarre, senza doppioni");
+    assert_eq!(s.last_visit, Some(("2026-03-02".into(), "Otturazione 46".into())));
+    assert_eq!(s.next_visit.as_deref(), Some("2026-09-01"));
+    // una telefonata dopo la visita non toglie il richiamo; una visita a ridosso della data sì
+    d.add_note(&p, &visit("2026-03-05", "", "Ha chiamato per spostare")).unwrap();
+    let s = d.clinical_summary(&p).unwrap();
+    assert_eq!((s.last_visit.unwrap().0.as_str(), s.next_visit.as_deref()), ("2026-03-05", Some("2026-09-01")));
+    d.add_note(&p, &visit("2026-08-20", "Controllo", "")).unwrap();
+    assert_eq!(d.clinical_summary(&p).unwrap().next_visit, None);
+    // e arriva con l'elenco
+    let (items, _) = d.list_patients(PatientSort::Name, 10, 0).unwrap();
+    assert_eq!(items[0].summary.to_treat, vec![38, 46]);
 }

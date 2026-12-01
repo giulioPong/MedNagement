@@ -316,6 +316,7 @@ impl AppCore {
     }
 
     fn start_session(&self, keys: Keys, db: Db) {
+        self.write_archive_id(&keys);
         self.epoch.fetch_add(1, Ordering::SeqCst);
         self.keystore.unlock(keys.clone());
         *self.lock_session() = Some(Session { db, keys, views: HashMap::new() });
@@ -444,6 +445,18 @@ impl AppCore {
     /// Connessione propria per le operazioni lunghe.
     fn heavy_db(&self, keys: &Keys) -> Res<Db> {
         Ok(Db::open(&self.db_path, keys, ACTOR)?)
+    }
+
+    /// `vault/archive.id` per il backup non presidiato (vedi `backup::backup_full`), solo se
+    /// manca o è diverso. Best effort: senza, il backup non può fare quel controllo ma funziona.
+    fn write_archive_id(&self, keys: &Keys) {
+        let id = keys.archive_id();
+        if crate::backup::read_archive_id(&self.vault_dir).as_deref() == Some(id.as_str()) {
+            return;
+        }
+        if write_replace_synced(&self.vault_dir.join(crate::backup::ARCHIVE_ID_FILE), id.as_bytes()).is_err() {
+            tracing::warn!("identificativo dell'archivio non salvato");
+        }
     }
 
     fn write_checkpoint(&self, db: &Db) -> Res<()> {

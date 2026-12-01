@@ -49,6 +49,7 @@ pub struct PatientHitDto {
     pub first_name: String,
     pub last_name: String,
     pub birth_date: String,
+    pub summary: ClinicalSummaryDto,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -126,6 +127,31 @@ pub struct PatientListItemDto {
     pub created_at: String,
     pub last_opened: Option<String>,
     pub documents: u32,
+    pub summary: ClinicalSummaryDto,
+}
+
+/// Riassunto clinico (vedi `db::ClinicalSummary`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClinicalSummaryDto {
+    pub allergies: Option<String>,
+    /// Denti con carie o da estrarre.
+    pub to_treat: Vec<u8>,
+    /// `YYYY-MM-DD`
+    pub last_visit_date: Option<String>,
+    pub last_visit_reason: Option<String>,
+    /// Richiamo indicato nell'ultima visita, `YYYY-MM-DD`.
+    pub next_visit: Option<String>,
+}
+
+impl From<crate::db::ClinicalSummary> for ClinicalSummaryDto {
+    fn from(s: crate::db::ClinicalSummary) -> Self {
+        let (last_visit_date, last_visit_reason) = match s.last_visit {
+            Some((d, r)) => (Some(d), Some(r).filter(|r| !r.trim().is_empty())),
+            None => (None, None),
+        };
+        Self { allergies: s.allergies, to_treat: s.to_treat, last_visit_date, last_visit_reason, next_visit: s.next_visit }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -145,15 +171,23 @@ pub struct PatientDto {
     pub birth_date: String,
     pub fiscal_code: Option<String>,
     pub created_at: String,
+    /// Ultima modifica della scheda (vedi `Db::patient_last_change`).
+    pub updated_at: Option<String>,
     pub in_trash: bool,
     pub phone: Option<String>,
     pub email: Option<String>,
     pub address: Option<String>,
+    /// `"M"` o `"F"`.
+    pub sex: Option<String>,
+    pub birth_place: Option<String>,
+    /// Codice catastale del luogo di nascita (`H501`).
+    pub birth_place_code: Option<String>,
     /// Anamnesi (vuota se mai compilata): arriva con la scheda, sotto lo stesso VIEW_PATIENT.
     pub anamnesis: AnamnesisDto,
     /// Odontogramma: i denti con almeno una condizione.
     pub chart: Vec<ToothDto>,
     pub privacy: PrivacyDto,
+    pub summary: ClinicalSummaryDto,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

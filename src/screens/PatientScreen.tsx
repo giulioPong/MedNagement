@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api/commands";
 import { pickFiles } from "../api/dialogs";
 import { useSafeSavePath } from "../components/useSafeSavePath";
-import { DownloadIcon, TagBadge, TagPicker, TrashIcon } from "../components/DocTag";
+import { DownloadIcon, TagBadge, TagPicker, ToothIcon, TrashIcon } from "../components/DocTag";
 import { CopyValue } from "../components/CopyValue";
 import { AllergyBanner, AnamnesisPanel } from "../components/Anamnesis";
 import { ClinicalDiary } from "../components/ClinicalDiary";
@@ -27,7 +27,8 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { DocumentViewer } from "../components/DocumentViewer";
 import { UploadDialog } from "../components/UploadDialog";
 import { useFileDrop } from "../components/useFileDrop";
-import { formatAge, formatBytes, formatDate } from "../format";
+import { ClinicalSummaryLine, lastVisitOf, toTreatOf } from "../components/ClinicalSummaryLine";
+import { formatAge, formatBytes, formatDate, formatDateTime } from "../format";
 import { savedPatientTab, savePatientTab, useStudioName } from "../preferences";
 
 const TABS: { id: PatientTab; label: string }[] = [
@@ -196,6 +197,12 @@ export function PatientScreen(props: {
     document.getElementById(`tab-${t}`)?.focus();
   }
 
+  // ultima visita e richiamo nell'intestazione seguono le modifiche del diario
+  const onNotesChange = useCallback(
+    (notes: PatientNote[]) => setPatient((p) => (p ? { ...p, summary: { ...p.summary, ...lastVisitOf(notes) } } : p)),
+    [],
+  );
+
   async function startPrint(kind: "sheet" | "sheet-diary" | "consent" | "privacy") {
     if (!patient) return;
     setPrintMenu(false);
@@ -316,24 +323,34 @@ export function PatientScreen(props: {
     }
   }
 
-  async function downloadDocument(d: DocumentInfo) {
+  /** Salva il file in chiaro dove si sceglie; restituisce l'esito da mostrare (anche nel visualizzatore). */
+  async function downloadDocument(d: DocumentInfo): Promise<string | null> {
     const dot = d.originalFilename.lastIndexOf(".");
     const ext = dot > 0 ? d.originalFilename.slice(dot + 1).toLowerCase() : "";
     const dest = await savePath.pick(d.originalFilename, ext, ext ? `file ${ext.toUpperCase()}` : "file");
-    if (!dest) return;
+    if (!dest) return null;
     setBusy("export");
     setFeedback(null);
     try {
       await api.exportDocument(d.id, dest);
-      setFeedback({
-        tone: "warning",
-        text: `“${d.originalFilename}” salvato in ${dest}. Il file non è cifrato: conservalo con cura e cancellalo quando non serve più.`,
-      });
+      const text = `“${d.originalFilename}” salvato in ${dest}. Il file non è cifrato: conservalo con cura e cancellalo quando non serve più.`;
+      setFeedback({ tone: "warning", text });
+      return text;
     } catch (e) {
-      setFeedback({ tone: "danger", text: (e as CommandError).message });
+      const text = (e as CommandError).message;
+      setFeedback({ tone: "danger", text });
+      return text;
     } finally {
       setBusy(null);
     }
+  }
+
+  /** Denti di un documento dal visualizzatore: aggiorna l'elenco e il visualizzatore aperto. */
+  async function saveTeethOf(d: DocumentInfo, teeth: number[]) {
+    const saved = await api.setDocumentTeeth(d.id, teeth);
+    const upd = (x: DocumentInfo) => (x.id === d.id ? { ...x, teeth: saved } : x);
+    setDocs((list) => list.map(upd));
+    setViewer((v) => (v ? { ...v, docs: v.docs.map(upd) } : v));
   }
 
   async function trashDocument(d: DocumentInfo) {
@@ -420,9 +437,10 @@ export function PatientScreen(props: {
             {patient.lastName} {patient.firstName}
           </h1>
           <p className="patient-sub">
-            {formatDate(patient.birthDate)}, {formatAge(patient.birthDate)}
+            {formatAge(patient.birthDate)}
             {patient.fiscalCode && <span className="mono-ish"> · {patient.fiscalCode}</span>}
           </p>
+          <ClinicalSummaryLine summary={{ ...patient.summary, toTreat: toTreatOf(patient.chart) }} showAllergies={false} />
         </div>
         {!patient.inTrash && (
           <div className="patient-actions">
@@ -530,8 +548,22 @@ export function PatientScreen(props: {
                 </dd>
               </div>
               <div>
+                <dt>Luogo di nascita</dt>
+                <dd className={patient.birthPlace || patient.birthPlaceCode ? undefined : "unset"}>
+                  {patient.birthPlace ?? (patient.birthPlaceCode ? `codice ${patient.birthPlaceCode}` : "non indicato")}
+                </dd>
+              </div>
+              <div>
+                <dt>Sesso</dt>
+                <dd className={patient.sex ? undefined : "unset"}>
+                  {patient.sex === "M" ? "maschio" : patient.sex === "F" ? "femmina" : "non indicato"}
+                </dd>
+              </div>
+              <div>
                 <dt>Codice fiscale</dt>
-                <dd className={patient.fiscalCode ? "mono-ish" : "unset"}>{patient.fiscalCode ?? "non indicato"}</dd>
+                <dd className={patient.fiscalCode ? "mono-ish" : "unset"}>
+                  {patient.fiscalCode ? <CopyValue value={patient.fiscalCode} label="Codice fiscale" /> : "non indicato"}
+                </dd>
               </div>
               <div>
                 <dt>Cellulare</dt>
@@ -552,6 +584,12 @@ export function PatientScreen(props: {
                 </dd>
               </div>
             </dl>
+            <p className="record-dates">
+              Scheda creata il {formatDateTime(Date.parse(patient.createdAt))}
+              {patient.updatedAt && patient.updatedAt !== patient.createdAt && (
+                <> · ultima modifica il {formatDateTime(Date.parse(patient.updatedAt))}</>
+              )}
+            </p>
           </section>
           <AnamnesisPanel
             patientId={patient.id}
@@ -593,6 +631,7 @@ export function PatientScreen(props: {
             readOnly={patient.inTrash}
             docs={docs}
             onOpenDocuments={(list, index) => setViewer({ docs: list, index })}
+            onNotesChange={onNotesChange}
           />
         </div>
       )}
@@ -676,17 +715,18 @@ export function PatientScreen(props: {
                       />
                       <button
                         type="button"
-                        className="button small"
+                        className={d.teeth.length > 0 ? "icon-button has-value" : "icon-button"}
                         onClick={() => setTeethEdit(teethEdit?.id === d.id ? null : { id: d.id, teeth: d.teeth })}
                         aria-expanded={teethEdit?.id === d.id}
-                        title="Denti a cui si riferisce il documento"
+                        aria-label={`Denti di ${d.originalFilename}${d.teeth.length > 0 ? `: ${formatTeeth(d.teeth)}` : ""}`}
+                        title={d.teeth.length > 0 ? `Denti: ${formatTeeth(d.teeth)}` : "Indica i denti a cui si riferisce"}
                       >
-                        Denti
+                        <ToothIcon />
                       </button>
                       <button
                         type="button"
                         className="icon-button"
-                        onClick={() => downloadDocument(d)}
+                        onClick={() => void downloadDocument(d)}
                         disabled={busy !== null}
                         aria-label={`Scarica ${d.originalFilename}`}
                         title="Scarica il file"
@@ -767,6 +807,8 @@ export function PatientScreen(props: {
           index={viewer.index}
           onIndex={(index) => setViewer((v) => (v ? { ...v, index } : v))}
           onClose={() => setViewer(null)}
+          onDownload={patient.inTrash ? undefined : downloadDocument}
+          onSaveTeeth={patient.inTrash ? undefined : saveTeethOf}
         />
       )}
 

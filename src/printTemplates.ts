@@ -9,6 +9,7 @@ export const PLACEHOLDERS: [string, string][] = [
   ["{{studio}}", "nome dello studio (Impostazioni)"],
   ["{{paziente}}", "cognome e nome"],
   ["{{nascita}}", "data di nascita"],
+  ["{{luogo_nascita}}", "luogo di nascita"],
   ["{{codice_fiscale}}", "codice fiscale"],
   ["{{indirizzo}}", "indirizzo del paziente"],
   ["{{data}}", "data di oggi"],
@@ -16,7 +17,7 @@ export const PLACEHOLDERS: [string, string][] = [
 
 export const DEFAULT_CONSENT = `CONSENSO INFORMATO AL TRATTAMENTO ODONTOIATRICO
 
-Paziente: {{paziente}}, nato/a il {{nascita}}, codice fiscale {{codice_fiscale}}
+Paziente: {{paziente}}, nato/a a {{luogo_nascita}} il {{nascita}}, codice fiscale {{codice_fiscale}}
 
 Trattamento proposto: ____________________________________________________________
 
@@ -56,7 +57,7 @@ Diritti. L'interessato può chiedere l'accesso ai propri dati, la rettifica, la 
 
 Il conferimento dei dati è necessario per eseguire le prestazioni.
 
-Il/la sottoscritto/a {{paziente}}, nato/a il {{nascita}}, codice fiscale {{codice_fiscale}}, dichiara di aver ricevuto e compreso l'informativa.
+Il/la sottoscritto/a {{paziente}}, nato/a a {{luogo_nascita}} il {{nascita}}, codice fiscale {{codice_fiscale}}, dichiara di aver ricevuto e compreso l'informativa.
 
 Data: {{data}}
 
@@ -69,6 +70,7 @@ export function fillTemplate(template: string, p: Patient, studio: string, today
     "{{studio}}": studio.trim() || blank,
     "{{paziente}}": `${p.lastName} ${p.firstName}`,
     "{{nascita}}": formatDate(p.birthDate),
+    "{{luogo_nascita}}": p.birthPlace ?? blank,
     "{{codice_fiscale}}": p.fiscalCode ?? blank,
     "{{indirizzo}}": p.address ?? blank,
     "{{data}}": today.toLocaleDateString("it-IT", { day: "numeric", month: "long", year: "numeric" }),

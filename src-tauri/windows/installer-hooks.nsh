@@ -24,6 +24,14 @@
 ; della WebView). Senza il segnale i dati restano, come sopra. Se la disinstallazione viene
 ; annullata, l'app alla partenza successiva toglie il segnale.
 !macro NSIS_HOOK_POSTUNINSTALL
+  ; il backup notturno avvierebbe ogni sera un programma che non c'è più: via l'attività
+  ; pianificata (non durante un aggiornamento). Le copie già fatte restano dove sono.
+  ${If} $UpdateMode <> 1
+    Push $0
+    nsExec::Exec '"$SYSDIR\schtasks.exe" /Delete /TN "MedNagement - backup notturno" /F'
+    Pop $0
+    Pop $0
+  ${EndIf}
   ${If} $UpdateMode <> 1
   ${AndIf} ${FileExists} "$APPDATA\${BUNDLEID}\uninstall-delete-data"
     RMDir /r "$APPDATA\${BUNDLEID}"

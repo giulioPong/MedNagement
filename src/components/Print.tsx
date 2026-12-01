@@ -71,6 +71,8 @@ export function PatientSheet(props: { studio: string; patient: Patient; notes: P
       <table className="print-table">
         <tbody>
           {row("Data di nascita", `${formatDate(p.birthDate)} (${formatAge(p.birthDate)})`)}
+          {row("Luogo di nascita", p.birthPlace ?? p.birthPlaceCode)}
+          {row("Sesso", p.sex === "M" ? "maschio" : p.sex === "F" ? "femmina" : null)}
           {row("Codice fiscale", p.fiscalCode)}
           {row("Cellulare", p.phone)}
           {row("Email", p.email)}

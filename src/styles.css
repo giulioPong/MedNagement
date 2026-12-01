@@ -56,6 +56,7 @@
 
   /* Viewer Radiografico */
   --viewer-bg: #09090B;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M2.5 5l4.5 4.5L11.5 5' fill='none' stroke='%23A3B1C6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
 
   /* Alias compatibili con gli stili esistenti */
   --carta: var(--bg-app);
@@ -91,6 +92,7 @@
 
 /* Sfondo chiaro (Impostazioni → Sfondo). Le radiografie restano su fondo nero. */
 :root[data-theme="light"] {
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M2.5 5l4.5 4.5L11.5 5' fill='none' stroke='%234B5563' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --bg-app: #F4F5F9;
   --bg-surface: #FFFFFF;
   --bg-surface-hover: #ECEEF5;
@@ -195,6 +197,17 @@ textarea {
   border: 2px solid var(--linea);
   border-radius: var(--raggio-piccolo);
   background: var(--bg-input);
+}
+
+/* freccia propria: quella di Windows sta incollata al bordo e il testo parte troppo a destra */
+select {
+  appearance: none;
+  padding: 0.5rem 2.6rem 0.5rem 0.8rem;
+  background-image: var(--select-arrow);
+  background-repeat: no-repeat;
+  background-position: right 0.85rem center;
+  background-size: 14px 14px;
+  cursor: pointer;
 }
 
 input:focus-visible,
@@ -539,6 +552,7 @@ input.search {
 
 .result {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 1.5rem;
   min-height: 64px;
@@ -571,6 +585,53 @@ input.search {
   text-align: right;
 }
 
+/* riassunto clinico: piccole etichette sotto il nome (elenco) o sotto età e codice fiscale (scheda) */
+.clinical-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.5rem;
+  min-width: 0;
+}
+
+.result .clinical-summary {
+  flex-basis: 100%;
+  margin-top: -0.35rem;
+}
+
+.patient-head .clinical-summary {
+  margin-top: 0.6rem;
+}
+
+.cs-item {
+  max-width: 28rem;
+  overflow: hidden;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid var(--linea);
+  border-radius: 999px;
+  color: var(--inchiostro-tenue);
+  font-size: 0.88rem;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.cs-allergy {
+  border-color: transparent;
+  background: var(--allarme-velo);
+  color: var(--allarme);
+  font-weight: 700;
+}
+
+.cs-treat {
+  border-color: transparent;
+  background: var(--avviso-velo);
+  color: var(--avviso);
+  font-weight: 700;
+}
+
+.cs-recall.late {
+  color: var(--avviso);
+}
+
 .list-head {
   display: flex;
   flex-wrap: wrap;
@@ -595,6 +656,14 @@ input.search {
 .sort-select select {
   width: auto;
   min-height: 44px;
+  font-weight: 400;
+}
+
+.record-dates {
+  max-width: none;
+  margin: 1rem 0 0;
+  color: var(--inchiostro-tenue);
+  font-size: 0.9rem;
 }
 
 /* filtri per categoria a sinistra, ordinamento a destra (sotto, se lo spazio non basta) */
@@ -930,6 +999,13 @@ button.tag-button:hover {
   color: var(--sala);
 }
 
+/* l'elemento ha già un valore (es. denti indicati) */
+.icon-button.has-value {
+  border-color: var(--sala);
+  background: var(--sala-velo);
+  color: var(--sala);
+}
+
 .icon-button.danger:hover:not(:disabled) {
   border-color: var(--allarme);
   color: var(--allarme);
@@ -1120,7 +1196,29 @@ dialog.import-running::backdrop {
   background: rgb(30 30 36 / 0.72);
 }
 
+/* Il negatoscopio resta scuro anche con il tema chiaro: qui dentro valgono sempre i colori
+   del tema scuro (anche gli alias, che altrimenti restano quelli calcolati su :root). */
 .viewer {
+  --bg-surface: #2A2A32;
+  --bg-surface-hover: #32323C;
+  --bg-input: #16161B;
+  --border-subtle: #3E3E4A;
+  --border-focus: #818CF8;
+  --text-primary: #F8FAFC;
+  --text-secondary: #A3B1C6;
+  --accent-primary: #818CF8;
+  --accent-hover: #6366F1;
+  --accent-soft: rgba(129, 140, 248, 0.2);
+  --superficie: var(--bg-surface);
+  --inchiostro: var(--text-primary);
+  --inchiostro-tenue: var(--text-secondary);
+  --linea: var(--border-subtle);
+  --sala: var(--accent-primary);
+  --sala-scuro: var(--accent-hover);
+  --sala-velo: var(--accent-soft);
+  --focus: var(--border-focus);
+  --allarme: #F87171;
+  color-scheme: dark;
   position: fixed;
   inset: 0;
   z-index: 30;
@@ -1156,11 +1254,81 @@ dialog.import-running::backdrop {
   font-size: 0.9rem;
 }
 
-.viewer-nav {
+.viewer-count {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.viewer-actions {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  font-variant-numeric: tabular-nums;
+  gap: 0.5rem;
+}
+
+.viewer-teeth {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem 1rem;
+  padding: 0.75rem 1.25rem;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+}
+
+.viewer-teeth .field {
+  margin: 0;
+}
+
+.viewer-note {
+  max-width: none;
+  margin: 0;
+  padding: 0.5rem 1.25rem;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+/* frecce ai lati, sopra l'immagine: cerchi discreti che si accendono al passaggio */
+.viewer-arrow {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  margin-top: -28px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 50%;
+  background: rgba(20, 20, 26, 0.62);
+  color: #F8FAFC;
+  cursor: pointer;
+  opacity: 0.75;
+  transition: opacity 0.15s, background-color 0.15s, transform 0.15s;
+}
+
+.viewer-arrow.prev {
+  left: 1rem;
+}
+
+.viewer-arrow.next {
+  right: 1rem;
+}
+
+.viewer-arrow:hover,
+.viewer-arrow:focus-visible {
+  opacity: 1;
+  background: var(--accent-hover);
+  border-color: transparent;
+}
+
+.viewer-arrow.prev:hover {
+  transform: translateX(-2px);
+}
+
+.viewer-arrow.next:hover {
+  transform: translateX(2px);
 }
 
 .button.dark {
@@ -1180,6 +1348,7 @@ dialog.import-running::backdrop {
 }
 
 .viewer-body {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -2417,72 +2586,73 @@ input.recovery-input {
 
 /* ───── calcolo del codice fiscale (modulo del paziente) ───── */
 
-.cf-input {
-  display: flex;
-  gap: 0.5rem;
-}
-
-.cf-input input {
-  flex: 1;
-  min-width: 0;
-}
-
-.cf-helper {
-  display: flex;
-  flex-direction: column;
-  gap: 0.75rem;
-  padding: 1rem 1.25rem;
-  border: 2px solid var(--sala);
-  border-radius: var(--raggio);
-  background: var(--superficie);
-}
-
-.cf-helper h3 {
-  margin: 0;
-  font-size: 1.15rem;
-}
-
-.cf-helper .hint {
-  margin: 0;
-}
-
-.cf-helper fieldset {
+.birth-sex,
+.birth-place {
   margin: 0;
   padding: 0;
   border: 0;
+  min-width: 0;
 }
 
-.cf-helper legend {
-  font-weight: 700;
+.birth-sex legend,
+.birth-place legend {
+  padding: 0;
   margin-bottom: 0.4rem;
+  font-weight: 700;
 }
 
-.cf-sex,
-.cf-where {
+.birth-place {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.birth-sex .chips,
+.birth-place .chips {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
 }
 
-.cf-where {
-  margin-bottom: 0.75rem;
-}
-
-.cf-helper .chip {
+.birth-sex .chip,
+.birth-place .chip {
   display: inline-flex;
   align-items: center;
+  min-height: 44px;
 }
 
-.cf-helper .chip input {
+.birth-sex .chip input,
+.birth-place .chip input {
   position: absolute;
   opacity: 0;
   width: 1px;
   height: 1px;
 }
 
-.cf-helper .chip:focus-within {
+.birth-sex .chip:focus-within,
+.birth-place .chip:focus-within {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
+}
+
+.birth-abroad {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem 1rem;
+  align-items: end;
+}
+
+.birth-abroad .hint {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.cf-field .hint {
+  margin: 0.4rem 0 0;
+}
+
+.cf-field .hint .button.small {
+  margin-left: 0.25rem;
 }
 
 .cf-suggestions {
@@ -2532,10 +2702,6 @@ input.recovery-input {
   text-transform: uppercase;
 }
 
-.cf-missing strong {
-  color: var(--avviso);
-}
-
 /* ───── disinstallazione (in fondo alle Impostazioni) ───── */
 
 .uninstall {
@@ -2546,6 +2712,43 @@ input.recovery-input {
   display: flex;
   flex-direction: column;
   gap: 1rem;
+}
+
+.trash-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.trash-settings .check-inline {
+  margin-top: 0.4rem;
+}
+
+.trash-settings .choice-group .callout {
+  margin: 0.75rem 0 0;
+}
+
+.trash-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--linea);
+  border-radius: var(--raggio);
+  background: var(--superficie);
+}
+
+.trash-confirm .field {
+  max-width: 26rem;
+  margin: 0;
+}
+
+.trash-confirm .row {
+  margin: 0;
+}
+
+.trash-settings [aria-live]:empty {
+  display: none;
 }
 
 .uninstall-choices {
@@ -2677,41 +2880,61 @@ input.recovery-input {
   accent-color: var(--sala);
 }
 
+/* Le arcate stanno sempre nel riquadro: 16 colonne che si stringono con la finestra, con
+   uno stacco sulla linea mediana; i denti da latte (10) occupano le colonne centrali. */
 .arches {
-  overflow-x: auto;
-  padding: 0.75rem;
+  --tooth-gap: 0.3rem;
+  --midline: 1rem;
+  padding: 1rem 1rem 0.75rem;
   border: 1px solid var(--linea);
   border-radius: var(--raggio);
   background: var(--superficie);
 }
 
+.arches-inner {
+  max-width: 54rem;
+  margin: 0 auto;
+}
+
 .arch-side {
-  display: flex;
-  justify-content: space-between;
-  margin: 0 0 0.4rem;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  max-width: none;
+  margin: 0 0 0.5rem;
   color: var(--inchiostro-tenue);
   font-size: 0.85rem;
 }
 
 .arch-row {
-  display: flex;
-  justify-content: center;
-  gap: 0.25rem;
-  min-width: max-content;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr)) var(--midline) repeat(8, minmax(0, 1fr));
+  column-gap: var(--tooth-gap);
+}
+
+.arch-row.deciduous .tooth-slot:first-child {
+  grid-column-start: 4;
 }
 
 .arch-row + .arch-row {
-  margin-top: 0.3rem;
+  margin-top: 0.4rem;
+}
+
+.tooth-slot {
+  min-width: 0;
+}
+
+/* la colonna vuota (la decima) fa da linea mediana */
+.arch-row:not(.deciduous) > .tooth-slot:nth-child(9) {
+  grid-column-start: 10;
+}
+
+.arch-row.deciduous > .tooth-slot:nth-child(6) {
+  grid-column-start: 10;
 }
 
 .arch-gap {
-  height: 0.9rem;
-  margin: 0.45rem 0;
+  margin: 0.6rem 0;
   border-bottom: 2px dashed var(--linea);
-}
-
-.tooth-slot.midline {
-  margin-left: 0.9rem;
 }
 
 .tooth {
@@ -2720,8 +2943,8 @@ input.recovery-input {
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  width: clamp(2.3rem, 5.3vw, 3.1rem);
-  height: 4.2rem;
+  width: 100%;
+  height: 3.8rem;
   padding: 0.25rem 0.1rem;
   border: 2px solid var(--linea);
   border-radius: 0.7rem 0.7rem 1.1rem 1.1rem;
@@ -2737,8 +2960,7 @@ input.recovery-input {
 }
 
 .arch-row.deciduous .tooth {
-  width: 2.6rem;
-  height: 3.4rem;
+  height: 3.2rem;
   border-style: dashed;
 }
 
@@ -2809,9 +3031,9 @@ input.recovery-input {
 .mark.t-mancante { background: #9ca3af; color: #111; }
 
 .tooth-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem 1.1rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(10.5rem, 1fr));
+  gap: 0.45rem 1rem;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2822,6 +3044,14 @@ input.recovery-input {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
+}
+
+.arch-side span:last-child {
+  text-align: right;
+}
+
+.tooth-legend li.legend-linked {
+  grid-column: 1 / -1;
 }
 
 .tooth-panel {

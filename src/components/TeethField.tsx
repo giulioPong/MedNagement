@@ -12,7 +12,7 @@ export function TeethField(props: { id: string; label?: string; value: number[];
   return (
     <div className="field teeth-field">
       <label htmlFor={props.id}>
-        {props.label ?? "Denti"} <span className="optional">(facoltativi, es. 36, 37)</span>
+        {props.label ?? "Denti"} <span className="optional">(es. 36, 37)</span>
       </label>
       <input
         id={props.id}
