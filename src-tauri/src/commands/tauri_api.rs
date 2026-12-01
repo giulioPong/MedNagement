@@ -101,6 +101,27 @@ fn log_command(command: &'static str, elapsed: Duration, err: Option<&CommandErr
     }
 }
 
+/// Dopo ogni sblocco: se il backup notturno non è mai stato configurato lo attiva con cartella
+/// e ora predefinite e fa subito il primo backup; se la sua attività di Windows è sparita la
+/// ricrea. Solo nell'app installata (in sviluppo creerebbe un'attività che avvia l'eseguibile
+/// di prova). In sottofondo: lo sblocco non aspetta.
+fn spawn_backup_setup(core: Arc<AppCore>) {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let Ok(exe) = std::env::current_exe() else { return };
+        match core.ensure_backup_configured(&exe) {
+            Ok(true) => match core.run_backup_now() {
+                Ok(_) => tracing::info!("primo backup completato"),
+                Err(e) => tracing::warn!(code = ?e.code, "primo backup non riuscito"),
+            },
+            Ok(false) => {}
+            Err(e) => tracing::warn!(code = ?e.code, "backup notturno non configurato"),
+        }
+    });
+}
+
 /// Dopo ogni sblocco: quarantena degli orfani, senza bloccare nessuno.
 /// L'esito arriva al frontend come evento; un blocco nel frattempo non è un errore.
 fn spawn_maintenance(app: AppHandle, core: Arc<AppCore>) {
@@ -133,7 +154,10 @@ pub async fn status(core: Core<'_>) -> Res<Status> {
 #[tauri::command]
 pub async fn setup_vault(core: Core<'_>, password: String) -> Res<UnlockInfo> {
     let core = core.inner().clone();
-    blocking("setup_vault", move || core.setup_vault(&password)).await
+    let c2 = core.clone();
+    let info = blocking("setup_vault", move || core.setup_vault(&password)).await?;
+    spawn_backup_setup(c2); // archivio nuovo: backup notturno subito attivo
+    Ok(info)
 }
 
 #[tauri::command]
@@ -141,6 +165,7 @@ pub async fn unlock(app: AppHandle, core: Core<'_>, password: String) -> Res<Unl
     let core = core.inner().clone();
     let c2 = core.clone();
     let info = blocking("unlock", move || core.unlock(&password)).await?;
+    spawn_backup_setup(c2.clone());
     spawn_maintenance(app, c2);
     Ok(info)
 }
@@ -151,6 +176,7 @@ pub async fn recover_vault(app: AppHandle, core: Core<'_>, recovery_key: String,
     let core = core.inner().clone();
     let c2 = core.clone();
     let info = blocking("recover_vault", move || core.recover_vault(&recovery_key, &new_password)).await?;
+    spawn_backup_setup(c2.clone());
     spawn_maintenance(app, c2);
     Ok(info)
 }
@@ -607,6 +633,21 @@ pub async fn install_update(app: AppHandle, core: Core<'_>) -> Res<()> {
     Ok(())
 }
 
+// ───────── impostazioni del cestino ─────────
+
+#[tauri::command]
+pub async fn get_trash_settings(core: Core<'_>) -> Res<TrashSettingsDto> {
+    let core = core.inner().clone();
+    blocking("get_trash_settings", move || core.trash_settings()).await
+}
+
+/// Svuotamento automatico (`retentionDays`, `null` = mai) e password per eliminare. Serve la password.
+#[tauri::command]
+pub async fn set_trash_settings(core: Core<'_>, password: String, retention_days: Option<u32>, require_password: bool) -> Res<TrashSettingsDto> {
+    let core = core.inner().clone();
+    blocking("set_trash_settings", move || core.set_trash_settings(&password, retention_days, require_password)).await
+}
+
 // ───────── odontogramma, privacy, moduli ─────────
 
 /// Condizioni di un dente (vuoto = sano).
@@ -851,12 +892,12 @@ pub async fn export_logs(core: Core<'_>, dest_path: String) -> Res<u32> {
 #[tauri::command]
 pub async fn purge_trash(
     core: Core<'_>,
-    password: String,
+    password: Option<String>,
     document_ids: Vec<String>,
     patient_ids: Vec<String>,
 ) -> Res<PurgeResultDto> {
     let core = core.inner().clone();
-    blocking("purge_trash", move || core.purge_trash(&password, &document_ids, &patient_ids)).await
+    blocking("purge_trash", move || core.purge_trash(password.as_deref(), &document_ids, &patient_ids)).await
 }
 
 #[tauri::command]
@@ -1015,6 +1056,8 @@ pub fn run() {
             set_privacy,
             get_print_templates,
             set_print_templates,
+            get_trash_settings,
+            set_trash_settings,
             export_document,
             export_audit_csv,
             preview_import,

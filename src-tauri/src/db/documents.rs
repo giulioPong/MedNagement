@@ -130,7 +130,7 @@ impl Db {
         mut stage: impl FnMut(&str) -> io::Result<bool>,
         mut finish: impl FnMut(&str, bool, bool) -> bool,
     ) -> Result<PurgeReport> {
-        let details = Some("manual=1");
+        let details = Some(if scope.auto { "auto=1" } else { "manual=1" });
         let wanted_doc =
             |id: &str, patient: &str| scope.documents.iter().any(|d| d == id) || scope.patients.iter().any(|p| p == patient);
         let wanted_patient = |id: &str| scope.patients.iter().any(|p| p == id);
@@ -196,6 +196,24 @@ impl Db {
             }
         }
         Ok(report)
+    }
+
+    /// Elementi nel cestino da più di `days` giorni, per lo svuotamento automatico: le schede,
+    /// che si portano via i loro documenti, e i documenti cestinati da soli.
+    pub fn expired_trash(&self, days: u32) -> Result<PurgeScope> {
+        let modifier = format!("-{days} days");
+        let ids = |sql: &str| -> Result<Vec<String>> {
+            let mut st = self.conn.prepare(sql)?;
+            let rows = st.query_map(params![modifier], |r| r.get::<_, String>(0))?;
+            Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+        };
+        Ok(PurgeScope {
+            patients: ids("SELECT id FROM patients WHERE deleted_at IS NOT NULL
+                           AND deleted_at < strftime('%Y-%m-%dT%H:%M:%fZ','now',?1)")?,
+            documents: ids("SELECT id FROM documents WHERE deleted_at IS NOT NULL AND trashed_with_patient = 0
+                            AND deleted_at < strftime('%Y-%m-%dT%H:%M:%fZ','now',?1)")?,
+            auto: true,
+        })
     }
 
     /// Contenuto del cestino, dal più recente.

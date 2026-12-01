@@ -5,15 +5,16 @@ import type { BackupConfig, CommandError, RestoreReport } from "../../api/types"
 import { RestoreSummary } from "../../components/RestoreDialog";
 
 /**
- * Configurazione del backup notturno: cartella (meglio un disco esterno), ora, "Esegui
- * adesso", verifica che la copia si riapra, disattivazione. L'attività pianificata la crea
- * Rust; se a quell'ora il computer è spento, il backup parte alla riaccensione.
+ * Backup notturno: si attiva da solo alla prima apertura dell'archivio, nella cartella
+ * dell'utente alle 19:00. Qui si cambiano cartella (meglio un disco esterno) e ora, si fa
+ * subito, si verifica che la copia si riapra o lo si disattiva. Se a quell'ora il computer è
+ * spento, il backup parte alla riaccensione.
  */
 export function BackupSetup({ onBackupDone }: { onBackupDone: () => void }) {
   const [cfg, setCfg] = useState<BackupConfig | null>(null);
   const [editing, setEditing] = useState(false);
   const [folder, setFolder] = useState<string | null>(null);
-  const [time, setTime] = useState("20:00");
+  const [time, setTime] = useState("19:00");
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -45,8 +46,8 @@ export function BackupSetup({ onBackupDone }: { onBackupDone: () => void }) {
   }
 
   function startEdit() {
-    setFolder(cfg?.folder ?? null);
-    setTime(cfg?.time ?? "20:00");
+    setFolder(cfg?.folder ?? cfg?.defaultFolder ?? null);
+    setTime(cfg?.time ?? "19:00");
     setEditing(true);
     setMessage(null);
     setError(null);
@@ -58,7 +59,7 @@ export function BackupSetup({ onBackupDone }: { onBackupDone: () => void }) {
     void act("Primo backup in corso…", async () => {
       await api.configureBackup(folder, time);
       setEditing(false);
-      return "Backup configurato e primo backup completato.";
+      return "Backup notturno attivo: primo backup completato.";
     });
   }
 
@@ -82,19 +83,22 @@ export function BackupSetup({ onBackupDone }: { onBackupDone: () => void }) {
   if (!cfg) return null;
   return (
     <div className="backup-setup">
-      {!editing && !cfg.folder && (
+      {!editing && !cfg.enabled && (
         <div className="callout warning">
           <div>
-            <strong>Il backup notturno non è configurato.</strong> Senza una copia su un altro disco, un guasto o un furto del
+            <strong>Il backup notturno è disattivato.</strong> Senza una copia su un altro disco, un guasto o un furto del
             computer fa perdere l'archivio.
           </div>
         </div>
       )}
-      {!editing && cfg.folder && (
+      {!editing && cfg.enabled && cfg.folder && (
         <>
           <p>
             Ogni giorno alle <strong>{cfg.time}</strong>, copia completa (schede, documenti e chiavi, tutto cifrato) in{" "}
-            <strong className="path">{cfg.folder}</strong>.
+            <strong className="path">
+              {cfg.folder.replace(/[\\/]+$/, "")}\MedNagement-backup
+            </strong>
+            .
           </p>
           {!cfg.taskActive && (
             <p className="callout danger" role="alert">
@@ -106,8 +110,9 @@ export function BackupSetup({ onBackupDone }: { onBackupDone: () => void }) {
           )}
           {cfg.sameDisk && (
             <p className="callout warning">
-              La cartella è sullo stesso disco dei dati: non protegge da un guasto del disco o del computer. Meglio un disco
-              esterno.
+              {cfg.folder === cfg.defaultFolder ? "È la cartella predefinita, sullo stesso disco dei dati" : "La cartella è sullo stesso disco dei dati"}:
+              protegge da errori e da un archivio danneggiato, ma non da un guasto o dal furto del computer. Collega un disco
+              esterno e sceglilo con "Cambia cartella o ora".
             </p>
           )}
         </>
@@ -122,18 +127,26 @@ export function BackupSetup({ onBackupDone }: { onBackupDone: () => void }) {
                 Scegli la cartella…
               </button>
               {folder && <strong className="path">{folder}</strong>}
+              {cfg.defaultFolder && folder !== cfg.defaultFolder && (
+                <button type="button" className="button quiet small" onClick={() => setFolder(cfg.defaultFolder)} disabled={busy !== null}>
+                  Usa la cartella predefinita
+                </button>
+              )}
             </div>
             <p className="hint">Meglio un disco esterno sempre collegato. Dentro verrà creata la cartella MedNagement-backup.</p>
           </div>
           <div className="field">
             <label htmlFor="backup-time">Ora del backup</label>
             <input id="backup-time" type="time" step={60} value={time} onChange={(e) => setTime(e.target.value)} disabled={busy !== null} />
-            <p className="hint">Se a quell'ora il computer è spento, il backup parte appena si riaccende.</p>
+            <p className="hint">
+              Di serie alle 19:00, prima della chiusura dello studio. Se a quell'ora il computer è spento, il backup parte
+              appena si riaccende.
+            </p>
           </div>
           <div className="row">
             <button type="submit" className="button primary" disabled={!folder || busy !== null}>
               {busy && <span className="spinner" aria-hidden="true" />}
-              Salva e fai il primo backup
+              {cfg.enabled ? "Salva e fai un backup" : "Attiva e fai il primo backup"}
             </button>
             <button type="button" className="button quiet" onClick={() => setEditing(false)} disabled={busy !== null}>
               Annulla
@@ -142,20 +155,20 @@ export function BackupSetup({ onBackupDone }: { onBackupDone: () => void }) {
         </form>
       ) : (
         <div className="row">
-          {cfg.folder && (
+          {cfg.enabled && (
             <button type="button" className="button primary" onClick={() => act("Backup in corso…", async () => void (await api.runBackupNow()))} disabled={busy !== null}>
               Esegui backup adesso
             </button>
           )}
-          <button type="button" className={cfg.folder ? "button" : "button primary"} onClick={startEdit} disabled={busy !== null}>
-            {cfg.folder ? "Cambia cartella o ora" : "Configura backup"}
+          <button type="button" className={cfg.enabled ? "button" : "button primary"} onClick={startEdit} disabled={busy !== null}>
+            {cfg.enabled ? "Cambia cartella o ora" : "Attiva il backup"}
           </button>
-          {cfg.folder && (
+          {cfg.enabled && (
             <button type="button" className="button" onClick={() => setVerifying((v) => !v)} disabled={busy !== null} aria-expanded={verifying}>
               Verifica che si riapra
             </button>
           )}
-          {cfg.folder && (
+          {cfg.enabled && (
             <button
               type="button"
               className="button quiet danger-text"
@@ -168,7 +181,7 @@ export function BackupSetup({ onBackupDone }: { onBackupDone: () => void }) {
         </div>
       )}
 
-      {verifying && cfg.folder && (
+      {verifying && cfg.enabled && cfg.folder && (
         <form className="backup-verify" onSubmit={verify} noValidate>
           <div className="field">
             <label htmlFor="verify-pw">Password dell'archivio</label>

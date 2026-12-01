@@ -2,15 +2,18 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 
 /**
  * Eliminazione definitiva dal cestino: l'unica azione dell'app che distrugge documenti clinici.
- * Doppia conferma: la casella "non si può annullare" e la password dell'archivio. Esc e
- * "Annulla" chiudono senza fare nulla (tranne durante l'eliminazione).
+ * Conferma con la casella "non si può annullare" e, se le impostazioni la chiedono (di serie
+ * sì), la password dell'archivio. Esc e "Annulla" chiudono senza fare nulla (tranne durante
+ * l'eliminazione).
  */
 export function PurgeDialog(props: {
   title: string;
   children: ReactNode;
   busy: boolean;
   error: string | null;
-  onConfirm: (password: string) => void;
+  /** Di serie `true`. */
+  requirePassword?: boolean;
+  onConfirm: (password: string | null) => void;
   onCancel: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -28,10 +31,11 @@ export function PurgeDialog(props: {
     if (props.error) setPassword("");
   }, [props.error]);
 
-  const ready = understood && password.length > 0 && !props.busy;
+  const needsPassword = props.requirePassword !== false;
+  const ready = understood && (!needsPassword || password.length > 0) && !props.busy;
   function submit(e: FormEvent) {
     e.preventDefault();
-    if (ready) props.onConfirm(password);
+    if (ready) props.onConfirm(needsPassword ? password : null);
   }
 
   return (
@@ -56,6 +60,7 @@ export function PurgeDialog(props: {
             <input type="checkbox" checked={understood} onChange={(e) => setUnderstood(e.target.checked)} disabled={props.busy} />
             Ho capito che l'eliminazione è definitiva
           </label>
+          {needsPassword && (
           <div className="field">
             <label htmlFor="purge-password">Password dell'archivio</label>
             <input
@@ -69,6 +74,7 @@ export function PurgeDialog(props: {
               aria-describedby={props.error ? "purge-error" : undefined}
             />
           </div>
+          )}
           {props.error && (
             <p id="purge-error" className="callout danger" role="alert">
               {props.error}

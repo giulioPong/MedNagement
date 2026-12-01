@@ -10,6 +10,7 @@ use std::path::Path;
 
 /// Nome dell'attività nell'Utilità di pianificazione (nella cartella principale: crearne
 /// una propria può richiedere i privilegi di amministratore).
+#[cfg_attr(test, allow(dead_code))]
 pub const TASK_NAME: &str = "MedNagement - backup notturno";
 
 fn xml_escape(s: &str) -> String {
@@ -82,7 +83,7 @@ pub fn task_xml(exe: &Path, dest: &Path, hour: u8, minute: u8, user: &str) -> St
     )
 }
 
-#[cfg(windows)]
+#[cfg(all(windows, not(test)))]
 mod imp {
     use super::*;
     use std::os::windows::process::CommandExt;
@@ -135,7 +136,7 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(all(not(windows), not(test)))]
 mod imp {
     use super::*;
     pub fn create(_exe: &Path, _dest: &Path, _hour: u8, _minute: u8) -> Result<(), String> {
@@ -146,6 +147,29 @@ mod imp {
     }
     pub fn exists() -> bool {
         false
+    }
+}
+
+/// Nei test nessuna attività vera: si ricorda solo, per thread, cosa sarebbe stato creato.
+#[cfg(test)]
+pub(crate) mod imp {
+    use super::*;
+    use std::cell::RefCell;
+
+    thread_local! {
+        pub static TASK: RefCell<Option<String>> = const { RefCell::new(None) };
+    }
+
+    pub fn create(exe: &Path, dest: &Path, hour: u8, minute: u8) -> Result<(), String> {
+        TASK.with(|t| *t.borrow_mut() = Some(task_xml(exe, dest, hour, minute, "test")));
+        Ok(())
+    }
+    pub fn delete() -> Result<(), String> {
+        TASK.with(|t| *t.borrow_mut() = None);
+        Ok(())
+    }
+    pub fn exists() -> bool {
+        TASK.with(|t| t.borrow().is_some())
     }
 }
 

@@ -12,19 +12,30 @@ use crate::scheduled_task;
 use serde::Deserialize;
 
 pub const BACKUP_CONFIG_FILE: &str = "backup.json";
-pub const DEFAULT_BACKUP_TIME: &str = "20:00";
+/// Un'ora prima della chiusura tipica degli studi; se a quell'ora il computer è spento il
+/// backup parte alla riaccensione.
+pub const DEFAULT_BACKUP_TIME: &str = "19:00";
+
+fn yes() -> bool {
+    true
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct BackupConfig {
     folder: String,
     time: String,
+    /// `false` dopo "Disattiva": l'app non lo riattiva da sola.
+    #[serde(default = "yes")]
+    enabled: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BackupConfigDto {
-    /// Cartella scelta, se il backup è configurato.
+    /// Backup notturno attivo.
+    pub enabled: bool,
+    /// Cartella usata (o, se disattivato, quella che si userebbe).
     pub folder: Option<String>,
     /// `HH:MM`
     pub time: String,
@@ -34,6 +45,15 @@ pub struct BackupConfigDto {
     pub folder_available: bool,
     /// Stesso disco dei dati: non protegge da un guasto del disco.
     pub same_disk: bool,
+    /// Cartella predefinita (quella dell'utente di Windows).
+    pub default_folder: Option<String>,
+}
+
+/// Cartella predefinita del backup: quella dell'utente di Windows (`C:\Users\<nome>`), dove
+/// nasce `MedNagement-backup`. Non Documenti o Desktop, spesso sincronizzati con OneDrive: i
+/// dati dei pazienti non devono finire nel cloud, nemmeno cifrati.
+pub fn default_backup_folder() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE").map(PathBuf::from).filter(|p| p.is_dir())
 }
 
 /// `HH:MM` → (ore, minuti).
@@ -52,6 +72,11 @@ fn disk_of(p: &Path) -> String {
     }
 }
 
+fn task_error(e: String) -> CommandError {
+    tracing::warn!(error = %e, "attività pianificata non creata");
+    CommandError::new(ErrorCode::IoError, "Non è stato possibile creare l'attività pianificata di Windows.")
+}
+
 impl AppCore {
     fn backup_config_path(&self) -> PathBuf {
         self.data_dir().join(BACKUP_CONFIG_FILE)
@@ -61,43 +86,76 @@ impl AppCore {
         serde_json::from_slice(&fs::read(self.backup_config_path()).ok()?).ok()
     }
 
+    fn write_backup_config(&self, cfg: &BackupConfig) -> Res<()> {
+        let json = serde_json::to_vec_pretty(cfg).map_err(|_| CommandError::new(ErrorCode::Internal, "Configurazione non salvata."))?;
+        write_replace_synced(&self.backup_config_path(), &json)
+            .map_err(|_| CommandError::new(ErrorCode::IoError, "Non è stato possibile salvare la configurazione del backup."))
+    }
+
     pub fn backup_config(&self) -> Res<BackupConfigDto> {
         self.auth()?;
+        let default = default_backup_folder();
         let cfg = self.read_backup_config();
-        let folder = cfg.as_ref().map(|c| PathBuf::from(&c.folder));
+        let enabled = cfg.as_ref().is_some_and(|c| c.enabled);
+        let folder = cfg.as_ref().map(|c| PathBuf::from(&c.folder)).or_else(|| default.clone());
         Ok(BackupConfigDto {
+            enabled,
             folder_available: folder.as_ref().is_some_and(|f| f.is_dir()),
             same_disk: folder.as_ref().is_some_and(|f| disk_of(f) == disk_of(self.data_dir())),
-            folder: cfg.as_ref().map(|c| c.folder.clone()),
+            folder: folder.map(|f| f.to_string_lossy().into_owned()),
             time: cfg.map(|c| c.time).unwrap_or_else(|| DEFAULT_BACKUP_TIME.into()),
             task_active: scheduled_task::exists(),
+            default_folder: default.map(|f| f.to_string_lossy().into_owned()),
         })
     }
 
-    /// Salva cartella e ora, crea (o aggiorna) l'attività pianificata e fa subito il primo
-    /// backup. `exe`: l'eseguibile che l'attività avvierà con `--backup`.
-    pub fn configure_backup(&self, folder: &str, time: &str, exe: &Path) -> Res<LastBackup> {
-        self.auth()?;
-        let (h, m) = parse_time(time).ok_or_else(|| CommandError::invalid("Ora non valida (usa HH:MM)."))?;
-        let dir = PathBuf::from(folder.trim());
+    /// Controlla la cartella, crea (o aggiorna) l'attività e salva la configurazione attiva.
+    fn schedule_backup(&self, dir: &Path, h: u8, m: u8, exe: &Path) -> Res<()> {
         if !dir.is_dir() {
             return Err(CommandError::invalid("La cartella non esiste: collega il disco del backup e riprova."));
         }
-        if let (Ok(d), Ok(data)) = (fs::canonicalize(&dir), fs::canonicalize(self.data_dir())) {
+        if let (Ok(d), Ok(data)) = (fs::canonicalize(dir), fs::canonicalize(self.data_dir())) {
             if d.starts_with(&data) {
                 return Err(CommandError::invalid("Scegli una cartella fuori da quella dei dati di MedNagement, meglio su un disco esterno."));
             }
         }
-        scheduled_task::create(exe, &dir, h, m).map_err(|e| {
-            tracing::warn!(error = %e, "attività pianificata non creata");
-            CommandError::new(ErrorCode::IoError, "Non è stato possibile creare l'attività pianificata di Windows.")
-        })?;
-        let cfg = BackupConfig { folder: dir.to_string_lossy().into_owned(), time: format!("{h:02}:{m:02}") };
-        let json = serde_json::to_vec_pretty(&cfg).map_err(|_| CommandError::new(ErrorCode::Internal, "Configurazione non salvata."))?;
-        write_replace_synced(&self.backup_config_path(), &json)
-            .map_err(|_| CommandError::new(ErrorCode::IoError, "Non è stato possibile salvare la configurazione del backup."))?;
+        scheduled_task::create(exe, dir, h, m).map_err(task_error)?;
+        self.write_backup_config(&BackupConfig { folder: dir.to_string_lossy().into_owned(), time: format!("{h:02}:{m:02}"), enabled: true })?;
         tracing::info!(hour = h, minute = m, "backup notturno configurato");
+        Ok(())
+    }
+
+    /// Salva cartella e ora, crea (o aggiorna) l'attività pianificata e fa subito un backup.
+    /// `exe`: l'eseguibile che l'attività avvierà con `--backup`.
+    pub fn configure_backup(&self, folder: &str, time: &str, exe: &Path) -> Res<LastBackup> {
+        self.auth()?;
+        let (h, m) = parse_time(time).ok_or_else(|| CommandError::invalid("Ora non valida (usa HH:MM)."))?;
+        self.schedule_backup(&PathBuf::from(folder.trim()), h, m, exe)?;
         self.run_backup_now()
+    }
+
+    /// All'apertura dell'archivio: se il backup non è mai stato configurato lo attiva con
+    /// cartella e ora predefinite (`Ok(true)`: il chiamante fa subito il primo backup); se è
+    /// attivo ma l'attività di Windows è sparita la ricrea. Dopo "Disattiva" non fa nulla.
+    pub fn ensure_backup_configured(&self, exe: &Path) -> Res<bool> {
+        self.auth()?;
+        match self.read_backup_config() {
+            Some(c) if !c.enabled => Ok(false),
+            Some(c) => {
+                if !scheduled_task::exists() {
+                    let (h, m) = parse_time(&c.time).unwrap_or((19, 0));
+                    scheduled_task::create(exe, Path::new(&c.folder), h, m).map_err(task_error)?;
+                    tracing::info!("attività del backup notturno ricreata");
+                }
+                Ok(false)
+            }
+            None => {
+                let dir = default_backup_folder()
+                    .ok_or_else(|| CommandError::new(ErrorCode::InvalidState, "Cartella dell'utente non trovata."))?;
+                self.schedule_backup(&dir, 19, 0, exe)?;
+                Ok(true)
+            }
+        }
     }
 
     /// Backup completo adesso, nella cartella configurata. Prima si aggiorna lo snapshot
@@ -106,7 +164,10 @@ impl AppCore {
     pub fn run_backup_now(&self) -> Res<LastBackup> {
         let _op = self.begin_op();
         self.auth()?;
-        let cfg = self.read_backup_config().ok_or_else(|| CommandError::new(ErrorCode::InvalidState, "Il backup non è configurato."))?;
+        let cfg = self
+            .read_backup_config()
+            .filter(|c| c.enabled)
+            .ok_or_else(|| CommandError::new(ErrorCode::InvalidState, "Il backup notturno non è attivo."))?;
         self.snapshot_db()?;
         let started = Instant::now();
         let result = bk::backup_full(self.data_dir(), Path::new(&cfg.folder));
@@ -116,23 +177,29 @@ impl AppCore {
             Err(e) => (false, format!("ERRORE {e} (dopo {ms} ms)")),
         };
         bk::record_last_backup(self.data_dir(), ok, &line);
-        tracing::info!(ok, "backup eseguito dalle Impostazioni");
+        tracing::info!(ok, "backup eseguito dall'app");
         match result {
             Ok(_) => LastBackup::read(self.data_dir()).ok_or_else(|| CommandError::new(ErrorCode::IoError, "Esito del backup non salvato.")),
             Err(e) => Err(CommandError::new(ErrorCode::IoError, &format!("Backup non riuscito: {e}."))),
         }
     }
 
-    /// Toglie l'attività pianificata e la configurazione. Il backup già fatto resta dov'è.
+    /// Toglie l'attività pianificata e ricorda la scelta (l'app non riattiva il backup da
+    /// sola). Le copie già fatte restano dove sono.
     pub fn disable_backup(&self) -> Res<()> {
         self.auth()?;
         scheduled_task::delete().map_err(|_| CommandError::new(ErrorCode::IoError, "Non è stato possibile togliere l'attività pianificata."))?;
-        match fs::remove_file(self.backup_config_path()) {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
-                Err(CommandError::new(ErrorCode::IoError, "Non è stato possibile togliere la configurazione del backup."))
-            }
-            _ => Ok(()),
-        }
+        let cfg = match self.read_backup_config() {
+            Some(c) => BackupConfig { enabled: false, ..c },
+            None => BackupConfig {
+                folder: default_backup_folder().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(),
+                time: DEFAULT_BACKUP_TIME.into(),
+                enabled: false,
+            },
+        };
+        self.write_backup_config(&cfg)?;
+        tracing::info!("backup notturno disattivato");
+        Ok(())
     }
 }
 

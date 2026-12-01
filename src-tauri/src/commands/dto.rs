@@ -255,6 +255,8 @@ pub struct PurgeResultDto {
 pub struct MaintenanceReport {
     /// File senza riga nel database spostati in quarantena.
     pub quarantined_files: u32,
+    /// Elementi eliminati dallo svuotamento automatico del cestino (schede e documenti).
+    pub auto_purged: u32,
     /// Interrotta dal blocco dell'archivio: riprende al prossimo sblocco.
     pub interrupted: bool,
     /// Un'altra manutenzione era già in corso: questa non ha fatto nulla.

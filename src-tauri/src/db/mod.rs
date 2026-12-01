@@ -43,7 +43,7 @@ pub use dental::{PrivacyRecord, ToothState};
 pub use dental::TOOTH_CONDITIONS;
 pub use anamnesis::{MAX_ANAMNESIS_FIELD_CHARS, MAX_CLINICAL_NOTES_CHARS};
 pub use notes::{MAX_NOTE_CHARS, MAX_NOTE_DOCUMENTS, MAX_REASON_CHARS};
-pub use settings::SETTING_AUDIT_FULL_CHECK_AT;
+pub use settings::{SETTING_AUDIT_FULL_CHECK_AT, SETTING_TRASH_PURGE_PASSWORD, SETTING_TRASH_RETENTION_DAYS};
 
 pub use patients::PatientMatch;
 
@@ -313,11 +313,14 @@ pub struct NewDocument<'a> {
 }
 
 /// Cosa eliminare definitivamente dal cestino: gli elementi scelti dall'utente (id di
-/// documenti e di pazienti), se ancora nel cestino. Nulla si elimina da solo.
+/// documenti e di pazienti) o quelli scaduti dello svuotamento automatico, se attivato.
+/// Si eliminano solo se ancora nel cestino.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PurgeScope {
     pub documents: Vec<String>,
     pub patients: Vec<String>,
+    /// Svuotamento automatico (registro `auto=1`) invece che scelta dell'utente (`manual=1`).
+    pub auto: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]

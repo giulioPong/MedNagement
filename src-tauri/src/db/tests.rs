@@ -565,7 +565,7 @@ fn purge_elimina_solo_il_cestino_scaduto_ed_e_ripetibile() {
 
     let mut removed: Vec<String> = Vec::new();
     let blocked = format!("{p4_doc}.enc");
-    let scope = PurgeScope { documents: vec![p1_old.clone()], patients: vec![p2.clone(), p4.clone()] };
+    let scope = PurgeScope { documents: vec![p1_old.clone()], patients: vec![p2.clone(), p4.clone()], auto: false };
     let r = d.purge(
         &scope,
         || true,
@@ -1396,4 +1396,30 @@ fn aggiornamento_da_v7_odontogramma_e_privacy() {
 fn condizioni_dei_denti_uguali_a_quelle_del_frontend() {
     let ts = include_str!("../../../src/api/types.ts");
     assert_eq!(ts_string_list(ts, "export const TOOTH_CONDITIONS"), TOOTH_CONDITIONS.to_vec());
+}
+
+
+#[test]
+fn cestino_scaduto_per_lo_svuotamento_automatico() {
+    let d = db();
+    let a = patient(&d, "Vecchio", "Uno", "1980-01-01");
+    let a_doc = doc(&d, &a, "Altro");
+    d.soft_delete_patient(&a).unwrap();
+    backdate(&d, "patients", &a, 100);
+    backdate(&d, "documents", &a_doc, 100);
+    let b = patient(&d, "Attivo", "Due", "1980-01-01");
+    let old = doc(&d, &b, "Altro");
+    let recent = doc(&d, &b, "Altro");
+    d.soft_delete_document(&old).unwrap();
+    d.soft_delete_document(&recent).unwrap();
+    backdate(&d, "documents", &old, 100);
+    let s = d.expired_trash(90).unwrap();
+    assert_eq!((s.patients, s.documents, s.auto), (vec![a.clone()], vec![old.clone()], true), "il documento della scheda va con lei");
+    assert!(d.expired_trash(120).unwrap().patients.is_empty());
+    assert_eq!(d.trash_retention_days().unwrap(), None);
+    d.set_setting(SETTING_TRASH_RETENTION_DAYS, Some("abc")).unwrap();
+    assert_eq!(d.trash_retention_days().unwrap(), None, "illeggibile: mai");
+    assert!(d.trash_purge_needs_password().unwrap());
+    d.set_setting(SETTING_TRASH_PURGE_PASSWORD, Some("0")).unwrap();
+    assert!(!d.trash_purge_needs_password().unwrap());
 }

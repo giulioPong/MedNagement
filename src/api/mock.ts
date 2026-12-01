@@ -82,10 +82,13 @@ const prefs: Preferences = {
 };
 const dayIso = (n: number) => daysAgo(-n).slice(0, 10);
 const templates: PrintTemplates = { consent: null, privacy: null };
+const trashSettings = { retentionDays: null as number | null, requirePassword: true };
 // `?nobackup` parte senza backup configurato
+const DEFAULT_BACKUP_FOLDER = "C:\\Users\\Studio";
 const backup = {
-  folder: params.has("nobackup") ? null : "E:\\Backup studio" as string | null,
-  time: "20:00",
+  enabled: !params.has("nobackup"),
+  folder: DEFAULT_BACKUP_FOLDER,
+  time: "19:00",
   taskActive: !params.has("nobackup"),
 };
 const notes: PatientNote[] = [
@@ -259,7 +262,7 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       } as T;
     case "purge_trash": {
       await wait(450);
-      if (a.password !== MOCK_PASSWORD) fail("WRONG_PASSWORD", "La password non è corretta.");
+      if (trashSettings.requirePassword && a.password !== MOCK_PASSWORD) fail("WRONG_PASSWORD", "La password non è corretta.");
       const docIds = new Set(a.documentIds as string[]);
       const patIds = new Set(a.patientIds as string[]);
       let docs = 0;
@@ -347,7 +350,7 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       return ok;
     }
     case "run_maintenance":
-      return { quarantinedFiles: 0, interrupted: false, alreadyRunning: false } as T;
+      return { quarantinedFiles: 0, autoPurged: 0, interrupted: false, alreadyRunning: false } as T;
     case "export_patient_zip": {
       const list = documents.filter((d) => d.patientId === a.patientId && !d.deletedAt);
       if (!String(a.destPath).toLowerCase().endsWith(".zip")) fail("INVALID_INPUT", "Il file di destinazione deve avere estensione .zip.");
@@ -529,21 +532,24 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       return { ...p.anamnesis } as T;
     }
     case "backup_config":
-      return { ...backup, folderAvailable: backup.folder !== null && !params.has("discoassente"), sameDisk: backup.folder?.startsWith("C:") ?? false } as T;
+      return {
+        ...backup, defaultFolder: DEFAULT_BACKUP_FOLDER, folderAvailable: !params.has("discoassente"),
+        sameDisk: backup.folder.startsWith("C:"),
+      } as T;
     case "configure_backup": {
       const folder = String(a.folder ?? "");
       if (!folder) fail("INVALID_INPUT", "La cartella non esiste: collega il disco del backup e riprova.");
-      Object.assign(backup, { folder, time: String(a.time), taskActive: true });
+      Object.assign(backup, { enabled: true, folder, time: String(a.time), taskActive: true });
       await wait(900);
       return { atMs: Date.now(), ok: true, message: "OK backup completo: 11 documenti (11 nuovi), 68000000 byte copiati (app aperta) in 900 ms" } as T;
     }
     case "run_backup_now":
-      if (!backup.folder) fail("INVALID_STATE", "Il backup non è configurato.");
+      if (!backup.enabled) fail("INVALID_STATE", "Il backup notturno non è attivo.");
       await wait(700);
       if (params.has("discoassente")) fail("IO_ERROR", "Backup non riuscito: cartella del backup non trovata: il disco del backup è collegato?.");
       return { atMs: Date.now(), ok: true, message: "OK backup completo: 11 documenti (0 nuovi), 1843200 byte copiati (app aperta) in 700 ms" } as T;
     case "disable_backup":
-      Object.assign(backup, { folder: null, taskActive: false });
+      Object.assign(backup, { enabled: false, taskActive: false });
       return ok;
     case "verify_backup":
     case "restore_backup": {
@@ -588,6 +594,12 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
     case "set_print_templates":
       Object.assign(templates, a.templates as PrintTemplates);
       return { ...templates } as T;
+    case "get_trash_settings":
+      return { ...trashSettings } as T;
+    case "set_trash_settings":
+      if (a.password !== MOCK_PASSWORD) fail("WRONG_PASSWORD", "La password non è corretta.");
+      Object.assign(trashSettings, { retentionDays: (a.retentionDays as number | null) ?? null, requirePassword: Boolean(a.requirePassword) });
+      return { ...trashSettings } as T;
     case "export_archive_zip":
       await wait(800);
       if (a.password !== MOCK_PASSWORD) fail("WRONG_PASSWORD", "La password non è corretta.");

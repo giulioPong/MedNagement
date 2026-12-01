@@ -446,3 +446,53 @@ fn ripristino_da_backup_e_da_zip() {
 fn code_of<T: std::fmt::Debug>(r: Result<T, crate::commands::CommandError>) -> crate::commands::ErrorCode {
     r.unwrap_err().code
 }
+
+
+#[test]
+fn backup_attivato_da_solo_con_cartella_e_ora_predefinite() {
+    let data = tmpdir();
+    archive_with_document(&data, b"documento qualsiasi");
+    let c = app_core(&data);
+    let exe = PathBuf::from(r"C:\Programmi\MedNagement\mednagement.exe");
+    let _app = InstanceLock::try_acquire(&data).unwrap().unwrap(); // come l'app vera, aperta
+    c.unlock(PW).unwrap();
+    // mai configurato: si mostra disattivato, con la cartella che si userebbe
+    let before = c.backup_config().unwrap();
+    assert!(!before.enabled);
+    assert_eq!(before.time, "19:00");
+    assert_eq!(before.folder, before.default_folder);
+
+    // all'apertura: attivato con la cartella dell'utente e le 19:00
+    assert!(c.ensure_backup_configured(&exe).unwrap(), "configurato adesso");
+    let cfg = c.backup_config().unwrap();
+    assert!(cfg.enabled && cfg.task_active);
+    assert_eq!(cfg.folder, crate::commands::default_backup_folder().map(|f| f.to_string_lossy().into_owned()));
+    let xml = crate::scheduled_task::imp::TASK.with(|t| t.borrow().clone()).unwrap();
+    assert!(xml.contains("T19:00:00") && xml.contains("--backup"));
+    // già attivo: niente da fare; attività sparita: si ricrea
+    assert!(!c.ensure_backup_configured(&exe).unwrap());
+    crate::scheduled_task::delete().unwrap();
+    assert!(!c.ensure_backup_configured(&exe).unwrap());
+    assert!(crate::scheduled_task::exists(), "attività ricreata");
+
+    // cartella e ora scelte dall'utente, poi "Disattiva": l'app non lo riattiva da sola
+    let disk = tmpdir();
+    let last = c.configure_backup(&disk.to_string_lossy(), "18:30", &exe).unwrap();
+    assert!(last.ok, "{}", last.message);
+    assert!(disk.join(BACKUP_FOLDER).join(DB_FILE).is_file());
+    assert_eq!(c.backup_config().unwrap().time, "18:30");
+    c.disable_backup().unwrap();
+    assert!(!crate::scheduled_task::exists());
+    let off = c.backup_config().unwrap();
+    assert!(!off.enabled && off.folder.as_deref() == Some(disk.to_string_lossy().as_ref()), "{off:?}");
+    assert!(!c.ensure_backup_configured(&exe).unwrap());
+    assert!(!crate::scheduled_task::exists(), "disattivato resta disattivato");
+    assert!(c.run_backup_now().is_err());
+    // ora non valida, cartella inesistente o dentro i dati
+    assert!(c.configure_backup(&disk.to_string_lossy(), "25:00", &exe).is_err());
+    assert!(c.configure_backup(&disk.join("manca").to_string_lossy(), "19:00", &exe).is_err());
+    assert!(c.configure_backup(&data.join(VAULT_DIR).to_string_lossy(), "19:00", &exe).is_err());
+    c.lock().unwrap();
+    fs::remove_dir_all(data).ok();
+    fs::remove_dir_all(disk).ok();
+}

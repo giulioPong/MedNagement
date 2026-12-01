@@ -2,32 +2,25 @@ import { useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { DocumentInfo, Patient, PatientNote } from "../api/types";
 import { formatAge, formatDate } from "../format";
+import { printPage } from "../print";
 import { CONDITION_LABELS, formatTeeth } from "../teeth";
 
 /**
  * Stampa: il contenuto va in `#print-root`, visibile solo sulla carta (vedi `@media print`
  * in styles.css), e si apre la finestra di stampa di Windows. Da lì si sceglie la stampante
- * o "Microsoft Print to PDF" per un PDF. Chiusa la finestra si chiama `onDone`.
+ * o "Microsoft Print to PDF" per un PDF.
+ *
+ * Il contenuto RESTA montato dopo `window.print()`: in WebView2 la chiamata non aspetta la
+ * finestra di stampa (a differenza di Chrome) e l'anteprima viene disegnata un attimo dopo;
+ * toglierlo subito dava un foglio bianco. Sullo schermo è invisibile; lo sostituisce la stampa
+ * successiva. `job` cambia a ogni richiesta di stampa.
  */
-export function PrintArea({ children, onDone }: { children: ReactNode; onDone: () => void }) {
+export function PrintArea({ children, job }: { children: ReactNode; job: number }) {
   useEffect(() => {
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      onDone();
-    };
-    window.addEventListener("afterprint", finish);
-    // un frame per il disegno, poi la stampa (bloccante finché la finestra è aperta)
-    const t = setTimeout(() => {
-      window.print();
-      setTimeout(finish, 300);
-    }, 120);
-    return () => {
-      clearTimeout(t);
-      window.removeEventListener("afterprint", finish);
-    };
-  }, [onDone]);
+    // un attimo per il disegno del contenuto, poi la finestra di stampa
+    const t = setTimeout(() => printPage("sheet"), 150);
+    return () => clearTimeout(t);
+  }, [job]);
   let root = document.getElementById("print-root");
   if (!root) {
     root = document.createElement("div");

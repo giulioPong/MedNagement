@@ -36,6 +36,7 @@ import type {
   UpdateInfo,
   Status,
   Trash,
+  TrashSettings,
   UnlockInfo,
   UploadItem,
   UploadReport,
@@ -96,8 +97,13 @@ export const api = {
   reassignDocument: (docId: string, newPatientId: string) =>
     call<void>("reassign_document", { docId, newPatientId }),
   listTrash: () => call<Trash>("list_trash"),
-  purgeTrash: (password: string, documentIds: string[], patientIds: string[]) =>
+  /** `password` serve solo se le impostazioni del cestino la chiedono. */
+  purgeTrash: (password: string | null, documentIds: string[], patientIds: string[]) =>
     call<PurgeResult>("purge_trash", { password, documentIds, patientIds }),
+  getTrashSettings: () => call<TrashSettings>("get_trash_settings"),
+  /** Cambiarle chiede sempre la password. `retentionDays: null` = mai. */
+  setTrashSettings: (password: string, retentionDays: number | null, requirePassword: boolean) =>
+    call<TrashSettings>("set_trash_settings", { password, retentionDays, requirePassword }),
   /** Percorsi reali su disco (drag-and-drop nativo o dialog), anche cartelle. */
   uploadDocuments: (patientId: string, items: UploadItem[]) => call<UploadReport>("upload_documents", { patientId, items }),
   /** Byte in chiaro: tenerli solo in un Blob e scartarli alla chiusura. */

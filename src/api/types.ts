@@ -261,8 +261,12 @@ export interface BackupStatus {
 }
 
 export interface BackupConfig {
-  /** Cartella scelta (il backup va in `MedNagement-backup` lì dentro), se configurato. */
+  /** Backup notturno attivo (si attiva da solo alla prima apertura, salvo "Disattiva"). */
+  enabled: boolean;
+  /** Cartella usata, o quella che si userebbe (il backup va in `MedNagement-backup` lì dentro). */
   folder: string | null;
+  /** Cartella predefinita: quella dell'utente di Windows. */
+  defaultFolder: string | null;
   /** `HH:MM` */
   time: string;
   /** L'attività pianificata di Windows esiste. */
@@ -327,6 +331,14 @@ export interface QuarantinedFile {
   readable: boolean;
 }
 
+/** Impostazioni del cestino. */
+export interface TrashSettings {
+  /** Giorni dopo cui il cestino si svuota da solo; `null` = mai. */
+  retentionDays: number | null;
+  /** Serve la password per eliminare definitivamente. */
+  requirePassword: boolean;
+}
+
 /** Esito di un'eliminazione definitiva dal cestino. */
 export interface PurgeResult {
   documents: number;
@@ -370,6 +382,8 @@ export interface AuditExportResult {
 export interface MaintenanceReport {
   /** File senza riga nel database spostati in quarantena. */
   quarantinedFiles: number;
+  /** Elementi eliminati dallo svuotamento automatico del cestino. */
+  autoPurged: number;
   /** Interrotta dal blocco dell'archivio. */
   interrupted: boolean;
   /** Un'altra manutenzione era già in corso. */

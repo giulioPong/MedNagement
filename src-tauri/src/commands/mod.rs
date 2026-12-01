@@ -58,6 +58,7 @@ mod uninstall;
 mod backup_config;
 mod restore;
 mod dental;
+mod trash_settings;
 
 pub use dto::*;
 pub use error::*;
@@ -67,6 +68,7 @@ pub use uninstall::*;
 pub use backup_config::*;
 pub use restore::*;
 pub use dental::*;
+pub use trash_settings::*;
 use throttle::*;
 use util::*;
 

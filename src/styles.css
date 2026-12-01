@@ -799,8 +799,9 @@ input.search {
 
 .doc {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 1rem;
+  gap: 0 1rem;
   border-bottom: 1px solid var(--linea);
 }
 
@@ -1869,13 +1870,15 @@ input.recovery-input {
   display: none;
 }
 
-/* Stampa del foglio di emergenza: solo il foglio, niente pulsanti né il resto dell'app */
+/* Stampa del foglio di emergenza: solo il foglio, niente pulsanti né il resto dell'app.
+   Vale solo per quella stampa (`printPage("recovery")`): ogni stampa dichiara cosa stampa in
+   `body[data-print]`, altrimenti le regole di stampe diverse si nascondono a vicenda. */
 @media print {
-  body * {
+  body[data-print="recovery"] * {
     visibility: hidden;
   }
-  .recovery-print,
-  .recovery-print * {
+  body[data-print="recovery"] .recovery-print,
+  body[data-print="recovery"] .recovery-print * {
     visibility: visible;
   }
   .recovery-dialog::backdrop {
@@ -2889,13 +2892,18 @@ input.recovery-input {
   max-width: 16rem;
 }
 
+/* sotto la riga del documento, a tutta larghezza: la riga sopra non si stringe */
 .doc-teeth {
+  flex: 1 0 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 0.5rem 1rem;
-  width: 100%;
-  padding: 0.5rem 0 0.25rem;
+  margin: 0 0 0.75rem;
+  padding: 0.75rem 1rem;
+  border-left: 5px solid var(--sala);
+  border-radius: var(--raggio-piccolo);
+  background: var(--sala-velo);
 }
 
 .doc-teeth .field {
@@ -2976,11 +2984,23 @@ input.recovery-input {
     margin: 18mm 16mm;
   }
 
-  body > *:not(#print-root) {
+  /* il tema scuro (color-scheme: dark) colorerebbe i margini della pagina */
+  :root {
+    color-scheme: light !important;
+  }
+
+  html,
+  body {
+    background: #fff !important;
+    color: #000 !important;
+  }
+
+  /* scheda e moduli (`printPage("sheet")`): solo il foglio preparato in #print-root */
+  body[data-print="sheet"] > *:not(#print-root) {
     display: none !important;
   }
 
-  #print-root {
+  body[data-print="sheet"] #print-root {
     display: block;
   }
 

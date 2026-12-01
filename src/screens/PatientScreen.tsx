@@ -125,6 +125,7 @@ export function PatientScreen(props: {
   const [pendingPaths, setPendingPaths] = useState<string[] | null>(null);
   const [printMenu, setPrintMenu] = useState(false);
   const [printing, setPrinting] = useState<Printing | null>(null);
+  const [printJob, setPrintJob] = useState(0);
   const [teethEdit, setTeethEdit] = useState<{ id: string; teeth: number[] | null } | null>(null);
   const studio = useStudioName();
   const savePath = useSafeSavePath();
@@ -206,22 +207,16 @@ export function PatientScreen(props: {
         const t = await api.getPrintTemplates();
         const template = (kind === "consent" ? t.consent : t.privacy) ?? (kind === "consent" ? DEFAULT_CONSENT : DEFAULT_PRIVACY);
         setPrinting({ kind, text: fillTemplate(template, patient, studio) });
+        const what = kind === "consent" ? "il consenso informato" : "l'informativa privacy";
+        setFeedback({
+          tone: "info",
+          text: `Quando ${what} è firmato, scansionalo (o fotografalo) e caricalo nella scheda.`,
+          action: { label: "Carica il modulo firmato", run: () => void uploadSigned(kind) },
+        });
       }
+      setPrintJob((j) => j + 1);
     } catch (e) {
       setFeedback({ tone: "danger", text: (e as CommandError).message });
-    }
-  }
-
-  function printDone() {
-    const was = printing;
-    setPrinting(null);
-    if (was && was.kind !== "sheet") {
-      const what = was.kind === "consent" ? "il consenso informato" : "l'informativa privacy";
-      setFeedback({
-        tone: "info",
-        text: `Quando ${what} è firmato, scansionalo (o fotografalo) e caricalo nella scheda.`,
-        action: { label: "Carica il modulo firmato", run: () => void uploadSigned(was.kind as "consent" | "privacy") },
-      });
     }
   }
 
@@ -757,7 +752,7 @@ export function PatientScreen(props: {
       )}
 
       {printing && (
-        <PrintArea onDone={printDone}>
+        <PrintArea job={printJob}>
           {printing.kind === "sheet" ? (
             <PatientSheet studio={studio} patient={patient} notes={printing.notes} docs={docs} />
           ) : (

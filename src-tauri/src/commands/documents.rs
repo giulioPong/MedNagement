@@ -291,8 +291,9 @@ impl AppCore {
         Ok(ExportDto { documents: r.documents, plain_bytes: r.plain_bytes })
     }
 
-    /// Quarantena degli orfani (solo file più vecchi di 5 minuti) e completamento di
-    /// un'eliminazione manuale interrotta. Il cestino non si svuota mai da solo.
+    /// Quarantena degli orfani (solo file più vecchi di 5 minuti), completamento di
+    /// un'eliminazione interrotta e, solo se attivato nelle Impostazioni, svuotamento
+    /// automatico del cestino scaduto (di serie: mai).
     /// Una sola alla volta: se ne è già in corso un'altra risponde subito `already_running`.
     /// Si ferma tra un elemento e l'altro se la sessione cambia (blocco), invece di continuare
     /// a spostare file e scrivere audit con la copia delle chiavi della sessione chiusa.
@@ -313,14 +314,25 @@ impl AppCore {
             return Ok(MaintenanceReport { quarantined_files: quarantined.len() as u32, interrupted: true, ..Default::default() });
         }
         self.storage.recover_interrupted_purge(&db)?;
-        Ok(MaintenanceReport { quarantined_files: quarantined.len() as u32, interrupted: false, already_running: false })
+        let mut report = MaintenanceReport { quarantined_files: quarantined.len() as u32, ..Default::default() };
+        if let Some(days) = db.trash_retention_days()? {
+            let scope = db.expired_trash(days)?;
+            if !scope.documents.is_empty() || !scope.patients.is_empty() {
+                let r = self.storage.purge_checked(&db, &scope, &proceed)?;
+                report.auto_purged = r.documents + r.patients;
+                report.interrupted = r.interrupted;
+                tracing::info!(documents = r.documents, patients = r.patients, days, "svuotamento automatico del cestino");
+            }
+        }
+        Ok(report)
     }
 
-    /// Eliminazione definitiva, scelta dall'utente, di documenti e schede nel cestino. Serve la
-    /// password: è l'unica operazione dell'app che distrugge dati clinici. Gli elementi non più
+    /// Eliminazione definitiva, scelta dall'utente, di documenti e schede nel cestino. Di serie
+    /// serve la password (l'operazione distrugge dati clinici); si può togliere dalle
+    /// Impostazioni, sempre con la password. Gli elementi non più
     /// nel cestino (ripristinati nel frattempo) si saltano. Una sola alla volta, come la
     /// manutenzione, e si ferma se l'archivio viene bloccato.
-    pub fn purge_trash(&self, password: &str, document_ids: &[String], patient_ids: &[String]) -> Res<PurgeResultDto> {
+    pub fn purge_trash(&self, password: Option<&str>, document_ids: &[String], patient_ids: &[String]) -> Res<PurgeResultDto> {
         if document_ids.is_empty() && patient_ids.is_empty() {
             return Err(CommandError::invalid("Nessun elemento scelto."));
         }
@@ -332,10 +344,12 @@ impl AppCore {
         }
         let _op = self.begin_op();
         let (keys, epoch) = self.op_session()?;
-        self.check_password(password)?;
+        if self.with_db(|db| db.trash_purge_needs_password())? {
+            self.check_password(password.unwrap_or(""))?;
+        }
         let _single = self.maintenance_lock.lock().unwrap_or_else(|e| e.into_inner());
         let db = self.heavy_db(&keys)?;
-        let scope = PurgeScope { documents: document_ids.to_vec(), patients: patient_ids.to_vec() };
+        let scope = PurgeScope { documents: document_ids.to_vec(), patients: patient_ids.to_vec(), auto: false };
         let r = self.storage.purge_checked(&db, &scope, &|| self.still_current(epoch))?;
         if r.interrupted {
             return Err(CommandError::locked());

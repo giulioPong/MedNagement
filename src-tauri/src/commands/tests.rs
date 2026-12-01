@@ -1044,25 +1044,25 @@ fn eliminazione_manuale_dal_cestino_con_password() {
     let enc = |id: &str| dir.join("vault").join(format!("{id}.enc"));
 
     // un documento attivo non si elimina: non è nel cestino
-    let r = c.purge_trash(PW, &[ids[0].clone()], &[]).unwrap();
+    let r = c.purge_trash(Some(PW), &[ids[0].clone()], &[]).unwrap();
     assert_eq!((r.documents, r.skipped), (0, 0));
     assert!(enc(&ids[0]).exists());
 
     c.delete_document(&ids[0]).unwrap();
     c.delete_patient(&b).unwrap();
     // password sbagliata: nulla cambia
-    assert_eq!(code(c.purge_trash("sbagliata sbagliata", &[ids[0].clone()], &[])), ErrorCode::WrongPassword);
+    assert_eq!(code(c.purge_trash(Some("sbagliata sbagliata"), &[ids[0].clone()], &[])), ErrorCode::WrongPassword);
     assert!(enc(&ids[0]).exists());
-    assert_eq!(code(c.purge_trash(PW, &[], &[])), ErrorCode::InvalidInput);
-    assert_eq!(code(c.purge_trash(PW, &["../x".into()], &[])), ErrorCode::InvalidInput);
+    assert_eq!(code(c.purge_trash(Some(PW), &[], &[])), ErrorCode::InvalidInput);
+    assert_eq!(code(c.purge_trash(Some(PW), &["../x".into()], &[])), ErrorCode::InvalidInput);
 
     // un documento singolo
-    let r = c.purge_trash(PW, &[ids[0].clone()], &[]).unwrap();
+    let r = c.purge_trash(Some(PW), &[ids[0].clone()], &[]).unwrap();
     assert_eq!((r.documents, r.patients, r.failed_files), (1, 0, 0));
     assert!(!enc(&ids[0]).exists() && enc(&ids[1]).exists());
 
     // la scheda di un paziente si porta via i suoi documenti
-    let r = c.purge_trash(PW, &[], &[b.clone()]).unwrap();
+    let r = c.purge_trash(Some(PW), &[], &[b.clone()]).unwrap();
     assert_eq!((r.documents, r.patients), (2, 1));
     assert!(!enc(&ids[2]).exists() && !enc(&ids[3]).exists());
     assert_eq!(code(c.get_patient(&b)), ErrorCode::NotFound);
@@ -1084,7 +1084,7 @@ fn eliminazione_manuale_dal_cestino_con_password() {
     assert!(info.audit_ok, "{:?}", info.audit_message);
 
     c.lock().unwrap();
-    assert_eq!(code(c.purge_trash(PW, &[ids[1].clone()], &[])), ErrorCode::Locked);
+    assert_eq!(code(c.purge_trash(Some(PW), &[ids[1].clone()], &[])), ErrorCode::Locked);
     fs::remove_dir_all(dir).ok();
 }
 
@@ -1541,7 +1541,7 @@ fn note_veloci_aggiunta_modifica_eliminazione() {
     assert_eq!(c.list_notes(&a).unwrap().len(), 1);
     assert_eq!(code(c.add_note(&a, &note("no"))), ErrorCode::PatientInTrash);
     assert_eq!(code(c.update_note(&n1.id, &note("no"))), ErrorCode::PatientInTrash);
-    c.purge_trash(PW, &[], &[a.clone()]).unwrap();
+    c.purge_trash(Some(PW), &[], &[a.clone()]).unwrap();
     let left: i64 = c
         .with_db(|db| Ok(db.conn().query_row("SELECT count(*) FROM patient_notes", [], |r| r.get(0)).unwrap()))
         .unwrap();
@@ -1617,7 +1617,7 @@ fn cestino_pieno_a_5000_elementi() {
     assert!(e.message.contains("5.000"), "{}", e.message);
     assert!(!c.get_patient(&other).unwrap().in_trash);
     // svuotato un po', si torna a spostare
-    c.purge_trash(PW, &[doc], &[]).unwrap();
+    c.purge_trash(Some(PW), &[doc], &[]).unwrap();
     c.delete_patient(&other).unwrap();
     fs::remove_dir_all(dir).ok();
 }
@@ -1752,7 +1752,7 @@ fn elenco_aperte_di_recente_senza_leggere_il_registro() {
     assert_eq!(ids(&c), vec![a.clone(), b.clone()]);
     // eliminata definitivamente: sparisce anche la sua ultima apertura
     c.delete_patient(&a).unwrap();
-    c.purge_trash(PW, &[], &[a.clone()]).unwrap();
+    c.purge_trash(Some(PW), &[], &[a.clone()]).unwrap();
     let left: i64 = c
         .with_db(|db| Ok(db.conn().query_row("SELECT count(*) FROM patient_opened", [], |r| r.get(0)).unwrap()))
         .unwrap();
@@ -1938,4 +1938,63 @@ fn copia_completa_dell_archivio_e_segnale_di_disinstallazione() {
     fs::remove_dir_all(dir).ok();
     fs::remove_dir_all(out).ok();
     fs::remove_dir_all(restored).ok();
+}
+
+
+#[test]
+fn cestino_senza_password_e_svuotamento_automatico() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    assert_eq!(c.trash_settings().unwrap(), TrashSettingsDto { retention_days: None, require_password: true }, "di serie");
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let src = outdir(&dir);
+    let mut ids = Vec::new();
+    for n in 0..3 {
+        let f = src.join(format!("doc{n}.jpg"));
+        fs::write(&f, data(300 + n)).unwrap();
+        c.upload_documents(&pid, &items(&[s(&f)], "Altro"), |_, _| {}).unwrap();
+    }
+    for d in c.list_documents(&pid, None).unwrap() {
+        c.delete_document(&d.id).unwrap();
+        ids.push(d.id);
+    }
+
+    // cambiare le impostazioni chiede sempre la password; solo le scelte offerte
+    assert_eq!(code(c.set_trash_settings("sbagliata!!", Some(90), false)), ErrorCode::WrongPassword);
+    assert_eq!(code(c.set_trash_settings(PW, Some(7), true)), ErrorCode::InvalidInput);
+    assert_eq!(c.trash_settings().unwrap().require_password, true, "nulla cambiato");
+
+    // senza password: si elimina con la sola conferma
+    c.set_trash_settings(PW, None, false).unwrap();
+    assert_eq!(c.purge_trash(None, &[ids[0].clone()], &[]).unwrap().documents, 1);
+    // con password (di nuovo attiva): senza password non si elimina
+    c.set_trash_settings(PW, None, true).unwrap();
+    assert_eq!(code(c.purge_trash(None, &[ids[1].clone()], &[])), ErrorCode::WrongPassword);
+
+    // svuotamento automatico: solo ciò che è nel cestino da più giorni di quelli scelti
+    c.set_trash_settings(PW, Some(30), true).unwrap();
+    assert_eq!(c.maintenance().unwrap().auto_purged, 0, "tutto cestinato adesso");
+    let keys = c.storage.unlock(PW).unwrap();
+    {
+        let db = Db::open(&c.db_path, &keys, "t").unwrap();
+        db.conn()
+            .execute("UPDATE documents SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ','now','-40 days') WHERE id = ?1", rusqlite::params![ids[1]])
+            .unwrap();
+    }
+    let r = c.maintenance().unwrap();
+    assert_eq!(r.auto_purged, 1);
+    assert!(!dir.join("vault").join(format!("{}.enc", ids[1])).exists());
+    assert!(dir.join("vault").join(format!("{}.enc", ids[2])).exists(), "quello recente resta");
+    let details: Vec<String> = c
+        .with_db(|db| {
+            let mut st = db.conn().prepare("SELECT details FROM audit_log WHERE action = 'PURGE_FILE' ORDER BY id").unwrap();
+            Ok(st.query_map([], |r| r.get(0)).unwrap().collect::<Result<Vec<String>, _>>().unwrap())
+        })
+        .unwrap();
+    assert_eq!(details, vec!["manual=1", "auto=1"]);
+    // di nuovo "mai": non si elimina più nulla da solo
+    c.set_trash_settings(PW, None, true).unwrap();
+    assert_eq!(c.trash_settings().unwrap().retention_days, None);
+    fs::remove_dir_all(dir).ok();
+    fs::remove_dir_all(src).ok();
 }
