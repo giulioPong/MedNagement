@@ -60,6 +60,7 @@ pub struct PatientNoteDto {
     pub reason: String,
     pub body: String,
     pub next_visit_date: Option<String>,
+    pub teeth: Vec<u8>,
     pub document_ids: Vec<String>,
     pub created_at: String,
     pub updated_at: Option<String>,
@@ -74,6 +75,7 @@ impl From<crate::db::PatientNote> for PatientNoteDto {
             reason: n.reason,
             body: n.body,
             next_visit_date: n.next_visit_date,
+            teeth: n.teeth,
             document_ids: n.document_ids,
             created_at: n.created_at,
             updated_at: n.updated_at,
@@ -149,6 +151,9 @@ pub struct PatientDto {
     pub address: Option<String>,
     /// Anamnesi (vuota se mai compilata): arriva con la scheda, sotto lo stesso VIEW_PATIENT.
     pub anamnesis: AnamnesisDto,
+    /// Odontogramma: i denti con almeno una condizione.
+    pub chart: Vec<ToothDto>,
+    pub privacy: PrivacyDto,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -162,6 +167,7 @@ pub struct DocumentDto {
     pub size_bytes: u64,
     pub created_at: String,
     pub deleted_at: Option<String>,
+    pub teeth: Vec<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -198,6 +204,14 @@ pub struct TrashedDocumentDto {
 pub struct UploadedDto {
     pub id: String,
     pub name: String,
+}
+
+/// Un elemento da caricare (file o cartella, con tutto il contenuto) e la sua categoria.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadItem {
+    pub path: String,
+    pub category: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -241,6 +255,8 @@ pub struct PurgeResultDto {
 pub struct MaintenanceReport {
     /// File senza riga nel database spostati in quarantena.
     pub quarantined_files: u32,
+    /// Elementi eliminati dallo svuotamento automatico del cestino (schede e documenti).
+    pub auto_purged: u32,
     /// Interrotta dal blocco dell'archivio: riprende al prossimo sblocco.
     pub interrupted: bool,
     /// Un'altra manutenzione era già in corso: questa non ha fatto nulla.
@@ -252,6 +268,7 @@ impl From<DocumentRecord> for DocumentDto {
         Self {
             id: d.id, patient_id: d.patient_id, original_filename: d.original_filename, mime_type: d.mime_type,
             category_tag: d.category_tag, size_bytes: d.size_bytes, created_at: d.created_at, deleted_at: d.deleted_at,
+            teeth: d.teeth,
         }
     }
 }

@@ -6,12 +6,20 @@ import { DownloadIcon, TagBadge, TagPicker, TrashIcon } from "../components/DocT
 import { CopyValue } from "../components/CopyValue";
 import { AllergyBanner, AnamnesisPanel } from "../components/Anamnesis";
 import { ClinicalDiary } from "../components/ClinicalDiary";
+import { Odontogram } from "../components/Odontogram";
+import { FormSheet, PatientSheet, PrintArea } from "../components/Print";
+import { PrivacyPanel } from "../components/PrivacyPanel";
+import { TeethField } from "../components/TeethField";
+import { todayIso } from "../dates";
+import { DEFAULT_CONSENT, DEFAULT_PRIVACY, fillTemplate } from "../printTemplates";
+import { formatTeeth } from "../teeth";
 import {
   CATEGORY_TAGS,
   type CategoryTag,
   type CommandError,
   type DocumentInfo,
   type Patient,
+  type PatientNote,
   type PatientTab,
   type UploadReport,
 } from "../api/types";
@@ -20,10 +28,11 @@ import { DocumentViewer } from "../components/DocumentViewer";
 import { UploadDialog } from "../components/UploadDialog";
 import { useFileDrop } from "../components/useFileDrop";
 import { formatAge, formatBytes, formatDate } from "../format";
-import { savedPatientTab, savePatientTab } from "../preferences";
+import { savedPatientTab, savePatientTab, useStudioName } from "../preferences";
 
 const TABS: { id: PatientTab; label: string }[] = [
   { id: "overview", label: "Panoramica" },
+  { id: "chart", label: "Odontogramma" },
   { id: "diary", label: "Diario clinico" },
   { id: "documents", label: "Documenti" },
 ];
@@ -78,11 +87,24 @@ function kindOf(mime: string): string {
   return "File";
 }
 
-type Feedback = { tone: "info" | "warning" | "danger"; text: string; items?: string[]; undo?: () => void };
+type Feedback = {
+  tone: "info" | "warning" | "danger";
+  text: string;
+  items?: string[];
+  undo?: () => void;
+  /** Pulsante in più (es. "Carica il modulo firmato" dopo la stampa). */
+  action?: { label: string; run: () => void };
+};
+
+/** Cosa si sta stampando. */
+type Printing =
+  | { kind: "sheet"; notes: PatientNote[] | null }
+  | { kind: "consent" | "privacy"; text: string };
 
 /**
- * Scheda del paziente: intestazione fissa (nome, azioni, allergie) e tre tab: Panoramica
- * (dati e anamnesi), Diario clinico (visite) e Documenti. Si riapre sull'ultima tab usata.
+ * Scheda del paziente: intestazione fissa (nome, azioni, allergie) e quattro tab: Panoramica
+ * (dati, anamnesi, informativa privacy), Odontogramma, Diario clinico (visite) e Documenti.
+ * Si riapre sull'ultima tab usata. "Stampa" prepara scheda e moduli da firmare.
  * Aprirla registra VIEW_PATIENT (una volta ogni 5 minuti per paziente, lo decide Rust).
  */
 export function PatientScreen(props: {
@@ -101,6 +123,11 @@ export function PatientScreen(props: {
   const [viewer, setViewer] = useState<{ docs: DocumentInfo[]; index: number } | null>(null);
   const [tab, setTab] = useState<PatientTab>(savedPatientTab);
   const [pendingPaths, setPendingPaths] = useState<string[] | null>(null);
+  const [printMenu, setPrintMenu] = useState(false);
+  const [printing, setPrinting] = useState<Printing | null>(null);
+  const [printJob, setPrintJob] = useState(0);
+  const [teethEdit, setTeethEdit] = useState<{ id: string; teeth: number[] | null } | null>(null);
+  const studio = useStudioName();
   const savePath = useSafeSavePath();
   const overlayOpen = confirmDelete || viewer !== null || pendingPaths !== null || savePath.dialog !== null;
   const { hovering } = useFileDrop(patient !== null && !patient.inTrash && !overlayOpen, setPendingPaths);
@@ -167,6 +194,70 @@ export function PatientScreen(props: {
     const t = TABS[(next + TABS.length) % TABS.length].id;
     chooseTab(t);
     document.getElementById(`tab-${t}`)?.focus();
+  }
+
+  async function startPrint(kind: "sheet" | "sheet-diary" | "consent" | "privacy") {
+    if (!patient) return;
+    setPrintMenu(false);
+    setFeedback(null);
+    try {
+      if (kind === "sheet" || kind === "sheet-diary") {
+        setPrinting({ kind: "sheet", notes: kind === "sheet-diary" ? await api.listNotes(patient.id) : null });
+      } else {
+        const t = await api.getPrintTemplates();
+        const template = (kind === "consent" ? t.consent : t.privacy) ?? (kind === "consent" ? DEFAULT_CONSENT : DEFAULT_PRIVACY);
+        setPrinting({ kind, text: fillTemplate(template, patient, studio) });
+        const what = kind === "consent" ? "il consenso informato" : "l'informativa privacy";
+        setFeedback({
+          tone: "info",
+          text: `Quando ${what} è firmato, scansionalo (o fotografalo) e caricalo nella scheda.`,
+          action: { label: "Carica il modulo firmato", run: () => void uploadSigned(kind) },
+        });
+      }
+      setPrintJob((j) => j + 1);
+    } catch (e) {
+      setFeedback({ tone: "danger", text: (e as CommandError).message });
+    }
+  }
+
+  /** Scansione del modulo firmato: va tra i documenti (categoria Consenso); l'informativa si registra. */
+  async function uploadSigned(kind: "consent" | "privacy") {
+    if (!patient) return;
+    const paths = await pickFiles();
+    if (paths.length === 0) return;
+    setFeedback(null);
+    try {
+      const r = await api.uploadDocuments(patient.id, paths.map((path) => ({ path, category: "Consenso" as const })));
+      if (r.uploaded.length === 0) {
+        setFeedback({ tone: "danger", text: "Il modulo non è stato caricato.", items: r.failed.map((f) => `${f.name}: ${f.message}`) });
+        return;
+      }
+      if (kind === "privacy") {
+        const privacy = await api.setPrivacy(patient.id, todayIso(), r.uploaded[0].id);
+        setPatient((p) => (p ? { ...p, privacy } : p));
+      }
+      setDocs(await api.listDocuments(patient.id));
+      setFeedback({
+        tone: "info",
+        text:
+          kind === "privacy"
+            ? `Informativa firmata caricata e registrata con la data di oggi (${formatDate(todayIso())}).`
+            : "Consenso firmato caricato tra i documenti (categoria Consenso).",
+      });
+    } catch (e) {
+      setFeedback({ tone: "danger", text: (e as CommandError).message });
+    }
+  }
+
+  async function saveDocTeeth() {
+    if (!teethEdit || teethEdit.teeth === null) return;
+    try {
+      const teeth = await api.setDocumentTeeth(teethEdit.id, teethEdit.teeth);
+      setDocs((x) => x.map((d) => (d.id === teethEdit.id ? { ...d, teeth } : d)));
+      setTeethEdit(null);
+    } catch (e) {
+      setFeedback({ tone: "danger", text: (e as CommandError).message });
+    }
   }
 
   async function exportZip() {
@@ -338,6 +429,27 @@ export function PatientScreen(props: {
             <button type="button" className="button" onClick={() => props.onEdit(patient)}>
               Modifica dati
             </button>
+            <span className="print-menu-wrap">
+              <button type="button" className="button" aria-haspopup="menu" aria-expanded={printMenu} onClick={() => setPrintMenu((m) => !m)}>
+                Stampa ▾
+              </button>
+              {printMenu && (
+                <span className="print-menu" role="menu">
+                  <button type="button" role="menuitem" onClick={() => startPrint("sheet")}>
+                    Scheda del paziente
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => startPrint("sheet-diary")}>
+                    Scheda con il diario clinico
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => startPrint("consent")}>
+                    Consenso informato
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => startPrint("privacy")}>
+                    Informativa privacy
+                  </button>
+                </span>
+              )}
+            </span>
             <button
               type="button"
               className="button"
@@ -373,6 +485,11 @@ export function PatientScreen(props: {
             {feedback.undo && (
               <button type="button" className="button small" onClick={feedback.undo}>
                 Annulla
+              </button>
+            )}
+            {feedback.action && (
+              <button type="button" className="button small primary" onClick={feedback.action.run}>
+                {feedback.action.label}
               </button>
             )}
             <button type="button" className="button quiet small" onClick={() => setFeedback(null)}>
@@ -441,6 +558,29 @@ export function PatientScreen(props: {
             value={patient.anamnesis}
             readOnly={patient.inTrash}
             onSaved={(a) => setPatient((p) => (p ? { ...p, anamnesis: a } : p))}
+          />
+          <PrivacyPanel
+            patient={patient}
+            docs={docs}
+            readOnly={patient.inTrash}
+            onChanged={(privacy) => setPatient((p) => (p ? { ...p, privacy } : p))}
+            onPrint={() => void startPrint("privacy")}
+            onUploadSigned={() => void uploadSigned("privacy")}
+            onOpenDocument={(d) => setViewer({ docs: [d], index: 0 })}
+          />
+        </div>
+      )}
+
+      {tab === "chart" && (
+        <div className="tab-panel" role="tabpanel" id="panel-chart" aria-labelledby="tab-chart">
+          <Odontogram
+            key={patient.id}
+            patientId={patient.id}
+            chart={patient.chart}
+            readOnly={patient.inTrash}
+            docs={docs}
+            onChartChange={(chart) => setPatient((p) => (p ? { ...p, chart } : p))}
+            onOpenDocuments={(list, index) => setViewer({ docs: list, index })}
           />
         </div>
       )}
@@ -519,6 +659,7 @@ export function PatientScreen(props: {
                     <span className="doc-name">{d.originalFilename}</span>
                     <span className="doc-meta">
                       {kindOf(d.mimeType)}, {formatBytes(d.sizeBytes)}, aggiunto il {formatDate(d.createdAt)}
+                      {d.teeth.length > 0 && <>, denti {formatTeeth(d.teeth)}</>}
                     </span>
                   </button>
                   {patient.inTrash && (
@@ -533,6 +674,15 @@ export function PatientScreen(props: {
                         label={`Categoria di ${d.originalFilename}`}
                         onChange={(t) => changeCategory(d, t)}
                       />
+                      <button
+                        type="button"
+                        className="button small"
+                        onClick={() => setTeethEdit(teethEdit?.id === d.id ? null : { id: d.id, teeth: d.teeth })}
+                        aria-expanded={teethEdit?.id === d.id}
+                        title="Denti a cui si riferisce il documento"
+                      >
+                        Denti
+                      </button>
                       <button
                         type="button"
                         className="icon-button"
@@ -553,6 +703,25 @@ export function PatientScreen(props: {
                         <TrashIcon />
                       </button>
                     </div>
+                  )}
+                  {teethEdit?.id === d.id && (
+                    <form
+                      className="doc-teeth"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void saveDocTeeth();
+                      }}
+                    >
+                      <TeethField id={`doc-teeth-${d.id}`} value={d.teeth} onChange={(t) => setTeethEdit({ id: d.id, teeth: t })} />
+                      <span className="row">
+                        <button type="submit" className="button primary small" disabled={teethEdit.teeth === null}>
+                          Salva
+                        </button>
+                        <button type="button" className="button quiet small" onClick={() => setTeethEdit(null)}>
+                          Annulla
+                        </button>
+                      </span>
+                    </form>
                   )}
                 </li>
               ))}
@@ -580,6 +749,16 @@ export function PatientScreen(props: {
           onDone={uploaded}
           onCancel={() => setPendingPaths(null)}
         />
+      )}
+
+      {printing && (
+        <PrintArea job={printJob}>
+          {printing.kind === "sheet" ? (
+            <PatientSheet studio={studio} patient={patient} notes={printing.notes} docs={docs} />
+          ) : (
+            <FormSheet studio={studio} title={printing.kind === "consent" ? "Consenso informato" : "Informativa privacy"} text={printing.text} />
+          )}
+        </PrintArea>
       )}
 
       {viewer && viewer.docs[viewer.index] && (

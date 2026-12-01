@@ -39,7 +39,7 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
@@ -54,11 +54,21 @@ mod audit;
 mod import;
 mod preferences;
 mod system;
+mod uninstall;
+mod backup_config;
+mod restore;
+mod dental;
+mod trash_settings;
 
 pub use dto::*;
 pub use error::*;
 pub use preferences::*;
 pub use system::*;
+pub use uninstall::*;
+pub use backup_config::*;
+pub use restore::*;
+pub use dental::*;
+pub use trash_settings::*;
 use throttle::*;
 use util::*;
 
@@ -115,6 +125,8 @@ pub struct AppCore {
     view_audit_interval: Duration,
     /// Esito dell'ultima verifica della catena dell'audit (sblocco o "Verifica ora").
     audit_check: Mutex<Option<AuditStatusDto>>,
+    /// Preferenza `lock_on_session_events`, letta dal watcher di Win+L e sospensione.
+    lock_on_session: AtomicBool,
 }
 
 struct OpGuard<'a>(&'a AppCore);
@@ -148,6 +160,7 @@ impl AppCore {
             viewer_limit: MAX_VIEWER_BYTES,
             view_audit_interval: VIEW_AUDIT_INTERVAL,
             audit_check: Mutex::new(None),
+            lock_on_session: AtomicBool::new(true),
         })
     }
 

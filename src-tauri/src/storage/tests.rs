@@ -319,7 +319,9 @@ fn export_zip_scheda_completa_anche_senza_documenti() {
         &AnamnesisFields { allergies: "Allergia alla penicillina", conditions: "Ipertensione", medications: "Ramipril", clinical_notes: "Protesi superiore" },
     )
     .unwrap();
-    db.add_note(&pid, &NoteFields { visit_date: "2026-01-10", reason: "Prima visita", body: "Prima visita: carie 36", next_visit_date: Some("2026-07-10"), ..Default::default() }).unwrap();
+    db.add_note(&pid, &NoteFields { visit_date: "2026-01-10", reason: "Prima visita", body: "Prima visita: carie 36", next_visit_date: Some("2026-07-10"), teeth: &[36], ..Default::default() }).unwrap();
+    db.set_tooth(&pid, 36, &["impianto"]).unwrap();
+    db.set_privacy(&pid, Some("2026-03-01"), None).unwrap();
     db.add_note(&pid, &NoteFields { visit_date: "2026-02-01", body: "Controllo dopo 6 mesi", ..Default::default() }).unwrap();
     let dest = dir.join("scheda.zip");
     assert_eq!(st.export_patient_zip(&db, &keys, &pid, &dest).unwrap(), ExportReport { documents: 0, plain_bytes: 0 });
@@ -330,13 +332,17 @@ fn export_zip_scheda_completa_anche_senza_documenti() {
         "Bianchi", "Luca", "02/01/1975", "BNCLCU75A02H501X", "333 1234567", "luca@example.it", "Via Roma 1, Città",
         "Allergia alla penicillina", "Ipertensione", "Ramipril", "Protesi superiore", "DIARIO CLINICO (2",
         "Visita del 10/01/2026 — Prima visita", "Prima visita: carie 36", "Richiamo: 10/07/2026", "Controllo dopo 6 mesi",
-        "Nessun documento.",
+        "Nessun documento.", "Informativa privacy: firmata il 01/03/2026", "ODONTOGRAMMA", "36: impianto", "Denti: 36",
     ] {
         assert!(txt.contains(want), "manca {want:?}");
     }
     let json: serde_json::Value = serde_json::from_slice(&entries[1].1).unwrap();
     assert_eq!(json["patient"]["fiscalCode"], "BNCLCU75A02H501X");
-    assert_eq!(json["version"], 2);
+    assert_eq!(json["version"], 3);
+    assert_eq!(json["dentalChart"][0]["tooth"], 36);
+    assert_eq!(json["dentalChart"][0]["conditions"][0], "impianto");
+    assert_eq!(json["patient"]["privacySignedOn"], "2026-03-01");
+    assert_eq!(json["clinicalDiary"][1]["teeth"][0], 36);
     assert_eq!(json["anamnesis"]["allergies"], "Allergia alla penicillina");
     assert_eq!(json["anamnesis"]["medications"], "Ramipril");
     assert_eq!(json["clinicalDiary"].as_array().unwrap().len(), 2);

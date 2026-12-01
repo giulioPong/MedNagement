@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/commands";
-import type { CommandError, PatientHit, PurgeResult, Trash, TrashedDocument, TrashedPatient } from "../api/types";
+import type { CommandError, PatientHit, PurgeResult, Trash, TrashedDocument, TrashedPatient, TrashSettings } from "../api/types";
 import { PurgeDialog } from "../components/PurgeDialog";
 import { formatBytes, formatDate } from "../format";
 
@@ -48,10 +48,12 @@ export function TrashScreen({ onOpenPatient }: { onOpenPatient: (id: string) => 
   const [purge, setPurge] = useState<PurgeTarget | null>(null);
   const [purgeBusy, setPurgeBusy] = useState(false);
   const [purgeError, setPurgeError] = useState<string | null>(null);
+  const [settings, setSettings] = useState<TrashSettings | null>(null);
 
   const load = useCallback(async () => {
     try {
       setTrash(await api.listTrash());
+      setSettings(await api.getTrashSettings().catch(() => null));
       setError(null);
     } catch (e) {
       setError((e as CommandError).message);
@@ -117,7 +119,7 @@ export function TrashScreen({ onOpenPatient }: { onOpenPatient: (id: string) => 
     setPurge(target);
   }
 
-  async function confirmPurge(password: string) {
+  async function confirmPurge(password: string | null) {
     if (!purge) return;
     setPurgeBusy(true);
     setPurgeError(null);
@@ -158,8 +160,9 @@ export function TrashScreen({ onOpenPatient }: { onOpenPatient: (id: string) => 
     <section className="trash">
       <h1>Cestino</h1>
       <p className="lead">
-        Quello che sposti nel cestino resta qui finché non decidi tu, e si può ripristinare in qualsiasi momento. Nulla viene
-        eliminato da solo: la documentazione clinica va conservata per anni.
+        {settings?.retentionDays
+          ? `Quello che sposti nel cestino si può ripristinare in qualsiasi momento, ma dopo ${settings.retentionDays === 365 ? "1 anno" : `${settings.retentionDays} giorni`} viene eliminato da solo (Impostazioni → Cestino).`
+          : "Quello che sposti nel cestino resta qui finché non decidi tu, e si può ripristinare in qualsiasi momento. Nulla viene eliminato da solo: la documentazione clinica va conservata per anni."}
       </p>
       {!empty && (
         <p>
@@ -301,6 +304,7 @@ export function TrashScreen({ onOpenPatient }: { onOpenPatient: (id: string) => 
           busy={purgeBusy}
           error={purgeError}
           onConfirm={confirmPurge}
+          requirePassword={settings?.requirePassword ?? true}
           onCancel={() => setPurge(null)}
         >
           <PurgeList target={purge} />

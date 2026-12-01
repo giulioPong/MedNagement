@@ -8,6 +8,9 @@ import { useSession } from "../session/SessionContext";
 import { ExportLogsBlock, QuarantineBlock, SystemInfoBlock, VerifyArchiveBlock } from "./settings/AdvancedBlocks";
 import { PreferencesBlock, StudioBlock } from "./settings/SecurityBlocks";
 import { AuditStatusBlock, BackupStatusBlock } from "./settings/StatusBlocks";
+import { UninstallBlock } from "./settings/UninstallBlock";
+import { TemplatesBlock } from "./settings/TemplatesBlock";
+import { TrashSettingsBlock } from "./settings/TrashSettingsBlock";
 import { UpdatesBlock } from "./settings/UpdatesBlock";
 
 const MIN_CHARS = 10;
@@ -244,6 +247,8 @@ export function SettingsScreen({ onOpenPatient, onImport }: { onOpenPatient: (id
       <ChangePassword />
       <RecoveryKey />
       <PreferencesBlock />
+      <TrashSettingsBlock />
+      <TemplatesBlock />
       <AuditExport />
       <UpdatesBlock />
       <ImportBlock onImport={onImport} />
@@ -257,6 +262,7 @@ export function SettingsScreen({ onOpenPatient, onImport }: { onOpenPatient: (id
         <ExportLogsBlock />
         <SystemInfoBlock />
       </details>
+      <UninstallBlock />
     </section>
   );
 }

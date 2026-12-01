@@ -127,6 +127,8 @@ impl AppCore {
         let s = g.as_mut().ok_or_else(CommandError::locked)?;
         let p = s.db.get_patient(id)?;
         let anamnesis = s.db.get_anamnesis(&p.id)?;
+        let chart = s.db.dental_chart(&p.id)?;
+        let privacy = s.db.privacy(&p.id)?;
         let now = Instant::now();
         let recent = s.views.get(&p.id).is_some_and(|t| now.duration_since(*t) < self.view_audit_interval);
         if !recent {
@@ -141,6 +143,7 @@ impl AppCore {
             id: p.id, first_name: p.first_name, last_name: p.last_name, birth_date: p.birth_date,
             fiscal_code: p.fiscal_code, created_at: p.created_at, in_trash: p.deleted_at.is_some(),
             phone: p.phone, email: p.email, address: p.address, anamnesis: anamnesis.into(),
+            chart: chart.into_iter().map(Into::into).collect(), privacy: privacy.into(),
         })
     }
 

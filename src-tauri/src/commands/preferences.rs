@@ -37,6 +37,7 @@ pub enum Theme {
 pub enum PatientTab {
     #[default]
     Overview,
+    Chart,
     Diary,
     Documents,
 }
@@ -54,11 +55,14 @@ pub struct Preferences {
     pub studio_name: String,
     /// Tab della scheda del paziente aperta all'ingresso.
     pub patient_tab: PatientTab,
+    /// Blocco con Win+L, blocco dello schermo e sospensione (di serie sì). Se no, l'archivio
+    /// si chiude solo a mano, per inattività (se impostata) o allo spegnimento.
+    pub lock_on_session_events: bool,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
-        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal, check_updates_on_start: true, theme: Theme::Dark, studio_name: String::new(), patient_tab: PatientTab::Overview }
+        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal, check_updates_on_start: true, theme: Theme::Dark, studio_name: String::new(), patient_tab: PatientTab::Overview, lock_on_session_events: true }
     }
 }
 
@@ -94,7 +98,13 @@ impl AppCore {
     pub fn with_saved_preferences(self) -> Self {
         let p = Preferences::load(&self.preferences_path());
         self.keystore.set_idle_timeout(p.idle_timeout());
+        self.lock_on_session.store(p.lock_on_session_events, Ordering::SeqCst);
         self
+    }
+
+    /// Win+L, blocco dello schermo e sospensione chiudono l'archivio? (preferenza)
+    pub fn locks_on_session_events(&self) -> bool {
+        self.lock_on_session.load(Ordering::SeqCst)
     }
 
     /// Leggibili anche ad archivio bloccato: la dimensione del testo vale anche per la
@@ -117,6 +127,7 @@ impl AppCore {
         write_replace_synced(&self.preferences_path(), &json)
             .map_err(|_| CommandError::new(ErrorCode::IoError, "Non è stato possibile salvare le preferenze."))?;
         self.keystore.set_idle_timeout(p.idle_timeout());
+        self.lock_on_session.store(p.lock_on_session_events, Ordering::SeqCst);
         Ok(p)
     }
 }

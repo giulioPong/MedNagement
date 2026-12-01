@@ -1,0 +1,106 @@
+import { useState } from "react";
+import { api } from "../api/commands";
+import type { CommandError, DocumentInfo, Patient, Privacy } from "../api/types";
+import { todayIso } from "../dates";
+import { formatDate } from "../format";
+import { DateField } from "./DateField";
+
+/**
+ * Informativa privacy firmata: data e documento (la scansione del modulo). In un controllo
+ * GDPR va dimostrata per ogni paziente. Stampa del modulo già compilato e caricamento della
+ * copia firmata con un clic; si può anche registrare solo la data (modulo cartaceo altrove).
+ */
+export function PrivacyPanel(props: {
+  patient: Patient;
+  docs: DocumentInfo[];
+  readOnly: boolean;
+  onChanged: (p: Privacy) => void;
+  onPrint: () => void;
+  onUploadSigned: () => void;
+  onOpenDocument: (d: DocumentInfo) => void;
+}) {
+  const pr = props.patient.privacy;
+  const [dateOnly, setDateOnly] = useState<string | null | "">(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const doc = pr.documentId ? props.docs.find((d) => d.id === pr.documentId) : undefined;
+
+  async function save(signedOn: string | null, documentId: string | null) {
+    setBusy(true);
+    setError(null);
+    try {
+      props.onChanged(await api.setPrivacy(props.patient.id, signedOn, documentId));
+      setDateOnly(null);
+    } catch (e) {
+      setError((e as CommandError).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="privacy-panel" aria-labelledby="privacy-title">
+      <div className="section-head">
+        <h2 id="privacy-title">Informativa privacy</h2>
+      </div>
+      {pr.signedOn ? (
+        <p className="status-badge ok">
+          <span aria-hidden="true">✓</span> Firmata il {formatDate(pr.signedOn)}
+          {doc && (
+            <>
+              {" · "}
+              <button type="button" className="linked-doc" onClick={() => props.onOpenDocument(doc)}>
+                {doc.originalFilename}
+              </button>
+            </>
+          )}
+          {!doc && <span className="hint"> (modulo firmato non caricato)</span>}
+        </p>
+      ) : (
+        <p className="callout warning">Non registrata: stampa l'informativa, falla firmare e caricala qui.</p>
+      )}
+
+      {!props.readOnly && dateOnly === null && (
+        <div className="row">
+          <button type="button" className="button" onClick={props.onPrint} disabled={busy}>
+            Stampa l'informativa
+          </button>
+          <button type="button" className={pr.signedOn ? "button" : "button primary"} onClick={props.onUploadSigned} disabled={busy}>
+            Carica l'informativa firmata
+          </button>
+          <button type="button" className="button quiet" onClick={() => setDateOnly(pr.signedOn ?? todayIso())} disabled={busy}>
+            {pr.signedOn ? "Cambia la data" : "Registra solo la data"}
+          </button>
+          {pr.signedOn && (
+            <button type="button" className="button quiet danger-text" onClick={() => save(null, null)} disabled={busy}>
+              Togli
+            </button>
+          )}
+        </div>
+      )}
+      {dateOnly !== null && (
+        <div className="privacy-date">
+          <DateField id="privacy-date" label="Data della firma" value={dateOnly ?? ""} onChange={setDateOnly} />
+          <div className="row">
+            <button
+              type="button"
+              className="button primary"
+              disabled={busy || !dateOnly}
+              onClick={() => dateOnly && save(dateOnly, pr.documentId)}
+            >
+              Salva
+            </button>
+            <button type="button" className="button quiet" onClick={() => setDateOnly(null)} disabled={busy}>
+              Annulla
+            </button>
+          </div>
+        </div>
+      )}
+      {error && (
+        <p className="callout danger" role="alert">
+          {error}
+        </p>
+      )}
+    </section>
+  );
+}

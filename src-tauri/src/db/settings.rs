@@ -6,7 +6,13 @@ use super::*;
 /// Secondi dal 1970 dell'ultimo controllo completo riuscito della catena del registro.
 pub const SETTING_AUDIT_FULL_CHECK_AT: &str = "audit_full_check_at";
 
-const KNOWN_SETTINGS: &[&str] = &[SETTING_AUDIT_FULL_CHECK_AT];
+/// Giorni dopo cui il cestino si svuota da solo (manutenzione all'apertura). Assente = mai.
+pub const SETTING_TRASH_RETENTION_DAYS: &str = "trash_retention_days";
+
+/// `0` = per eliminare definitivamente dal cestino non serve la password. Assente = serve.
+pub const SETTING_TRASH_PURGE_PASSWORD: &str = "trash_purge_password";
+
+const KNOWN_SETTINGS: &[&str] = &[SETTING_AUDIT_FULL_CHECK_AT, SETTING_TRASH_RETENTION_DAYS, SETTING_TRASH_PURGE_PASSWORD];
 
 impl Db {
     /// Versione dello schema (`user_version`): 2 dopo MIGRATION_V2.
@@ -39,4 +45,15 @@ impl Db {
         })
     }
 
+
+    /// Svuotamento automatico del cestino: giorni, `None` = mai. Valore illeggibile = mai
+    /// (nel dubbio non si cancella niente).
+    pub fn trash_retention_days(&self) -> Result<Option<u32>> {
+        Ok(self.get_setting(SETTING_TRASH_RETENTION_DAYS)?.and_then(|v| v.parse::<u32>().ok()).filter(|d| *d >= 1))
+    }
+
+    /// Serve la password per eliminare definitivamente? Di serie sì; solo `0` la toglie.
+    pub fn trash_purge_needs_password(&self) -> Result<bool> {
+        Ok(self.get_setting(SETTING_TRASH_PURGE_PASSWORD)?.as_deref() != Some("0"))
+    }
 }

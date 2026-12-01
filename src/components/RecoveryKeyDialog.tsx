@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { printPage } from "../print";
 import { formatDate } from "../format";
 import { todayIso } from "../dates";
 
@@ -39,7 +40,7 @@ export function RecoveryKeyDialog({ recoveryKey, onConfirm }: { recoveryKey: str
         </p>
       </div>
       <div className="no-print">
-        <button type="button" className="button" onClick={() => window.print()}>
+        <button type="button" className="button" onClick={() => printPage("recovery")}>
           Stampa il foglio
         </button>
         <label className="confirm-check">

@@ -32,11 +32,13 @@ In uno studio dentistico le radiografie finiscono spesso in cartelle sparse, i c
 | | |
 |---|---|
 | 🗂️ **Schede dei pazienti** | Elenco ordinabile (più recenti, aperte di recente, cognome, età) e ricerca istantanea per cognome, nome o codice fiscale. Ogni scheda ha tre sezioni: **Panoramica** (dati anagrafici, recapiti che si copiano con un clic, anamnesi con allergie, patologie, terapie e note cliniche), **Diario clinico** e **Documenti**, e si riapre sull'ultima consultata. Le allergie restano in evidenza in rosso in cima alla scheda. |
-| 🦷 **Visite e richiami** | Il diario clinico raccoglie le visite: data, motivo, note, documenti collegati (si aprono con un clic) e data del richiamo. La pagina iniziale mostra i richiami scaduti da poco o in arrivo entro un mese. |
+| 🦷 **Odontogramma** | Schema dei denti (FDI, anche decidui) con lo stato di ognuno: carie, otturazione, devitalizzato, corona, ponte, impianto, da estrarre, mancante. Visite e documenti indicano i denti a cui si riferiscono e dal dente si ritrovano. |
+| 🖨️ **Stampa e moduli** | Scheda del paziente (anche con il diario) e moduli già compilati: consenso informato e informativa privacy, con testi modificabili nelle Impostazioni. Si stampano o si salvano in PDF; la copia firmata si carica con un clic. L'informativa firmata (data e documento) resta registrata nella scheda. |
+| 📅 **Visite e richiami** | Il diario clinico raccoglie le visite: data, motivo, note, documenti collegati (si aprono con un clic) e data del richiamo. La pagina iniziale mostra i richiami scaduti da poco o in arrivo entro un mese. |
 | 🩻 **Documenti** | Trascina file o intere cartelle nella scheda. Categorie colorate: Panoramica, Endorale, Scan 3D, Foto, Consenso, Preventivo, Certificato, Referto, Documenti cartacei, Altro. Ordinamento per data, nome, categoria o dimensione. |
 | 🔍 **Anteprima** | Visualizzatore a tutto schermo, a fondo scuro come un negatoscopio: zoom, negativo, luminosità, contrasto. JPEG, PNG, WebP, GIF, BMP, PDF e anche **TIFF e DICOM**, convertiti al volo in memoria (finestra DICOM, MONOCHROME1, TIFF a 16 bit). |
 | 📦 **Importazione dello storico** | Importazione guidata di un archivio esistente organizzato in cartelle, con anteprima prima di scrivere e senza doppioni se la si ripete. |
-| 🗑️ **Cestino** | Tutto si ripristina in qualsiasi momento. Nulla si elimina da solo: la documentazione clinica va conservata per anni. L'eliminazione definitiva è manuale, con conferma e password. |
+| 🗑️ **Cestino** | Tutto si ripristina in qualsiasi momento. Di serie nulla si elimina da solo (la documentazione clinica va conservata per anni) e l'eliminazione definitiva chiede conferma e password. Nelle Impostazioni si può attivare lo svuotamento automatico (dopo 30 giorni – 1 anno) e togliere la password, confermando con la password stessa. |
 | 📤 **Esportazione** | ZIP di un paziente con la scheda completa (anagrafica, anamnesi, diario clinico, in testo e JSON) e tutti i documenti, per le richieste di accesso e portabilità dei dati (GDPR, artt. 15 e 20). La finestra propone la cartella Download e avvisa se quella scelta è sincronizzata con OneDrive, Dropbox o Google Drive. |
 | 📋 **Registro degli accessi** | Ogni apertura, modifica ed esportazione è registrata ed esportabile in CSV per Excel. Il registro contiene solo identificativi, mai nomi. |
 | 🔄 **Aggiornamenti** | Controllo dopo lo sblocco, installazione solo su clic. Ogni aggiornamento è firmato: se la firma non corrisponde viene scartato. |
@@ -67,7 +69,7 @@ flowchart LR
     CORE --> ST["vault/<br/>documenti .enc"]
     CORE --> AU["Registro accessi<br/>catena HMAC"]
     WIN["Win+L / sospensione"] -.-> CORE
-    BK["--backup-db<br/>attività pianificata"] -.-> DB
+    BK["--backup<br/>attività pianificata"] -.-> DB
 ```
 
 L'interfaccia non legge mai i file: passa a Rust solo percorsi e identificativi. Rust apre, cifra e decifra in streaming, così anche file da gigabyte non passano dalla WebView.
@@ -86,7 +88,8 @@ src-tauri/src/
   storage/                cartella vault, upload, esportazione, verifica, quarantena
   preview.rs              conversione TIFF e DICOM in PNG
   session_watcher.rs      blocco con Win+L e sospensione
-  backup.rs               cartella dati, istanza unica, --backup-db
+  backup.rs               cartella dati, istanza unica, --backup e --backup-db
+  scheduled_task.rs       attività pianificata di Windows per il backup notturno
   logging.rs              log diagnostici a rotazione
 ```
 
@@ -107,22 +110,20 @@ logs\                     log diagnostici, un file al giorno, 30 giorni
 
 ## Backup notturno
 
-L'app non fa il backup da sola su un disco esterno: lo fa un'attività pianificata di Windows con [restic](https://restic.net). Prima si prepara una copia coerente del database, poi restic copia snapshot e documenti.
+Si attiva da solo alla prima apertura dell'archivio: cartella dell'utente di Windows (`C:\Users\<nome>\MedNagement-backup`, non Documenti, spesso sincronizzata con OneDrive) alle 19:00, con un primo backup subito. Da **Impostazioni → Backup** si cambiano cartella (meglio un disco esterno sempre collegato) e ora, o lo si disattiva (e l'app non lo riattiva da sola). L'app crea un'attività pianificata di Windows con l'utente attuale, senza privilegi di amministratore né password salvate. Se a quell'ora il computer è spento, il backup parte appena si riaccende. "Esegui backup adesso" fa la stessa copia subito.
 
-`--backup-db` non chiede password: il database è già cifrato. Se l'app è chiusa copia il database tenendo il lock di istanza (l'app non può partire nel frattempo); se l'app è aperta usa il suo ultimo snapshot.
+Il backup va in `<cartella>\MedNagement-backup\`, con la stessa struttura della cartella dei dati e tutto cifrato:
 
-```powershell
-$data = "$env:APPDATA\com.p0ng.mednagement"
-$exe  = "$env:LOCALAPPDATA\MedNagement\mednagement.exe"
-# l'eseguibile di release non ha console: PowerShell deve aspettarlo esplicitamente
-$p = Start-Process -Wait -PassThru -FilePath $exe -ArgumentList "--backup-db", "`"$data\backup-staging`""
-if ($p.ExitCode -ne 0) { exit $p.ExitCode }   # motivo in backup-staging\backup-db.log
-restic backup "$data\backup-staging" "$data\vault" --exclude "$data\vault\tmp"
+```
+gestionale.db, audit.checkpoint   copia coerente del database (con l'app aperta: il suo ultimo snapshot)
+vault\                            chiavi avvolte e documenti .enc (si copiano solo i nuovi)
+storico\AAAA-MM-GG\               il database degli ultimi 7 giorni
+LEGGIMI.txt                       come rimetterlo in uso
 ```
 
-Codici di uscita: `0` riuscito, `1` backup non eseguito (vedi `backup-db.log`), `2` argomenti non validi. Con `--data-dir <cartella>` se la cartella dati è altrove. L'esito compare in **Impostazioni → Backup**, con un allarme rosso se l'ultimo è fallito o ha più di 48 ore.
+Non serve la password: si copiano file già cifrati. L'attività avvia `mednagement.exe --backup "<cartella>"` (codici di uscita: `0` riuscito, `1` non eseguito, `2` argomenti non validi; `--data-dir` se la cartella dei dati è altrove). L'esito compare in **Impostazioni → Backup**, con un allarme rosso se l'ultimo è fallito o ha più di 48 ore; "Verifica che si riapra" apre la copia in una cartella di prova, come un ripristino, senza toccare l'archivio in uso. Resta anche `--backup-db <cartella>`, che copia il solo database.
 
-**Ripristino**: rimetti `vault\`, poi copia `backup-staging\gestionale.db` in `gestionale.db` e `backup-staging\audit.checkpoint` in `vault\audit.checkpoint`. Prendi sempre il checkpoint dallo staging, non da `vault\`: deve corrispondere allo snapshot. Dopo il ripristino, **Impostazioni → Avanzate → Verifica completa** controlla ogni documento.
+**Ripristino**: nella schermata della password, **Ripristina da una copia**, scegliendo la cartella del backup (o il disco) oppure lo ZIP completo salvato dalle Impostazioni o prima di disinstallare. La copia si controlla con la sua password; poi prende il posto dell'archivio attuale, che non viene cancellato ma messo da parte in `archivio-sostituito-<data>\` nella cartella dei dati.
 
 ## Sviluppo
 

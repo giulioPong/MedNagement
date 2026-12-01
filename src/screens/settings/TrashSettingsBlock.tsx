@@ -1,0 +1,128 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { api } from "../../api/commands";
+import type { CommandError, TrashSettings } from "../../api/types";
+
+/** Come `TRASH_RETENTION_CHOICES` in Rust. */
+const RETENTION_CHOICES = [30, 60, 90, 180, 365] as const;
+
+const retentionLabel = (d: number) => (d === 365 ? "1 anno" : `${d} giorni`);
+
+/**
+ * Cestino: svuotamento automatico (di serie mai) e password per eliminare definitivamente
+ * (di serie sì). Cambiarli chiede la password dell'archivio: sono le uniche impostazioni che
+ * permettono di perdere documenti clinici.
+ */
+export function TrashSettingsBlock() {
+  const [saved, setSaved] = useState<TrashSettings | null>(null);
+  const [retention, setRetention] = useState<number | null>(null);
+  const [requirePassword, setRequirePassword] = useState(true);
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.getTrashSettings().then(
+      (s) => {
+        setSaved(s);
+        setRetention(s.retentionDays);
+        setRequirePassword(s.requirePassword);
+      },
+      (e: CommandError) => setError(e.message),
+    );
+  }, []);
+
+  const changed = saved !== null && (saved.retentionDays !== retention || saved.requirePassword !== requirePassword);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (!changed || !password || busy) return;
+    setBusy(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const s = await api.setTrashSettings(password, retention, requirePassword);
+      setSaved(s);
+      setPassword("");
+      setMessage("Impostazioni del cestino salvate.");
+    } catch (err) {
+      setError((err as CommandError).message);
+      setPassword("");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!saved && !error) return null;
+  return (
+    <section className="settings-block" aria-labelledby="trash-settings-title">
+      <h2 id="trash-settings-title">Cestino</h2>
+      <form className="trash-settings" onSubmit={save} noValidate>
+        <fieldset className="choice-group">
+          <legend>Svuotamento automatico</legend>
+          <p className="hint">Quello che resta nel cestino più a lungo viene eliminato da solo, all'apertura dell'archivio.</p>
+          <div className="choices">
+            {[null, ...RETENTION_CHOICES].map((d) => (
+              <label key={d ?? "mai"} className={`choice${retention === d ? " selected" : ""}`}>
+                <input type="radio" name="retention" checked={retention === d} onChange={() => setRetention(d)} disabled={busy} />
+                {d === null ? "Mai" : `Dopo ${retentionLabel(d)}`}
+              </label>
+            ))}
+          </div>
+          {retention !== null && (
+            <p className="callout warning">
+              Schede e documenti nel cestino da più di {retentionLabel(retention)} verranno eliminati definitivamente, senza
+              chiedere. La documentazione clinica va conservata per almeno 10 anni: sposta nel cestino solo ciò che è stato
+              caricato per errore o è un doppione.
+            </p>
+          )}
+        </fieldset>
+
+        <label className="check-inline">
+          <input type="checkbox" checked={requirePassword} onChange={(e) => setRequirePassword(e.target.checked)} disabled={busy} />
+          Chiedi la password per eliminare definitivamente dal cestino
+        </label>
+        {!requirePassword && (
+          <p className="callout warning">
+            Senza password basta confermare: chiunque usi il computer con l'archivio aperto può eliminare documenti per
+            sempre.
+          </p>
+        )}
+
+        {changed && (
+          <div className="field">
+            <label htmlFor="trash-pw">Password dell'archivio, per confermare</label>
+            <input id="trash-pw" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} disabled={busy} />
+          </div>
+        )}
+        <div aria-live="polite">
+          {message && <p className="callout info">{message}</p>}
+          {error && (
+            <p className="callout danger" role="alert">
+              {error}
+            </p>
+          )}
+        </div>
+        {changed && (
+          <div className="row">
+            <button type="submit" className="button primary" disabled={!password || busy}>
+              Salva
+            </button>
+            <button
+              type="button"
+              className="button quiet"
+              disabled={busy}
+              onClick={() => {
+                setRetention(saved?.retentionDays ?? null);
+                setRequirePassword(saved?.requirePassword ?? true);
+                setPassword("");
+              }}
+            >
+              Annulla
+            </button>
+          </div>
+        )}
+      </form>
+    </section>
+  );
+}

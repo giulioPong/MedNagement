@@ -5,7 +5,8 @@
 // Password dell'archivio simulato: "prova prova 123". Nell'indirizzo: `?nuovo` parte da un
 // archivio da creare, `?audit` simula il registro alterato.
 
-import type { CommandError, DocumentInfo, NoteInput, Patient, PatientNote, Preferences } from "./types";
+import type { CommandError, DocumentInfo, NoteInput, Patient, PatientNote, Preferences, PrintTemplates, ToothCondition } from "./types";
+import { isTooth } from "../teeth";
 
 const MOCK_PASSWORD = "prova prova 123";
 const MOCK_RECOVERY_KEY = "ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789";
@@ -15,15 +16,15 @@ const state = { initialized: !params.has("nuovo"), unlocked: false, failures: 0 
 const now = new Date().toISOString();
 const emptyAnamnesis = (): Patient["anamnesis"] => ({ allergies: "", conditions: "", medications: "", clinicalNotes: "", updatedAt: null });
 const patients: Patient[] = [
-  { id: "p1", firstName: "Mario", lastName: "Rossi", birthDate: "1958-03-14", fiscalCode: "RSSMRA58C14H501X", createdAt: now, inTrash: false, phone: null, email: null, address: null, anamnesis: emptyAnamnesis() },
-  { id: "p2", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", createdAt: now, inTrash: false, phone: null, email: null, address: null, anamnesis: emptyAnamnesis() },
-  { id: "p3", firstName: "Giovanni", lastName: "Esposito", birthDate: "1990-06-21", fiscalCode: null, createdAt: now, inTrash: false, phone: null, email: null, address: null, anamnesis: emptyAnamnesis() },
-  { id: "p4", firstName: "Francesca", lastName: "Romano", birthDate: "2011-01-30", fiscalCode: null, createdAt: now, inTrash: false, phone: null, email: null, address: null, anamnesis: emptyAnamnesis() },
-  { id: "p5", firstName: "Luca", lastName: "Rossini", birthDate: "1985-09-09", fiscalCode: null, createdAt: now, inTrash: false, phone: null, email: null, address: null, anamnesis: emptyAnamnesis() },
+  { id: "p1", firstName: "Mario", lastName: "Rossi", birthDate: "1958-03-14", fiscalCode: "RSSMRA58C14H501X", createdAt: now, inTrash: false, phone: null, email: null, address: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
+  { id: "p2", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", createdAt: now, inTrash: false, phone: null, email: null, address: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
+  { id: "p3", firstName: "Giovanni", lastName: "Esposito", birthDate: "1990-06-21", fiscalCode: null, createdAt: now, inTrash: false, phone: null, email: null, address: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
+  { id: "p4", firstName: "Francesca", lastName: "Romano", birthDate: "2011-01-30", fiscalCode: null, createdAt: now, inTrash: false, phone: null, email: null, address: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
+  { id: "p5", firstName: "Luca", lastName: "Rossini", birthDate: "1985-09-09", fiscalCode: null, createdAt: now, inTrash: false, phone: null, email: null, address: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
 ];
 
 const doc = (id: string, patientId: string, name: string, mime: string, tag: DocumentInfo["categoryTag"], size: number, date: string): DocumentInfo => ({
-  id, patientId, originalFilename: name, mimeType: mime, categoryTag: tag, sizeBytes: size, createdAt: date, deletedAt: null,
+  id, patientId, originalFilename: name, mimeType: mime, categoryTag: tag, sizeBytes: size, createdAt: date, deletedAt: null, teeth: [],
 });
 const documents: DocumentInfo[] = [
   doc("d1", "p1", "Panoramica 2024.jpg", "image/jpeg", "Panoramica", 2_480_000, "2024-02-12T09:30:00Z"),
@@ -38,6 +39,7 @@ const documents: DocumentInfo[] = [
 
 // cestino simulato: quando è stata cestinata la scheda (e se i documenti erano andati con lei)
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+const dayIsoEarly = (n: number) => daysAgo(-n).slice(0, 10);
 Object.assign(patients.find((p) => p.id === "p1")!, {
   phone: "+39 333 123 4567",
   email: "mario.rossi@example.it",
@@ -49,7 +51,16 @@ Object.assign(patients.find((p) => p.id === "p1")!, {
     clinicalNotes: "Portatore di protesi mobile superiore.",
     updatedAt: daysAgo(40),
   },
+  chart: [
+    { tooth: 16, conditions: ["otturazione"] },
+    { tooth: 26, conditions: ["devitalizzato", "corona"] },
+    { tooth: 36, conditions: ["mancante"] },
+    { tooth: 46, conditions: ["carie"] },
+    { tooth: 47, conditions: ["impianto"] },
+  ],
+  privacy: { signedOn: dayIsoEarly(-400), documentId: null },
 });
+documents.find((d) => d.id === "d2")!.teeth = [36];
 // date di apertura delle schede diverse, per vedere gli ordinamenti dell'elenco
 for (const [id, days] of [["p1", 400], ["p2", 120], ["p3", 30], ["p4", 5], ["p5", 60]] as const) {
   patients.find((p) => p.id === id)!.createdAt = daysAgo(days);
@@ -57,9 +68,9 @@ for (const [id, days] of [["p1", 400], ["p2", 120], ["p3", 30], ["p4", 5], ["p5"
 const trashedAt = new Map<string, string>();
 const withPatient = new Set<string>();
 // vecchia scheda di De Luca con lo stesso codice fiscale della scheda attiva p2: conflitto al ripristino
-patients.push({ id: "p9", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", createdAt: now, inTrash: true, phone: null, email: null, address: null, anamnesis: emptyAnamnesis() });
+patients.push({ id: "p9", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", createdAt: now, inTrash: true, phone: null, email: null, address: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } });
 trashedAt.set("p9", daysAgo(3));
-patients.push({ id: "p8", firstName: "Paolo", lastName: "Gallo", birthDate: "1949-07-07", fiscalCode: null, createdAt: now, inTrash: true, phone: null, email: null, address: null, anamnesis: emptyAnamnesis() });
+patients.push({ id: "p8", firstName: "Paolo", lastName: "Gallo", birthDate: "1949-07-07", fiscalCode: null, createdAt: now, inTrash: true, phone: null, email: null, address: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } });
 trashedAt.set("p8", daysAgo(12));
 documents.push(doc("d8", "p8", "Panoramica 2019.jpg", "image/jpeg", "Panoramica", 2_100_000, "2019-04-02T09:00:00Z"));
 documents[documents.length - 1].deletedAt = daysAgo(12);
@@ -67,21 +78,31 @@ withPatient.add("d8");
 documents.find((d) => d.id === "d3")!.deletedAt = daysAgo(25);
 
 const prefs: Preferences = {
-  idleTimeoutMinutes: 15, fontScale: "normal", checkUpdatesOnStart: true, theme: "dark", studioName: "", patientTab: "overview",
+  idleTimeoutMinutes: 15, fontScale: "normal", checkUpdatesOnStart: true, theme: "dark", studioName: "", patientTab: "overview", lockOnSessionEvents: true,
 };
 const dayIso = (n: number) => daysAgo(-n).slice(0, 10);
+const templates: PrintTemplates = { consent: null, privacy: null };
+const trashSettings = { retentionDays: null as number | null, requirePassword: true };
+// `?nobackup` parte senza backup configurato
+const DEFAULT_BACKUP_FOLDER = "C:\\Users\\Studio";
+const backup = {
+  enabled: !params.has("nobackup"),
+  folder: DEFAULT_BACKUP_FOLDER,
+  time: "19:00",
+  taskActive: !params.has("nobackup"),
+};
 const notes: PatientNote[] = [
   {
     id: "n1", patientId: "p1", visitDate: dayIso(-2), reason: "", body: "Ha chiamato per spostare il controllo: richiamare lunedì.",
-    nextVisitDate: null, documentIds: [], createdAt: daysAgo(2), updatedAt: null,
+    nextVisitDate: null, documentIds: [], teeth: [], createdAt: daysAgo(2), updatedAt: null,
   },
   {
     id: "n2", patientId: "p1", visitDate: dayIso(-20), reason: "Impianto 36: preventivo", body: "Preventivo impianto consegnato, aspetta di parlarne in famiglia.",
-    nextVisitDate: dayIso(10), documentIds: ["d4"], createdAt: daysAgo(20), updatedAt: null,
+    nextVisitDate: dayIso(10), documentIds: ["d4"], teeth: [36], createdAt: daysAgo(20), updatedAt: null,
   },
   {
     id: "n3", patientId: "p2", visitDate: dayIso(-190), reason: "Igiene", body: "Tartaro abbondante arcata inferiore.",
-    nextVisitDate: dayIso(-7), documentIds: [], createdAt: daysAgo(190), updatedAt: null,
+    nextVisitDate: dayIso(-7), documentIds: [], teeth: [], createdAt: daysAgo(190), updatedAt: null,
   },
 ];
 const opened = new Map<string, string>([["p2", daysAgo(1)], ["p1", daysAgo(3)]]);
@@ -110,7 +131,9 @@ function checkNote(raw: unknown): NoteInput {
   if (!reason && !body) fail("INVALID_INPUT", "Dato non valido: l'annotazione è vuota.");
   const next = n.nextVisitDate?.trim() || null;
   if (next && next <= n.visitDate) fail("INVALID_INPUT", "Dato non valido: data del richiamo non valida: deve essere dopo la visita.");
-  return { visitDate: n.visitDate, reason, body, nextVisitDate: next, documentIds: [...new Set(n.documentIds)] };
+  const teeth = [...new Set(n.teeth ?? [])].sort((x, y) => x - y);
+  if (teeth.some((t) => !isTooth(t))) fail("INVALID_INPUT", "Dato non valido: numero di dente non valido (numerazione FDI, es. 36).");
+  return { visitDate: n.visitDate, reason, body, nextVisitDate: next, documentIds: [...new Set(n.documentIds)], teeth };
 }
 function findPatient(id: unknown) {
   return patients.find((p) => p.id === id) ?? fail("NOT_FOUND", "Elemento non trovato.");
@@ -124,7 +147,7 @@ function checkCf(cf: unknown, exceptId?: string): string | null {
 
 export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}): Promise<T> {
   await wait(cmd === "unlock" || cmd === "setup_vault" ? 450 : cmd === "export_patient_zip" ? 900 : 60);
-  if (!["status", "setup_vault", "unlock", "lock_vault", "recover_vault", "get_preferences", "read_license"].includes(cmd)) requireUnlocked();
+  if (!["status", "setup_vault", "unlock", "lock_vault", "recover_vault", "get_preferences", "read_license", "verify_backup", "restore_backup"].includes(cmd)) requireUnlocked();
   const ok = undefined as T;
   switch (cmd) {
     case "status":
@@ -178,6 +201,7 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
         id: `p${patients.length + 1}-${Date.now()}`,
         firstName: String(a.firstName), lastName: String(a.lastName), birthDate: String(a.birthDate),
         fiscalCode, createdAt: new Date().toISOString(), inTrash: false, anamnesis: emptyAnamnesis(),
+        chart: [], privacy: { signedOn: null, documentId: null },
         phone: (a.phone as string | null) || null, email: (a.email as string | null) || null,
         address: (a.address as string | null) || null,
       };
@@ -238,7 +262,7 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       } as T;
     case "purge_trash": {
       await wait(450);
-      if (a.password !== MOCK_PASSWORD) fail("WRONG_PASSWORD", "La password non è corretta.");
+      if (trashSettings.requirePassword && a.password !== MOCK_PASSWORD) fail("WRONG_PASSWORD", "La password non è corretta.");
       const docIds = new Set(a.documentIds as string[]);
       const patIds = new Set(a.patientIds as string[]);
       let docs = 0;
@@ -326,14 +350,15 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       return ok;
     }
     case "run_maintenance":
-      return { quarantinedFiles: 0, interrupted: false, alreadyRunning: false } as T;
+      return { quarantinedFiles: 0, autoPurged: 0, interrupted: false, alreadyRunning: false } as T;
     case "export_patient_zip": {
       const list = documents.filter((d) => d.patientId === a.patientId && !d.deletedAt);
       if (!String(a.destPath).toLowerCase().endsWith(".zip")) fail("INVALID_INPUT", "Il file di destinazione deve avere estensione .zip.");
       return { documents: list.length, plainBytes: list.reduce((s, d) => s + d.sizeBytes, 0) } as T;
     }
     case "upload_documents": {
-      const paths = (a.paths as string[]) ?? [];
+      const items = (a.items as { path: string; category: DocumentInfo["categoryTag"] }[]) ?? [];
+      const paths = items.map((x) => x.path);
       const report = { uploaded: [] as { id: string; name: string }[], failed: [] as { name: string; code: CommandError["code"]; message: string }[] };
       for (let i = 0; i < paths.length; i++) {
         await wait(350);
@@ -344,7 +369,7 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
           const ext = name.split(".").pop()?.toLowerCase() ?? "";
           const mime = ext === "pdf" ? "application/pdf" : ["jpg", "jpeg"].includes(ext) ? "image/jpeg" : ext === "png" ? "image/png" : ext === "stl" ? "model/stl" : "application/octet-stream";
           const id = `d${Date.now()}-${i}`;
-          documents.push(doc(id, String(a.patientId), name, mime, a.categoryTag as DocumentInfo["categoryTag"], 1_200_000, new Date().toISOString()));
+          documents.push(doc(id, String(a.patientId), name, mime, items[i].category, 1_200_000, new Date().toISOString()));
           report.uploaded.push({ id, name });
         }
         listeners.get("upload-progress")?.forEach((h) => h({ done: i + 1, total: paths.length }));
@@ -376,7 +401,7 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       audit.fullCheckAtMs = audit.checkedAtMs;
       return { ...audit } as T;
     case "system_info":
-      return { appVersion: "0.2.0", schemaVersion: 7, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" } as T;
+      return { appVersion: "0.3.0", schemaVersion: 8, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" } as T;
     case "verify_archive": {
       const list = documents;
       for (let i = 1; i <= list.length; i++) {
@@ -421,7 +446,7 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
         fail("IO_ERROR", "Non è stato possibile contattare il server degli aggiornamenti: il computer è offline o il server non risponde.");
       return (params.has("aggiornato")
         ? null
-        : { version: "0.2.1", currentVersion: "0.2.0", notes: "- Anteprima delle radiografie più veloce\n- Correzioni minori", date: "2026-12-05" }) as T;
+        : { version: "0.3.1", currentVersion: "0.3.0", notes: "- Anteprima delle radiografie più veloce\n- Correzioni minori", date: "2026-12-05" }) as T;
     case "install_update": {
       const total = 18_400_000;
       for (let done = 0; done <= total; done += 2_300_000) {
@@ -506,6 +531,82 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       };
       return { ...p.anamnesis } as T;
     }
+    case "backup_config":
+      return {
+        ...backup, defaultFolder: DEFAULT_BACKUP_FOLDER, folderAvailable: !params.has("discoassente"),
+        sameDisk: backup.folder.startsWith("C:"),
+      } as T;
+    case "configure_backup": {
+      const folder = String(a.folder ?? "");
+      if (!folder) fail("INVALID_INPUT", "La cartella non esiste: collega il disco del backup e riprova.");
+      Object.assign(backup, { enabled: true, folder, time: String(a.time), taskActive: true });
+      await wait(900);
+      return { atMs: Date.now(), ok: true, message: "OK backup completo: 11 documenti (11 nuovi), 68000000 byte copiati (app aperta) in 900 ms" } as T;
+    }
+    case "run_backup_now":
+      if (!backup.enabled) fail("INVALID_STATE", "Il backup notturno non è attivo.");
+      await wait(700);
+      if (params.has("discoassente")) fail("IO_ERROR", "Backup non riuscito: cartella del backup non trovata: il disco del backup è collegato?.");
+      return { atMs: Date.now(), ok: true, message: "OK backup completo: 11 documenti (0 nuovi), 1843200 byte copiati (app aperta) in 700 ms" } as T;
+    case "disable_backup":
+      Object.assign(backup, { enabled: false, taskActive: false });
+      return ok;
+    case "verify_backup":
+    case "restore_backup": {
+      await wait(900);
+      if (a.password !== MOCK_PASSWORD) fail("WRONG_PASSWORD", "Password errata per questa copia: serve la password che l'archivio aveva quando è stata fatta.");
+      const hadArchive = state.initialized;
+      if (cmd === "restore_backup") {
+        if (state.unlocked) fail("INVALID_STATE", "Blocca l'archivio prima di ripristinare una copia.");
+        state.initialized = true;
+      }
+      return {
+        patients: patients.filter((p) => !p.inTrash).length, documents: documents.length, missingFiles: 0, auditOk: true,
+        setAside: cmd === "restore_backup" && hadArchive ? "archivio-sostituito-2026-12-01_09-30-00" : null,
+      } as T;
+    }
+    case "set_tooth": {
+      const p = findPatient(a.patientId);
+      if (p.inTrash) fail("PATIENT_IN_TRASH", "Il paziente è nel cestino.");
+      const tooth = Number(a.tooth);
+      if (!isTooth(tooth)) fail("INVALID_INPUT", "Dato non valido: numero di dente non valido (numerazione FDI, es. 36).");
+      const order = ["carie", "otturazione", "devitalizzato", "corona", "ponte", "impianto", "da_estrarre", "mancante"];
+      const conditions = [...new Set(a.conditions as ToothCondition[])].sort((x, y) => order.indexOf(x) - order.indexOf(y));
+      p.chart = p.chart.filter((t) => t.tooth !== tooth);
+      if (conditions.length) p.chart = [...p.chart, { tooth, conditions }].sort((x, y) => x.tooth - y.tooth);
+      return conditions as T;
+    }
+    case "set_document_teeth": {
+      const d = documents.find((x) => x.id === a.docId && !x.deletedAt) ?? fail("NOT_FOUND", "Elemento non trovato.");
+      const teeth = [...new Set(a.teeth as number[])].sort((x, y) => x - y);
+      if (teeth.some((t) => !isTooth(t))) fail("INVALID_INPUT", "Dato non valido: numero di dente non valido (numerazione FDI, es. 36).");
+      d.teeth = teeth;
+      return teeth as T;
+    }
+    case "set_privacy": {
+      const p = findPatient(a.patientId);
+      if (p.inTrash) fail("PATIENT_IN_TRASH", "Il paziente è nel cestino.");
+      p.privacy = { signedOn: (a.signedOn as string | null) || null, documentId: (a.documentId as string | null) || null };
+      return { ...p.privacy } as T;
+    }
+    case "get_print_templates":
+      return { ...templates } as T;
+    case "set_print_templates":
+      Object.assign(templates, a.templates as PrintTemplates);
+      return { ...templates } as T;
+    case "get_trash_settings":
+      return { ...trashSettings } as T;
+    case "set_trash_settings":
+      if (a.password !== MOCK_PASSWORD) fail("WRONG_PASSWORD", "La password non è corretta.");
+      Object.assign(trashSettings, { retentionDays: (a.retentionDays as number | null) ?? null, requirePassword: Boolean(a.requirePassword) });
+      return { ...trashSettings } as T;
+    case "export_archive_zip":
+      await wait(800);
+      if (a.password !== MOCK_PASSWORD) fail("WRONG_PASSWORD", "La password non è corretta.");
+      return { files: documents.length + 5, bytes: documents.reduce((s, d) => s + d.sizeBytes, 0) } as T;
+    case "uninstall_app":
+      if (a.deleteData && a.password !== MOCK_PASSWORD) fail("WRONG_PASSWORD", "La password non è corretta.");
+      return fail("INVALID_STATE", "Disinstallatore non trovato: funziona solo nell'app installata. Usa Impostazioni di Windows → App.");
     case "export_logs":
       await wait(300);
       return 12 as T;

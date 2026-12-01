@@ -101,6 +101,27 @@ fn log_command(command: &'static str, elapsed: Duration, err: Option<&CommandErr
     }
 }
 
+/// Dopo ogni sblocco: se il backup notturno non è mai stato configurato lo attiva con cartella
+/// e ora predefinite e fa subito il primo backup; se la sua attività di Windows è sparita la
+/// ricrea. Solo nell'app installata (in sviluppo creerebbe un'attività che avvia l'eseguibile
+/// di prova). In sottofondo: lo sblocco non aspetta.
+fn spawn_backup_setup(core: Arc<AppCore>) {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let Ok(exe) = std::env::current_exe() else { return };
+        match core.ensure_backup_configured(&exe) {
+            Ok(true) => match core.run_backup_now() {
+                Ok(_) => tracing::info!("primo backup completato"),
+                Err(e) => tracing::warn!(code = ?e.code, "primo backup non riuscito"),
+            },
+            Ok(false) => {}
+            Err(e) => tracing::warn!(code = ?e.code, "backup notturno non configurato"),
+        }
+    });
+}
+
 /// Dopo ogni sblocco: quarantena degli orfani, senza bloccare nessuno.
 /// L'esito arriva al frontend come evento; un blocco nel frattempo non è un errore.
 fn spawn_maintenance(app: AppHandle, core: Arc<AppCore>) {
@@ -133,7 +154,10 @@ pub async fn status(core: Core<'_>) -> Res<Status> {
 #[tauri::command]
 pub async fn setup_vault(core: Core<'_>, password: String) -> Res<UnlockInfo> {
     let core = core.inner().clone();
-    blocking("setup_vault", move || core.setup_vault(&password)).await
+    let c2 = core.clone();
+    let info = blocking("setup_vault", move || core.setup_vault(&password)).await?;
+    spawn_backup_setup(c2); // archivio nuovo: backup notturno subito attivo
+    Ok(info)
 }
 
 #[tauri::command]
@@ -141,6 +165,7 @@ pub async fn unlock(app: AppHandle, core: Core<'_>, password: String) -> Res<Unl
     let core = core.inner().clone();
     let c2 = core.clone();
     let info = blocking("unlock", move || core.unlock(&password)).await?;
+    spawn_backup_setup(c2.clone());
     spawn_maintenance(app, c2);
     Ok(info)
 }
@@ -151,6 +176,7 @@ pub async fn recover_vault(app: AppHandle, core: Core<'_>, recovery_key: String,
     let core = core.inner().clone();
     let c2 = core.clone();
     let info = blocking("recover_vault", move || core.recover_vault(&recovery_key, &new_password)).await?;
+    spawn_backup_setup(c2.clone());
     spawn_maintenance(app, c2);
     Ok(info)
 }
@@ -314,12 +340,11 @@ pub async fn upload_documents(
     app: AppHandle,
     core: Core<'_>,
     patient_id: String,
-    paths: Vec<String>,
-    category_tag: String,
+    items: Vec<UploadItem>,
 ) -> Res<UploadReport> {
     let core = core.inner().clone();
     blocking("upload_documents", move || {
-        core.upload_documents(&patient_id, &paths, &category_tag, |done, total| {
+        core.upload_documents(&patient_id, &items, |done, total| {
             let _ = app.emit("upload-progress", ProgressPayload { done, total });
         })
     })
@@ -357,6 +382,8 @@ pub struct NoteInput {
     next_visit_date: Option<String>,
     #[serde(default)]
     document_ids: Vec<String>,
+    #[serde(default)]
+    teeth: Vec<u8>,
 }
 
 impl NoteInput {
@@ -367,6 +394,7 @@ impl NoteInput {
             body: &self.body,
             next_visit_date: self.next_visit_date.as_deref(),
             document_ids: &self.document_ids,
+            teeth: &self.teeth,
         }
     }
 }
@@ -605,6 +633,153 @@ pub async fn install_update(app: AppHandle, core: Core<'_>) -> Res<()> {
     Ok(())
 }
 
+// ───────── impostazioni del cestino ─────────
+
+#[tauri::command]
+pub async fn get_trash_settings(core: Core<'_>) -> Res<TrashSettingsDto> {
+    let core = core.inner().clone();
+    blocking("get_trash_settings", move || core.trash_settings()).await
+}
+
+/// Svuotamento automatico (`retentionDays`, `null` = mai) e password per eliminare. Serve la password.
+#[tauri::command]
+pub async fn set_trash_settings(core: Core<'_>, password: String, retention_days: Option<u32>, require_password: bool) -> Res<TrashSettingsDto> {
+    let core = core.inner().clone();
+    blocking("set_trash_settings", move || core.set_trash_settings(&password, retention_days, require_password)).await
+}
+
+// ───────── odontogramma, privacy, moduli ─────────
+
+/// Condizioni di un dente (vuoto = sano).
+#[tauri::command]
+pub async fn set_tooth(core: Core<'_>, patient_id: String, tooth: u8, conditions: Vec<String>) -> Res<Vec<String>> {
+    let core = core.inner().clone();
+    blocking("set_tooth", move || core.set_tooth(&patient_id, tooth, &conditions)).await
+}
+
+#[tauri::command]
+pub async fn set_document_teeth(core: Core<'_>, doc_id: String, teeth: Vec<u8>) -> Res<Vec<u8>> {
+    let core = core.inner().clone();
+    blocking("set_document_teeth", move || core.set_document_teeth(&doc_id, &teeth)).await
+}
+
+/// Data della firma dell'informativa privacy e documento firmato (entrambi facoltativi).
+#[tauri::command]
+pub async fn set_privacy(core: Core<'_>, patient_id: String, signed_on: Option<String>, document_id: Option<String>) -> Res<PrivacyDto> {
+    let core = core.inner().clone();
+    blocking("set_privacy", move || core.set_privacy(&patient_id, signed_on.as_deref(), document_id.as_deref())).await
+}
+
+#[tauri::command]
+pub async fn get_print_templates(core: Core<'_>) -> Res<PrintTemplates> {
+    let core = core.inner().clone();
+    blocking("get_print_templates", move || core.print_templates()).await
+}
+
+#[tauri::command]
+pub async fn set_print_templates(core: Core<'_>, templates: PrintTemplates) -> Res<PrintTemplates> {
+    let core = core.inner().clone();
+    blocking("set_print_templates", move || core.set_print_templates(templates)).await
+}
+
+// ───────── backup e ripristino ─────────
+
+#[tauri::command]
+pub async fn backup_config(core: Core<'_>) -> Res<BackupConfigDto> {
+    let core = core.inner().clone();
+    blocking("backup_config", move || core.backup_config()).await
+}
+
+/// Salva cartella e ora del backup notturno, crea l'attività di Windows e fa il primo backup.
+#[tauri::command]
+pub async fn configure_backup(core: Core<'_>, folder: String, time: String) -> Res<crate::backup::LastBackup> {
+    let core = core.inner().clone();
+    let exe = std::env::current_exe().map_err(|_| CommandError::new(ErrorCode::Internal, "Percorso del programma non disponibile."))?;
+    blocking("configure_backup", move || core.configure_backup(&folder, &time, &exe)).await
+}
+
+#[tauri::command]
+pub async fn run_backup_now(core: Core<'_>) -> Res<crate::backup::LastBackup> {
+    let core = core.inner().clone();
+    blocking("run_backup_now", move || core.run_backup_now()).await
+}
+
+#[tauri::command]
+pub async fn disable_backup(core: Core<'_>) -> Res<()> {
+    let core = core.inner().clone();
+    blocking("disable_backup", move || core.disable_backup()).await
+}
+
+/// Riapre una copia (cartella del backup o ZIP) senza toccare l'archivio in uso.
+#[tauri::command]
+pub async fn verify_backup(core: Core<'_>, source: String, password: String) -> Res<RestoreReportDto> {
+    let core = core.inner().clone();
+    blocking("verify_backup", move || core.verify_backup(Path::new(&source), &password)).await
+}
+
+/// Sostituisce l'archivio con una copia (l'attuale resta da parte). Ad archivio bloccato.
+#[tauri::command]
+pub async fn restore_backup(core: Core<'_>, source: String, password: String) -> Res<RestoreReportDto> {
+    let core = core.inner().clone();
+    blocking("restore_backup", move || core.restore_backup(Path::new(&source), &password)).await
+}
+
+// ───────── disinstallazione ─────────
+
+/// Copia completa dell'archivio cifrato in uno ZIP (prima di disinstallare o da conservare).
+#[tauri::command]
+pub async fn export_archive_zip(core: Core<'_>, password: String, dest_path: String) -> Res<ArchiveExportDto> {
+    let core = core.inner().clone();
+    blocking("export_archive_zip", move || core.export_archive_zip(&password, Path::new(&dest_path))).await
+}
+
+/// Chiude l'archivio come per un aggiornamento e avvia il disinstallatore di Windows, poi
+/// esce. Con `deleteData` (serve la password) il disinstallatore cancella anche la cartella
+/// dei dati; altrimenti la lascia dov'è.
+#[tauri::command]
+pub async fn uninstall_app(app: AppHandle, core: Core<'_>, delete_data: bool, password: Option<String>) -> Res<()> {
+    let core = core.inner().clone();
+    let uninstaller = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.join("uninstall.exe")))
+        .filter(|p| p.is_file())
+        .ok_or_else(|| {
+            CommandError::new(
+                ErrorCode::InvalidState,
+                "Disinstallatore non trovato: funziona solo nell'app installata. Usa Impostazioni di Windows → App.",
+            )
+        })?;
+    {
+        let core = core.clone();
+        blocking("prepare_uninstall", move || core.prepare_uninstall(delete_data, password.as_deref())).await?;
+    }
+    tracing::info!(delete_data, "disinstallazione");
+    let started = Instant::now();
+    match core.shutdown(SHUTDOWN_WAIT) {
+        Ok(()) => tracing::info!(duration_ms = started.elapsed().as_millis() as u64, "chiusura per disinstallazione"),
+        Err(e) => tracing::warn!(code = ?e.code, "chiusura per disinstallazione incompleta"),
+    }
+    // il disinstallatore parte un paio di secondi dopo, quando l'app è già chiusa (altrimenti
+    // chiederebbe di chiuderla)
+    let mut cmd = std::process::Command::new("cmd.exe");
+    cmd.arg("/C").arg(format!("ping -n 3 127.0.0.1 >NUL & start \"\" \"{}\"", uninstaller.display()));
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    if cmd.spawn().is_err() {
+        let _ = core.prepare_uninstall(false, None);
+        let _ = app.emit("vault-locked", ());
+        return Err(CommandError::new(ErrorCode::IoError, "Non è stato possibile avviare il disinstallatore."));
+    }
+    if let Some(slot) = app.try_state::<LogGuard>() {
+        drop(slot.0.lock().unwrap_or_else(|e| e.into_inner()).take());
+    }
+    app.exit(0);
+    Ok(())
+}
+
 // ───────── licenze ─────────
 
 /// Testo della licenza di MedNagement (`license`) o degli avvisi di terze parti (`notices`),
@@ -717,12 +892,12 @@ pub async fn export_logs(core: Core<'_>, dest_path: String) -> Res<u32> {
 #[tauri::command]
 pub async fn purge_trash(
     core: Core<'_>,
-    password: String,
+    password: Option<String>,
     document_ids: Vec<String>,
     patient_ids: Vec<String>,
 ) -> Res<PurgeResultDto> {
     let core = core.inner().clone();
-    blocking("purge_trash", move || core.purge_trash(&password, &document_ids, &patient_ids)).await
+    blocking("purge_trash", move || core.purge_trash(password.as_deref(), &document_ids, &patient_ids)).await
 }
 
 #[tauri::command]
@@ -776,21 +951,32 @@ pub fn run() {
                     .with_snapshot_dir(&dir.join(STAGING_DIR))
                     .with_saved_preferences(),
             );
+            // l'app riparte: una disinstallazione con "elimina i dati" non è avvenuta
+            core.clear_uninstall_marker();
             app.manage(core.clone());
 
             // Win+L, cambio utente, sospensione: si blocca subito, senza aspettare l'inattività.
+            // Con la preferenza "solo allo spegnimento" Win+L e la sospensione non bloccano;
+            // la disconnessione della sessione (logoff, Desktop remoto) sì, sempre.
             let watcher = {
                 let core = core.clone();
                 let handle = app.handle().clone();
-                SessionWatcher::start(Box::new(move |trigger| match core.lock() {
-                    Ok(true) => {
-                        tracing::info!(reason = trigger.as_str(), "archivio bloccato");
-                        let _ = handle.emit("vault-locked", ());
+                SessionWatcher::start(Box::new(move |trigger| {
+                    let optional = !matches!(trigger, crate::session_watcher::Trigger::SessionDisconnected);
+                    if optional && !core.locks_on_session_events() {
+                        tracing::info!(reason = trigger.as_str(), "blocco non richiesto dalle preferenze");
+                        return;
                     }
-                    Ok(false) => {} // già bloccato (es. Win+L e poi sospensione)
-                    Err(e) => {
-                        let _ = handle.emit("vault-locked", ());
-                        emit_backup_error(&handle, &e);
+                    match core.lock() {
+                        Ok(true) => {
+                            tracing::info!(reason = trigger.as_str(), "archivio bloccato");
+                            let _ = handle.emit("vault-locked", ());
+                        }
+                        Ok(false) => {} // già bloccato (es. Win+L e poi sospensione)
+                        Err(e) => {
+                            let _ = handle.emit("vault-locked", ());
+                            emit_backup_error(&handle, &e);
+                        }
                     }
                 }))
             };
@@ -857,6 +1043,21 @@ pub fn run() {
             delete_note,
             list_recalls,
             save_anamnesis,
+            export_archive_zip,
+            uninstall_app,
+            backup_config,
+            configure_backup,
+            run_backup_now,
+            disable_backup,
+            verify_backup,
+            restore_backup,
+            set_tooth,
+            set_document_teeth,
+            set_privacy,
+            get_print_templates,
+            set_print_templates,
+            get_trash_settings,
+            set_trash_settings,
             export_document,
             export_audit_csv,
             preview_import,

@@ -4,6 +4,12 @@ use crate::db::PatientFields;
 
 const PW: &str = "correct horse battery";
 
+
+/// Elementi da caricare, tutti nella stessa categoria.
+fn items(paths: &[String], category: &str) -> Vec<UploadItem> {
+    paths.iter().map(|p| UploadItem { path: p.clone(), category: category.to_string() }).collect()
+}
+
 fn data(n: usize) -> Vec<u8> {
     (0..n).map(|i| (i % 251) as u8).collect()
 }
@@ -61,7 +67,7 @@ fn flusso_completo_e_sblocco_successivo() {
     let f = dir.join("rx.jpg");
     fs::write(&f, data(5000)).unwrap();
     let mut progress = Vec::new();
-    let rep = c.upload_documents(&pid, &[s(&f)], "Panoramica", |d, t| progress.push((d, t))).unwrap();
+    let rep = c.upload_documents(&pid, &items(&[s(&f)], "Panoramica"), |d, t| progress.push((d, t))).unwrap();
     assert_eq!((rep.uploaded.len(), rep.failed.len()), (1, 0));
     assert_eq!(progress, vec![(1, 1)]);
 
@@ -275,7 +281,7 @@ fn upload_di_cartelle_con_esclusioni_e_errori_per_file() {
 
     let mut calls = 0;
     let rep = c
-        .upload_documents(&pid, &[s(&root), s(&dir.join("non-esiste.jpg")), s(&vault_file)], "Altro", |_, t| {
+        .upload_documents(&pid, &items(&[s(&root), s(&dir.join("non-esiste.jpg")), s(&vault_file)], "Altro"), |_, t| {
             calls += 1;
             assert_eq!(t, 3);
         })
@@ -292,12 +298,12 @@ fn upload_di_cartelle_con_esclusioni_e_errori_per_file() {
 
     // paziente nel cestino: ogni file fallisce con il codice giusto, nessun file lasciato
     c.delete_patient(&pid).unwrap();
-    let rep2 = c.upload_documents(&pid, &[s(&root.join("pano.png"))], "Altro", |_, _| {}).unwrap();
+    let rep2 = c.upload_documents(&pid, &items(&[s(&root.join("pano.png"))], "Altro"), |_, _| {}).unwrap();
     assert!(rep2.uploaded.is_empty());
     assert_eq!(rep2.failed[0].code, ErrorCode::PatientInTrash);
     // categoria non valida
     c.restore_patient(&pid).unwrap();
-    let rep3 = c.upload_documents(&pid, &[s(&root.join("pano.png"))], "Boh", |_, _| {}).unwrap();
+    let rep3 = c.upload_documents(&pid, &items(&[s(&root.join("pano.png"))], "Boh"), |_, _| {}).unwrap();
     assert_eq!(rep3.failed[0].code, ErrorCode::InvalidInput);
     assert_eq!(c.list_documents(&pid, None).unwrap().len(), 3);
     fs::remove_dir_all(dir).ok();
@@ -314,7 +320,7 @@ fn upload_si_ferma_se_l_archivio_si_blocca_a_meta() {
         fs::write(root.join(format!("f{i}.jpg")), data(200)).unwrap();
     }
     let rep = c
-        .upload_documents(&pid, &[s(&root)], "Altro", |done, _| {
+        .upload_documents(&pid, &items(&[s(&root)], "Altro"), |done, _| {
             if done == 2 {
                 c.lock().unwrap(); // blocco manuale durante l'importazione
             }
@@ -384,7 +390,7 @@ fn viewer_rispetta_il_limite() {
     let (small, big) = (dir.join("piccolo.jpg"), dir.join("grande.stl"));
     fs::write(&small, data(900)).unwrap();
     fs::write(&big, data(5000)).unwrap();
-    c.upload_documents(&pid, &[s(&small), s(&big)], "Scan 3D", |_, _| {}).unwrap();
+    c.upload_documents(&pid, &items(&[s(&small), s(&big)], "Scan 3D"), |_, _| {}).unwrap();
     for d in c.list_documents(&pid, None).unwrap() {
         if d.size_bytes == 5000 {
             assert_eq!(code(c.open_document(&d.id)), ErrorCode::TooLarge);
@@ -402,7 +408,7 @@ fn export_valida_la_destinazione() {
     let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let f = dir.join("a.jpg");
     fs::write(&f, data(500)).unwrap();
-    c.upload_documents(&pid, &[s(&f)], "Altro", |_, _| {}).unwrap();
+    c.upload_documents(&pid, &items(&[s(&f)], "Altro"), |_, _| {}).unwrap();
 
     let out = outdir(&dir);
     assert_eq!(code(c.export_patient_zip(&pid, &out.join("a.txt"))), ErrorCode::InvalidInput);
@@ -438,7 +444,7 @@ fn cestino_ripristino_e_riassegnazione_via_comandi() {
     let b = c.create_patient(&PatientFields::new("Luca", "Bianchi", "1975-01-02", None)).unwrap();
     let f = dir.join("a.jpg");
     fs::write(&f, data(300)).unwrap();
-    c.upload_documents(&a, &[s(&f)], "Altro", |_, _| {}).unwrap();
+    c.upload_documents(&a, &items(&[s(&f)], "Altro"), |_, _| {}).unwrap();
     let id = c.list_documents(&a, None).unwrap()[0].id.clone();
 
     c.reassign_document(&id, &b).unwrap();
@@ -461,7 +467,7 @@ fn manutenzione_non_svuota_mai_il_cestino() {
     let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let f = dir.join("a.jpg");
     fs::write(&f, data(300)).unwrap();
-    c.upload_documents(&pid, &[s(&f)], "Altro", |_, _| {}).unwrap();
+    c.upload_documents(&pid, &items(&[s(&f)], "Altro"), |_, _| {}).unwrap();
     let id = c.list_documents(&pid, None).unwrap()[0].id.clone();
     c.delete_document(&id).unwrap();
 
@@ -749,7 +755,7 @@ fn ciclo_completo_backup_e_ripristino() {
     let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let f = dir.join("rx.jpg");
     fs::write(&f, data(7000)).unwrap();
-    c.upload_documents(&pid, &[s(&f)], "Panoramica", |_, _| {}).unwrap();
+    c.upload_documents(&pid, &items(&[s(&f)], "Panoramica"), |_, _| {}).unwrap();
     c.lock().unwrap(); // scrive snapshot + checkpoint dello snapshot
     // il backup notturno copia ora la cartella dello snapshot
     let snap_db = fs::read(staging.join(SNAPSHOT_DB)).unwrap();
@@ -979,7 +985,7 @@ fn anteprima_di_tiff_e_dicom_in_png() {
     fs::write(&dcm, data(500)).unwrap();
     let jpg = dir.join("foto.jpg");
     fs::write(&jpg, data(300)).unwrap();
-    c.upload_documents(&pid, &[s(&tif), s(&dcm), s(&jpg)], "Endorale", |_, _| {}).unwrap();
+    c.upload_documents(&pid, &items(&[s(&tif), s(&dcm), s(&jpg)], "Endorale"), |_, _| {}).unwrap();
     let docs = c.list_documents(&pid, None).unwrap();
     let by_name = |n: &str| docs.iter().find(|d| d.original_filename == n).unwrap().id.clone();
 
@@ -1004,7 +1010,7 @@ fn di_serie_il_cestino_non_si_svuota_da_solo() {
     let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let f = dir.join("a.jpg");
     fs::write(&f, data(300)).unwrap();
-    c.upload_documents(&pid, &[s(&f)], "Altro", |_, _| {}).unwrap();
+    c.upload_documents(&pid, &items(&[s(&f)], "Altro"), |_, _| {}).unwrap();
     let id = c.list_documents(&pid, None).unwrap()[0].id.clone();
     c.delete_document(&id).unwrap();
     c.with_db(|db| {
@@ -1030,7 +1036,7 @@ fn eliminazione_manuale_dal_cestino_con_password() {
     for (i, p) in [&a, &a, &b, &b].iter().enumerate() {
         let f = dir.join(format!("f{i}.jpg"));
         fs::write(&f, data(200 + i)).unwrap();
-        c.upload_documents(p, &[s(&f)], "Altro", |_, _| {}).unwrap();
+        c.upload_documents(p, &items(&[s(&f)], "Altro"), |_, _| {}).unwrap();
     }
     for p in [&a, &b] {
         ids.extend(c.list_documents(p, None).unwrap().into_iter().map(|d| d.id));
@@ -1038,25 +1044,25 @@ fn eliminazione_manuale_dal_cestino_con_password() {
     let enc = |id: &str| dir.join("vault").join(format!("{id}.enc"));
 
     // un documento attivo non si elimina: non è nel cestino
-    let r = c.purge_trash(PW, &[ids[0].clone()], &[]).unwrap();
+    let r = c.purge_trash(Some(PW), &[ids[0].clone()], &[]).unwrap();
     assert_eq!((r.documents, r.skipped), (0, 0));
     assert!(enc(&ids[0]).exists());
 
     c.delete_document(&ids[0]).unwrap();
     c.delete_patient(&b).unwrap();
     // password sbagliata: nulla cambia
-    assert_eq!(code(c.purge_trash("sbagliata sbagliata", &[ids[0].clone()], &[])), ErrorCode::WrongPassword);
+    assert_eq!(code(c.purge_trash(Some("sbagliata sbagliata"), &[ids[0].clone()], &[])), ErrorCode::WrongPassword);
     assert!(enc(&ids[0]).exists());
-    assert_eq!(code(c.purge_trash(PW, &[], &[])), ErrorCode::InvalidInput);
-    assert_eq!(code(c.purge_trash(PW, &["../x".into()], &[])), ErrorCode::InvalidInput);
+    assert_eq!(code(c.purge_trash(Some(PW), &[], &[])), ErrorCode::InvalidInput);
+    assert_eq!(code(c.purge_trash(Some(PW), &["../x".into()], &[])), ErrorCode::InvalidInput);
 
     // un documento singolo
-    let r = c.purge_trash(PW, &[ids[0].clone()], &[]).unwrap();
+    let r = c.purge_trash(Some(PW), &[ids[0].clone()], &[]).unwrap();
     assert_eq!((r.documents, r.patients, r.failed_files), (1, 0, 0));
     assert!(!enc(&ids[0]).exists() && enc(&ids[1]).exists());
 
     // la scheda di un paziente si porta via i suoi documenti
-    let r = c.purge_trash(PW, &[], &[b.clone()]).unwrap();
+    let r = c.purge_trash(Some(PW), &[], &[b.clone()]).unwrap();
     assert_eq!((r.documents, r.patients), (2, 1));
     assert!(!enc(&ids[2]).exists() && !enc(&ids[3]).exists());
     assert_eq!(code(c.get_patient(&b)), ErrorCode::NotFound);
@@ -1078,7 +1084,7 @@ fn eliminazione_manuale_dal_cestino_con_password() {
     assert!(info.audit_ok, "{:?}", info.audit_message);
 
     c.lock().unwrap();
-    assert_eq!(code(c.purge_trash(PW, &[ids[1].clone()], &[])), ErrorCode::Locked);
+    assert_eq!(code(c.purge_trash(Some(PW), &[ids[1].clone()], &[])), ErrorCode::Locked);
     fs::remove_dir_all(dir).ok();
 }
 
@@ -1112,7 +1118,7 @@ fn chiave_di_recupero_dalla_creazione_al_recupero() {
     let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let f = dir.join("rx.jpg");
     fs::write(&f, data(3000)).unwrap();
-    c.upload_documents(&pid, &[s(&f)], "Panoramica", |_, _| {}).unwrap();
+    c.upload_documents(&pid, &items(&[s(&f)], "Panoramica"), |_, _| {}).unwrap();
 
     // ad archivio aperto non si usa
     assert_eq!(code(c.recover_vault(&key, "nuova password lunga")), ErrorCode::InvalidState);
@@ -1192,6 +1198,7 @@ fn preferenze_validate_e_applicate_subito() {
         theme: Theme::Dark,
         studio_name: String::new(),
         patient_tab: PatientTab::Documents,
+        lock_on_session_events: false,
     };
     assert_eq!(code(c.set_preferences(p.clone())), ErrorCode::Locked);
     c.setup_vault(PW).unwrap();
@@ -1243,7 +1250,7 @@ fn stato_di_backup_registro_e_sistema() {
     assert!(again.checked_at_ms >= a.checked_at_ms);
 
     let info = c.system_info().unwrap();
-    assert_eq!(info.schema_version, 7);
+    assert_eq!(info.schema_version, 8);
     assert_eq!(info.app_version, env!("CARGO_PKG_VERSION"));
     fs::remove_dir_all(dir).ok();
 }
@@ -1259,7 +1266,7 @@ fn verifica_completa_trova_file_rovinati_e_mancanti() {
         fs::write(&f, data(3000 + i)).unwrap();
         paths.push(s(&f));
     }
-    c.upload_documents(&pid, &paths, "Endorale", |_, _| {}).unwrap();
+    c.upload_documents(&pid, &items(&paths, "Endorale"), |_, _| {}).unwrap();
     let docs = c.list_documents(&pid, None).unwrap();
     let mut seen = vec![];
     let r = c.verify_archive(|done, total| seen.push((done, total))).unwrap();
@@ -1301,7 +1308,7 @@ fn quarantena_anteprima_e_reinserimento() {
     let pdf = [b"%PDF-1.4\n".as_slice(), &data(4000)].concat();
     let f = dir.join("consenso.pdf");
     fs::write(&f, &pdf).unwrap();
-    c.upload_documents(&a, &[s(&f)], "Consenso", |_, _| {}).unwrap();
+    c.upload_documents(&a, &items(&[s(&f)], "Consenso"), |_, _| {}).unwrap();
     let id = c.list_documents(&a, None).unwrap()[0].id.clone();
 
     // come dopo il ripristino di un DB vecchio: il file c'è, la riga no
@@ -1413,7 +1420,7 @@ fn download_di_un_solo_documento() {
     let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let f = dir.join("panoramica.jpg");
     fs::write(&f, data(9000)).unwrap();
-    c.upload_documents(&pid, &[s(&f)], "Panoramica", |_, _| {}).unwrap();
+    c.upload_documents(&pid, &items(&[s(&f)], "Panoramica"), |_, _| {}).unwrap();
     let id = c.list_documents(&pid, None).unwrap()[0].id.clone();
     assert_eq!(c.list_patients("name", 10, 0).unwrap().items[0].documents, 1);
 
@@ -1534,7 +1541,7 @@ fn note_veloci_aggiunta_modifica_eliminazione() {
     assert_eq!(c.list_notes(&a).unwrap().len(), 1);
     assert_eq!(code(c.add_note(&a, &note("no"))), ErrorCode::PatientInTrash);
     assert_eq!(code(c.update_note(&n1.id, &note("no"))), ErrorCode::PatientInTrash);
-    c.purge_trash(PW, &[], &[a.clone()]).unwrap();
+    c.purge_trash(Some(PW), &[], &[a.clone()]).unwrap();
     let left: i64 = c
         .with_db(|db| Ok(db.conn().query_row("SELECT count(*) FROM patient_notes", [], |r| r.get(0)).unwrap()))
         .unwrap();
@@ -1552,7 +1559,7 @@ fn download_senza_registro_non_lascia_il_file_in_chiaro() {
     let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let f = dir.join("rx.jpg");
     fs::write(&f, data(4000)).unwrap();
-    c.upload_documents(&pid, &[s(&f)], "Panoramica", |_, _| {}).unwrap();
+    c.upload_documents(&pid, &items(&[s(&f)], "Panoramica"), |_, _| {}).unwrap();
     let id = c.list_documents(&pid, None).unwrap()[0].id.clone();
     // il registro non accetta scritture (es. disco pieno): trigger persistente, visto anche
     // dalla connessione propria dell'export
@@ -1586,7 +1593,7 @@ fn cestino_pieno_a_5000_elementi() {
     let other = c.create_patient(&PatientFields::new("Anna", "Bianchi", "1975-01-02", None)).unwrap();
     let f = dir.join("rx.jpg");
     fs::write(&f, data(300)).unwrap();
-    c.upload_documents(&pid, &[s(&f)], "Altro", |_, _| {}).unwrap();
+    c.upload_documents(&pid, &items(&[s(&f)], "Altro"), |_, _| {}).unwrap();
     let doc = c.list_documents(&pid, None).unwrap()[0].id.clone();
     // 4.999 schede già nel cestino (scritte direttamente, per fare presto)
     c.with_db(|db| {
@@ -1610,7 +1617,7 @@ fn cestino_pieno_a_5000_elementi() {
     assert!(e.message.contains("5.000"), "{}", e.message);
     assert!(!c.get_patient(&other).unwrap().in_trash);
     // svuotato un po', si torna a spostare
-    c.purge_trash(PW, &[doc], &[]).unwrap();
+    c.purge_trash(Some(PW), &[doc], &[]).unwrap();
     c.delete_patient(&other).unwrap();
     fs::remove_dir_all(dir).ok();
 }
@@ -1629,7 +1636,7 @@ fn dicom_senza_estensione_riconosciuto_dal_contenuto() {
     fs::write(&tif, [b"II*\0".as_slice(), &data(200)].concat()).unwrap();
     let txt = dir.join("LEGGIMI");
     fs::write(&txt, data(200)).unwrap();
-    c.upload_documents(&pid, &[s(&dcm), s(&tif), s(&txt)], "Altro", |_, _| {}).unwrap();
+    c.upload_documents(&pid, &items(&[s(&dcm), s(&tif), s(&txt)], "Altro"), |_, _| {}).unwrap();
     let docs = c.list_documents(&pid, None).unwrap();
     let mime = |n: &str| docs.iter().find(|d| d.original_filename == n).unwrap().mime_type.clone();
     assert_eq!(mime("IM0001"), "application/dicom");
@@ -1745,7 +1752,7 @@ fn elenco_aperte_di_recente_senza_leggere_il_registro() {
     assert_eq!(ids(&c), vec![a.clone(), b.clone()]);
     // eliminata definitivamente: sparisce anche la sua ultima apertura
     c.delete_patient(&a).unwrap();
-    c.purge_trash(PW, &[], &[a.clone()]).unwrap();
+    c.purge_trash(Some(PW), &[], &[a.clone()]).unwrap();
     let left: i64 = c
         .with_db(|db| Ok(db.conn().query_row("SELECT count(*) FROM patient_opened", [], |r| r.get(0)).unwrap()))
         .unwrap();
@@ -1801,4 +1808,193 @@ fn scheda_con_anamnesi_e_richiami_via_comandi() {
     assert_eq!(code(c.list_recalls()), ErrorCode::Locked);
     assert_eq!(code(c.save_anamnesis(&a, &f)), ErrorCode::Locked);
     fs::remove_dir_all(dir).ok();
+}
+
+
+#[test]
+fn caricamento_con_una_categoria_per_elemento() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let src = outdir(&dir);
+    let folder = src.join("radiografie");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("a.jpg"), data(300)).unwrap();
+    fs::write(folder.join("b.jpg"), data(301)).unwrap();
+    fs::write(src.join("consenso.pdf"), b"%PDF-1.4 prova").unwrap();
+    fs::write(src.join("certificato.pdf"), b"%PDF-1.4 altro").unwrap();
+    let list = vec![
+        UploadItem { path: s(&folder), category: "Endorale".into() },
+        UploadItem { path: s(&src.join("consenso.pdf")), category: "Consenso".into() },
+        UploadItem { path: s(&src.join("certificato.pdf")), category: "Certificato".into() },
+    ];
+    let rep = c.upload_documents(&pid, &list, |_, _| {}).unwrap();
+    assert_eq!((rep.uploaded.len(), rep.failed.len()), (4, 0));
+    let mut got: Vec<(String, String)> =
+        c.list_documents(&pid, None).unwrap().into_iter().map(|d| (d.original_filename, d.category_tag)).collect();
+    got.sort();
+    assert_eq!(
+        got,
+        vec![
+            ("a.jpg".to_string(), "Endorale".to_string()),
+            ("b.jpg".to_string(), "Endorale".to_string()),
+            ("certificato.pdf".to_string(), "Certificato".to_string()),
+            ("consenso.pdf".to_string(), "Consenso".to_string()),
+        ]
+    );
+    // categoria sconosciuta: solo quell'elemento non entra
+    fs::write(src.join("x.jpg"), data(302)).unwrap();
+    fs::write(src.join("y.jpg"), data(303)).unwrap();
+    let mixed = vec![
+        UploadItem { path: s(&src.join("x.jpg")), category: "Boh".into() },
+        UploadItem { path: s(&src.join("y.jpg")), category: "Foto".into() },
+    ];
+    let rep = c.upload_documents(&pid, &mixed, |_, _| {}).unwrap();
+    assert_eq!((rep.uploaded.len(), rep.failed.len()), (1, 1));
+    assert_eq!(rep.failed[0].name, "x.jpg");
+    fs::remove_dir_all(dir).ok();
+    fs::remove_dir_all(src).ok();
+}
+
+#[test]
+fn blocco_con_win_l_disattivabile() {
+    let (dir, c) = core();
+    assert!(c.locks_on_session_events(), "di serie Win+L e sospensione bloccano");
+    c.setup_vault(PW).unwrap();
+    let p = Preferences { idle_timeout_minutes: 0, lock_on_session_events: false, ..Preferences::default() };
+    c.set_preferences(p).unwrap();
+    assert!(!c.locks_on_session_events());
+    // riletto all'avvio
+    let c2 = AppCore::new(&dir.join("vault"), &dir.join("gestionale.db"), Duration::from_secs(600)).unwrap().with_saved_preferences();
+    assert!(!c2.locks_on_session_events());
+    // un file vecchio senza la voce: si torna al comportamento di serie
+    fs::write(dir.join(PREFERENCES_FILE), br#"{"idleTimeoutMinutes": 15}"#).unwrap();
+    assert!(c.get_preferences().lock_on_session_events);
+    fs::remove_dir_all(dir).ok();
+}
+
+
+#[test]
+fn copia_completa_dell_archivio_e_segnale_di_disinstallazione() {
+    use std::io::Read;
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let f = dir.join("rx.jpg");
+    fs::write(&f, data(4000)).unwrap();
+    c.upload_documents(&pid, &items(&[s(&f)], "Panoramica"), |_, _| {}).unwrap();
+    let out = outdir(&dir);
+    let dest = out.join("archivio.zip");
+
+    assert_eq!(code(c.export_archive_zip("sbagliata!!", &dest)), ErrorCode::WrongPassword);
+    assert_eq!(code(c.export_archive_zip(PW, &dir.join("archivio.zip"))), ErrorCode::InvalidInput, "non nella cartella dei dati");
+    let r = c.export_archive_zip(PW, &dest).unwrap();
+    assert!(r.files >= 5 && r.bytes > 4000, "{r:?}");
+    let mut z = zip::ZipArchive::new(File::open(&dest).unwrap()).unwrap();
+    let names: Vec<String> = (0..z.len()).map(|i| z.by_index(i).unwrap().name().to_string()).collect();
+    for want in ["LEGGIMI.txt", "gestionale.db", "vault/vault.meta", "vault/vault.recovery"] {
+        assert!(names.iter().any(|n| n == want), "manca {want}: {names:?}");
+    }
+    assert!(names.iter().any(|n| n.starts_with("vault/") && n.ends_with(".enc")));
+    assert!(!names.iter().any(|n| n.starts_with("vault/tmp")), "niente file temporanei");
+    // tutto cifrato: il database copiato non è un SQLite in chiaro, e nessun nome del paziente
+    let mut db = Vec::new();
+    z.by_name("gestionale.db").unwrap().read_to_end(&mut db).unwrap();
+    assert!(!db.starts_with(b"SQLite format 3"));
+    assert!(!db.windows(5).any(|w| w == b"Rossi"));
+    assert!(audit_actions(&c).contains(&"EXPORT_ZIP".to_string()));
+    assert!(fs::read_dir(dir.join("vault").join("tmp")).map(|r| r.count()).unwrap_or(0) == 0);
+
+    // l'archivio copiato si riapre con la stessa password
+    let restored = tmpdir();
+    for i in 0..z.len() {
+        let mut e = z.by_index(i).unwrap();
+        let target = restored.join(e.name());
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        let mut buf = Vec::new();
+        e.read_to_end(&mut buf).unwrap();
+        fs::write(target, buf).unwrap();
+    }
+    let c2 = AppCore::new(&restored.join("vault"), &restored.join("gestionale.db"), Duration::from_secs(600))
+        .unwrap()
+        .with_kdf_params(KdfParams { m_kib: 8, t: 2, p: 1 });
+    assert!(c2.unlock(PW).unwrap().audit_ok);
+    assert_eq!(c2.list_documents(&pid, None).unwrap().len(), 1);
+    c2.lock().unwrap();
+
+    // segnale per il disinstallatore: solo con la password, e si toglie
+    let marker = dir.join(DELETE_DATA_MARKER);
+    assert_eq!(code(c.prepare_uninstall(true, Some("sbagliata!!"))), ErrorCode::WrongPassword);
+    assert!(!marker.exists());
+    c.prepare_uninstall(true, Some(PW)).unwrap();
+    assert!(marker.exists());
+    c.prepare_uninstall(false, None).unwrap();
+    assert!(!marker.exists());
+    c.prepare_uninstall(true, Some(PW)).unwrap();
+    c.clear_uninstall_marker(); // l'app è ripartita: disinstallazione annullata
+    assert!(!marker.exists());
+    c.lock().unwrap();
+    assert_eq!(code(c.prepare_uninstall(false, None)), ErrorCode::Locked);
+    fs::remove_dir_all(dir).ok();
+    fs::remove_dir_all(out).ok();
+    fs::remove_dir_all(restored).ok();
+}
+
+
+#[test]
+fn cestino_senza_password_e_svuotamento_automatico() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    assert_eq!(c.trash_settings().unwrap(), TrashSettingsDto { retention_days: None, require_password: true }, "di serie");
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let src = outdir(&dir);
+    let mut ids = Vec::new();
+    for n in 0..3 {
+        let f = src.join(format!("doc{n}.jpg"));
+        fs::write(&f, data(300 + n)).unwrap();
+        c.upload_documents(&pid, &items(&[s(&f)], "Altro"), |_, _| {}).unwrap();
+    }
+    for d in c.list_documents(&pid, None).unwrap() {
+        c.delete_document(&d.id).unwrap();
+        ids.push(d.id);
+    }
+
+    // cambiare le impostazioni chiede sempre la password; solo le scelte offerte
+    assert_eq!(code(c.set_trash_settings("sbagliata!!", Some(90), false)), ErrorCode::WrongPassword);
+    assert_eq!(code(c.set_trash_settings(PW, Some(7), true)), ErrorCode::InvalidInput);
+    assert_eq!(c.trash_settings().unwrap().require_password, true, "nulla cambiato");
+
+    // senza password: si elimina con la sola conferma
+    c.set_trash_settings(PW, None, false).unwrap();
+    assert_eq!(c.purge_trash(None, &[ids[0].clone()], &[]).unwrap().documents, 1);
+    // con password (di nuovo attiva): senza password non si elimina
+    c.set_trash_settings(PW, None, true).unwrap();
+    assert_eq!(code(c.purge_trash(None, &[ids[1].clone()], &[])), ErrorCode::WrongPassword);
+
+    // svuotamento automatico: solo ciò che è nel cestino da più giorni di quelli scelti
+    c.set_trash_settings(PW, Some(30), true).unwrap();
+    assert_eq!(c.maintenance().unwrap().auto_purged, 0, "tutto cestinato adesso");
+    let keys = c.storage.unlock(PW).unwrap();
+    {
+        let db = Db::open(&c.db_path, &keys, "t").unwrap();
+        db.conn()
+            .execute("UPDATE documents SET deleted_at = strftime('%Y-%m-%dT%H:%M:%fZ','now','-40 days') WHERE id = ?1", rusqlite::params![ids[1]])
+            .unwrap();
+    }
+    let r = c.maintenance().unwrap();
+    assert_eq!(r.auto_purged, 1);
+    assert!(!dir.join("vault").join(format!("{}.enc", ids[1])).exists());
+    assert!(dir.join("vault").join(format!("{}.enc", ids[2])).exists(), "quello recente resta");
+    let details: Vec<String> = c
+        .with_db(|db| {
+            let mut st = db.conn().prepare("SELECT details FROM audit_log WHERE action = 'PURGE_FILE' ORDER BY id").unwrap();
+            Ok(st.query_map([], |r| r.get(0)).unwrap().collect::<Result<Vec<String>, _>>().unwrap())
+        })
+        .unwrap();
+    assert_eq!(details, vec!["manual=1", "auto=1"]);
+    // di nuovo "mai": non si elimina più nulla da solo
+    c.set_trash_settings(PW, None, true).unwrap();
+    assert_eq!(c.trash_settings().unwrap().retention_days, None);
+    fs::remove_dir_all(dir).ok();
+    fs::remove_dir_all(src).ok();
 }

@@ -4,8 +4,12 @@
 import { call } from "./client";
 import type {
   Anamnesis,
+  ArchiveExport,
   AnamnesisInput,
   AuditExportResult,
+  BackupConfig,
+  LastBackup,
+  RestoreReport,
   CategoryTag,
   DocumentInfo,
   ExportResult,
@@ -14,6 +18,9 @@ import type {
   MaintenanceReport,
   Patient,
   PatientHit,
+  Privacy,
+  PrintTemplates,
+  ToothCondition,
   PurgeResult,
   PatientList,
   NoteInput,
@@ -29,7 +36,9 @@ import type {
   UpdateInfo,
   Status,
   Trash,
+  TrashSettings,
   UnlockInfo,
+  UploadItem,
   UploadReport,
 } from "./types";
 
@@ -61,6 +70,15 @@ export const api = {
   /** Richiami in scadenza o scaduti da poco, per la pagina iniziale. */
   listRecalls: () => call<Recall[]>("list_recalls"),
   saveAnamnesis: (patientId: string, anamnesis: AnamnesisInput) => call<Anamnesis>("save_anamnesis", { patientId, anamnesis }),
+  /** Condizioni di un dente (vuoto = sano). */
+  setTooth: (patientId: string, tooth: number, conditions: ToothCondition[]) =>
+    call<ToothCondition[]>("set_tooth", { patientId, tooth, conditions }),
+  setDocumentTeeth: (docId: string, teeth: number[]) => call<number[]>("set_document_teeth", { docId, teeth }),
+  /** Firma dell'informativa privacy: data e documento firmato (entrambi `null` per toglierla). */
+  setPrivacy: (patientId: string, signedOn: string | null, documentId: string | null) =>
+    call<Privacy>("set_privacy", { patientId, signedOn, documentId }),
+  getPrintTemplates: () => call<PrintTemplates>("get_print_templates"),
+  setPrintTemplates: (templates: PrintTemplates) => call<PrintTemplates>("set_print_templates", { templates }),
   deleteNote: (noteId: string) => call<void>("delete_note", { noteId }),
   /** Apertura esplicita della scheda: registra VIEW_PATIENT. */
   getPatient: (id: string) => call<Patient>("get_patient", { id }),
@@ -79,11 +97,15 @@ export const api = {
   reassignDocument: (docId: string, newPatientId: string) =>
     call<void>("reassign_document", { docId, newPatientId }),
   listTrash: () => call<Trash>("list_trash"),
-  purgeTrash: (password: string, documentIds: string[], patientIds: string[]) =>
+  /** `password` serve solo se le impostazioni del cestino la chiedono. */
+  purgeTrash: (password: string | null, documentIds: string[], patientIds: string[]) =>
     call<PurgeResult>("purge_trash", { password, documentIds, patientIds }),
+  getTrashSettings: () => call<TrashSettings>("get_trash_settings"),
+  /** Cambiarle chiede sempre la password. `retentionDays: null` = mai. */
+  setTrashSettings: (password: string, retentionDays: number | null, requirePassword: boolean) =>
+    call<TrashSettings>("set_trash_settings", { password, retentionDays, requirePassword }),
   /** Percorsi reali su disco (drag-and-drop nativo o dialog), anche cartelle. */
-  uploadDocuments: (patientId: string, paths: string[], categoryTag: CategoryTag) =>
-    call<UploadReport>("upload_documents", { patientId, paths, categoryTag }),
+  uploadDocuments: (patientId: string, items: UploadItem[]) => call<UploadReport>("upload_documents", { patientId, items }),
   /** Byte in chiaro: tenerli solo in un Blob e scartarli alla chiusura. */
   openDocument: (id: string) => call<ArrayBuffer>("open_document", { id }),
   /** Scarica in chiaro un solo documento; restituisce i byte scritti. */
@@ -102,6 +124,15 @@ export const api = {
   getPreferences: () => call<Preferences>("get_preferences"),
   setPreferences: (preferences: Preferences) => call<Preferences>("set_preferences", { preferences }),
   backupStatus: () => call<BackupStatus>("backup_status"),
+  backupConfig: () => call<BackupConfig>("backup_config"),
+  /** Salva cartella e ora, crea l'attività pianificata e fa subito il primo backup. */
+  configureBackup: (folder: string, time: string) => call<LastBackup>("configure_backup", { folder, time }),
+  runBackupNow: () => call<LastBackup>("run_backup_now"),
+  disableBackup: () => call<void>("disable_backup"),
+  /** Riapre una copia (cartella del backup o ZIP) senza toccare l'archivio in uso. */
+  verifyBackup: (source: string, password: string) => call<RestoreReport>("verify_backup", { source, password }),
+  /** Ad archivio bloccato: la copia prende il posto dell'archivio (che resta da parte). */
+  restoreBackup: (source: string, password: string) => call<RestoreReport>("restore_backup", { source, password }),
   auditStatus: () => call<AuditStatus | null>("audit_status"),
   verifyAuditNow: () => call<AuditStatus>("verify_audit_now"),
   systemInfo: () => call<SystemInfo>("system_info"),
@@ -112,6 +143,10 @@ export const api = {
   restoreQuarantined: (name: string, patientId: string, filename: string, category: CategoryTag) =>
     call<string>("restore_quarantined", { name, patientId, filename, category }),
   exportLogs: (destPath: string) => call<number>("export_logs", { destPath }),
+  /** Copia completa dell'archivio, cifrato, in uno ZIP. Serve la password. */
+  exportArchiveZip: (password: string, destPath: string) => call<ArchiveExport>("export_archive_zip", { password, destPath }),
+  /** Chiude l'app e avvia il disinstallatore; `deleteData` (con password) elimina anche l'archivio. */
+  uninstallApp: (deleteData: boolean, password: string | null) => call<void>("uninstall_app", { deleteData, password }),
   /** `null` se non ci sono aggiornamenti. Non scarica nulla. */
   checkUpdate: () => call<UpdateInfo | null>("check_update"),
   /** Scarica, verifica la firma, chiude l'archivio e avvia l'installer: l'app si riapre aggiornata. */

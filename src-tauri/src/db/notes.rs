@@ -18,13 +18,14 @@ pub const RECALL_PAST_DAYS: u32 = 90;
 /// ...o in arrivo entro tanti giorni.
 pub const RECALL_AHEAD_DAYS: u32 = 30;
 
-const NOTE_COLS: &str = "id, patient_id, visit_date, reason, body, next_visit_date, created_at, updated_at";
+const NOTE_COLS: &str = "id, patient_id, visit_date, reason, body, next_visit_date, created_at, updated_at, teeth";
 
 struct Clean<'a> {
     visit_date: &'a str,
     reason: &'a str,
     body: &'a str,
     next: Option<&'a str>,
+    teeth: String,
 }
 
 fn clean<'a>(f: &NoteFields<'a>) -> Result<Clean<'a>> {
@@ -42,7 +43,7 @@ fn clean<'a>(f: &NoteFields<'a>) -> Result<Clean<'a>> {
         return Err(DbError::InvalidInput("troppi documenti collegati"));
     }
     let next = f.next_visit_date.map(str::trim).filter(|s| !s.is_empty());
-    Ok(Clean { visit_date: f.visit_date.trim(), reason, body, next })
+    Ok(Clean { visit_date: f.visit_date.trim(), reason, body, next, teeth: super::dental::teeth_to_text(f.teeth)? })
 }
 
 /// Visita: data reale, dal 1900, non oltre domani (fuso orario). Richiamo: data reale dopo la visita.
@@ -79,6 +80,7 @@ fn note_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<PatientNote> {
         next_visit_date: r.get(5)?,
         created_at: r.get(6)?,
         updated_at: r.get(7)?,
+        teeth: super::dental::teeth_from_text(&r.get::<_, String>(8)?),
         document_ids: Vec::new(),
     })
 }
@@ -155,9 +157,9 @@ impl Db {
             check_dates(c, f2.visit_date, f2.next)?;
             let id = new_uuid();
             c.execute(
-                "INSERT INTO patient_notes (id, patient_id, visit_date, reason, body, next_visit_date)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![id, patient_id, f2.visit_date, f2.reason, f2.body, f2.next],
+                "INSERT INTO patient_notes (id, patient_id, visit_date, reason, body, next_visit_date, teeth)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![id, patient_id, f2.visit_date, f2.reason, f2.body, f2.next, f2.teeth],
             )?;
             set_links(c, &id, patient_id, f.document_ids)?;
             self.audit_append(c, "UPDATE_PATIENT", Some(patient_id), Some("note_added=1"))?;
@@ -172,10 +174,10 @@ impl Db {
             let patient_id = Self::note_patient_active(c, note_id)?;
             check_dates(c, f2.visit_date, f2.next)?;
             c.execute(
-                "UPDATE patient_notes SET visit_date = ?1, reason = ?2, body = ?3, next_visit_date = ?4,
+                "UPDATE patient_notes SET visit_date = ?1, reason = ?2, body = ?3, next_visit_date = ?4, teeth = ?6,
                         updated_at = strftime('%Y-%m-%dT%H:%M:%fZ','now')
                  WHERE id = ?5",
-                params![f2.visit_date, f2.reason, f2.body, f2.next, note_id],
+                params![f2.visit_date, f2.reason, f2.body, f2.next, note_id, f2.teeth],
             )?;
             set_links(c, note_id, &patient_id, f.document_ids)?;
             self.audit_append(c, "UPDATE_PATIENT", Some(&patient_id), Some("note_updated=1"))?;

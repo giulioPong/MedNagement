@@ -33,13 +33,17 @@ mod documents;
 mod settings;
 mod notes;
 mod anamnesis;
+mod dental;
 
 pub use error::*;
 pub use schema::*;
 pub use audit::*;
+pub use dental::{PrivacyRecord, ToothState};
+#[cfg(test)]
+pub use dental::TOOTH_CONDITIONS;
 pub use anamnesis::{MAX_ANAMNESIS_FIELD_CHARS, MAX_CLINICAL_NOTES_CHARS};
 pub use notes::{MAX_NOTE_CHARS, MAX_NOTE_DOCUMENTS, MAX_REASON_CHARS};
-pub use settings::SETTING_AUDIT_FULL_CHECK_AT;
+pub use settings::{SETTING_AUDIT_FULL_CHECK_AT, SETTING_TRASH_PURGE_PASSWORD, SETTING_TRASH_RETENTION_DAYS};
 
 pub use patients::PatientMatch;
 
@@ -162,6 +166,8 @@ pub struct DocumentRecord {
     pub sha256: String,
     pub created_at: String,
     pub deleted_at: Option<String>,
+    /// Denti a cui si riferisce (V8), in ordine.
+    pub teeth: Vec<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -192,6 +198,8 @@ pub struct PatientNote {
     pub body: String,
     /// Richiamo: quando rivedere il paziente, se indicato.
     pub next_visit_date: Option<String>,
+    /// Denti trattati o controllati (V8), in ordine.
+    pub teeth: Vec<u8>,
     /// Documenti collegati, fuori dal cestino.
     pub document_ids: Vec<String>,
     pub created_at: String,
@@ -207,6 +215,7 @@ pub struct NoteFields<'a> {
     pub body: &'a str,
     pub next_visit_date: Option<&'a str>,
     pub document_ids: &'a [String],
+    pub teeth: &'a [u8],
 }
 
 /// Anamnesi del paziente (vuota se mai compilata).
@@ -267,14 +276,14 @@ pub struct TrashedDocument {
 }
 
 const DOC_COLS: &str =
-    "id, patient_id, original_filename, mime_type, category_tag, size_bytes, sha256, created_at, deleted_at";
+    "id, patient_id, original_filename, mime_type, category_tag, size_bytes, sha256, created_at, deleted_at, teeth";
 
 fn doc_from_row(r: &rusqlite::Row) -> rusqlite::Result<DocumentRecord> {
     let size: i64 = r.get(5)?;
     Ok(DocumentRecord {
         id: r.get(0)?, patient_id: r.get(1)?, original_filename: r.get(2)?, mime_type: r.get(3)?,
         category_tag: r.get(4)?, size_bytes: size as u64, sha256: r.get(6)?, created_at: r.get(7)?,
-        deleted_at: r.get(8)?,
+        deleted_at: r.get(8)?, teeth: dental::teeth_from_text(&r.get::<_, String>(9)?),
     })
 }
 
@@ -304,11 +313,14 @@ pub struct NewDocument<'a> {
 }
 
 /// Cosa eliminare definitivamente dal cestino: gli elementi scelti dall'utente (id di
-/// documenti e di pazienti), se ancora nel cestino. Nulla si elimina da solo.
+/// documenti e di pazienti) o quelli scaduti dello svuotamento automatico, se attivato.
+/// Si eliminano solo se ancora nel cestino.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PurgeScope {
     pub documents: Vec<String>,
     pub patients: Vec<String>,
+    /// Svuotamento automatico (registro `auto=1`) invece che scelta dell'utente (`manual=1`).
+    pub auto: bool,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]

@@ -3,7 +3,18 @@ import { api } from "../../api/commands";
 import { IDLE_TIMEOUT_CHOICES, type CommandError, type FontScale, type Preferences, type Theme } from "../../api/types";
 import { applyFontScale, applyTheme, preferencesChanged } from "../../preferences";
 
-const idleLabel = (m: number) => (m === 0 ? "Mai" : `${m} minuti`);
+/** Scelte del blocco: dopo N minuti (e sempre con Win+L e sospensione), oppure mai per
+ * inattività, con o senza blocco a Win+L e sospensione. */
+const LOCK_CHOICES = [
+  ...IDLE_TIMEOUT_CHOICES.filter((m) => m > 0).map((m) => ({ idle: m, session: true, label: `${m} minuti` })),
+  { idle: 0, session: true, label: "Mai (si blocca con Win+L)" },
+  { idle: 0, session: false, label: "Mai (solo allo spegnimento)" },
+];
+
+function lockSaved(idle: number, session: boolean): string {
+  if (idle > 0) return `Blocco dopo ${idle} minuti di inattività.`;
+  return session ? "Nessun blocco per inattività: resta il blocco con Win+L." : "L'archivio si blocca solo a mano o allo spegnimento.";
+}
 
 /** Timeout di inattività, dimensione del testo e sfondo: si salvano appena cambiano. */
 export function PreferencesBlock() {
@@ -49,28 +60,34 @@ export function PreferencesBlock() {
               Senza movimento di mouse o tastiera per questo tempo, l'archivio si chiude e serve di nuovo la password.
             </p>
             <div className="choices">
-              {IDLE_TIMEOUT_CHOICES.map((m) => (
-                <label key={m} className={`choice${prefs.idleTimeoutMinutes === m ? " selected" : ""}`}>
-                  <input
-                    type="radio"
-                    name="idle"
-                    value={m}
-                    checked={prefs.idleTimeoutMinutes === m}
-                    onChange={() =>
-                      save(
-                        { ...prefs, idleTimeoutMinutes: m },
-                        m === 0 ? "Nessun blocco per inattività." : `Blocco dopo ${m} minuti di inattività.`,
-                      )
-                    }
-                  />
-                  {idleLabel(m)}
-                </label>
-              ))}
+              {LOCK_CHOICES.map((c) => {
+                // con un tempo impostato Win+L blocca sempre: la scelta "senza Win+L" c'è solo con "Mai"
+                const selected = prefs.idleTimeoutMinutes === c.idle && (c.idle > 0 || prefs.lockOnSessionEvents === c.session);
+                return (
+                  <label key={c.label} className={`choice${selected ? " selected" : ""}`}>
+                    <input
+                      type="radio"
+                      name="idle"
+                      checked={selected}
+                      onChange={() =>
+                        save({ ...prefs, idleTimeoutMinutes: c.idle, lockOnSessionEvents: c.session }, lockSaved(c.idle, c.session))
+                      }
+                    />
+                    {c.label}
+                  </label>
+                );
+              })}
             </div>
-            {prefs.idleTimeoutMinutes === 0 && (
+            {prefs.idleTimeoutMinutes === 0 && prefs.lockOnSessionEvents && (
               <p className="callout warning idle-never">
                 L'archivio resta aperto finché non lo blocchi tu, premi Win+L, il computer va in sospensione o si spegne.
                 Chiunque passi davanti al computer può vedere le schede dei pazienti.
+              </p>
+            )}
+            {prefs.idleTimeoutMinutes === 0 && !prefs.lockOnSessionEvents && (
+              <p className="callout danger idle-never">
+                L'archivio resta aperto anche dopo Win+L e la sospensione: si chiude solo con "Blocca archivio" o allo
+                spegnimento del computer. Chi accede a Windows con questo utente vede le schede dei pazienti senza password.
               </p>
             )}
           </fieldset>
