@@ -147,6 +147,10 @@ pub struct Keys {
     db: Zeroizing<[u8; KEY_LEN]>,
     files: Zeroizing<[u8; KEY_LEN]>,
     audit: Zeroizing<[u8; KEY_LEN]>,
+    /// Identificativo pubblico dell'archivio, uguale per ogni copia (deriva dalla master key,
+    /// non dalla password): il backup lo usa per non sovrascrivere la copia di un ALTRO archivio.
+    /// Non rivela nulla delle chiavi (HKDF con un'etichetta propria).
+    archive_id: [u8; 16],
 }
 
 impl Keys {
@@ -157,11 +161,19 @@ impl Keys {
             hk.expand(info, &mut k[..]).expect("32 byte sono una lunghezza valida per HKDF-SHA256");
             k
         };
+        let mut archive_id = [0u8; 16];
+        archive_id.copy_from_slice(&expand(b"gestionale/v1/archive-id")[..16]);
         Keys {
             db: expand(b"gestionale/v1/db"),
             files: expand(b"gestionale/v1/files"),
             audit: expand(b"gestionale/v1/audit"),
+            archive_id,
         }
+    }
+
+    /// 32 cifre esadecimali (vedi il campo `archive_id`).
+    pub fn archive_id(&self) -> String {
+        hex(&self.archive_id)
     }
 
     pub fn files_key(&self) -> &[u8; KEY_LEN] { &self.files }

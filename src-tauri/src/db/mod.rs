@@ -116,6 +116,12 @@ pub struct PatientFields<'a> {
     pub phone: Option<&'a str>,
     pub email: Option<&'a str>,
     pub address: Option<&'a str>,
+    /// `"M"` o `"F"` (V9).
+    pub sex: Option<&'a str>,
+    /// Comune (o stato estero) di nascita come lo si legge, es. "Roma (RM)" (V9).
+    pub birth_place: Option<&'a str>,
+    /// Codice catastale del luogo di nascita, es. `H501` (V9).
+    pub birth_place_code: Option<&'a str>,
 }
 
 impl<'a> PatientFields<'a> {
@@ -152,6 +158,21 @@ pub struct PatientListItem {
     pub last_opened: Option<String>,
     /// Documenti fuori dal cestino.
     pub documents: u32,
+    pub summary: ClinicalSummary,
+}
+
+/// Colpo d'occhio sul caso clinico, per l'elenco e l'intestazione della scheda. Tutto
+/// ricavato dai dati che ci sono già: nessun campo da tenere aggiornato a mano.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ClinicalSummary {
+    /// Allergie dell'anamnesi (accorciate), se indicate.
+    pub allergies: Option<String>,
+    /// Denti con lavoro da fare: carie o da estrarre.
+    pub to_treat: Vec<u8>,
+    /// Ultima visita: data e motivo.
+    pub last_visit: Option<(String, String)>,
+    /// Richiamo indicato nell'ultima visita.
+    pub next_visit: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -183,6 +204,10 @@ pub struct PatientRecord {
     pub email: Option<String>,
     /// Indirizzo su una riga (via, CAP, città), facoltativo (V5).
     pub address: Option<String>,
+    /// Sesso, luogo e codice catastale del luogo di nascita, facoltativi (V9).
+    pub sex: Option<String>,
+    pub birth_place: Option<String>,
+    pub birth_place_code: Option<String>,
 }
 
 /// Nota veloce di una scheda.

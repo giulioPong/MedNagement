@@ -229,6 +229,9 @@ pub async fn create_patient(
     phone: Option<String>,
     email: Option<String>,
     address: Option<String>,
+    sex: Option<String>,
+    birth_place: Option<String>,
+    birth_place_code: Option<String>,
 ) -> Res<String> {
     let core = core.inner().clone();
     blocking("create_patient", move || {
@@ -236,6 +239,9 @@ pub async fn create_patient(
             phone: phone.as_deref(),
             email: email.as_deref(),
             address: address.as_deref(),
+            sex: sex.as_deref(),
+            birth_place: birth_place.as_deref(),
+            birth_place_code: birth_place_code.as_deref(),
             ..PatientFields::new(&first_name, &last_name, &birth_date, fiscal_code.as_deref())
         })
     })
@@ -253,6 +259,9 @@ pub async fn update_patient(
     phone: Option<String>,
     email: Option<String>,
     address: Option<String>,
+    sex: Option<String>,
+    birth_place: Option<String>,
+    birth_place_code: Option<String>,
 ) -> Res<()> {
     let core = core.inner().clone();
     blocking("update_patient", move || {
@@ -262,6 +271,9 @@ pub async fn update_patient(
                 phone: phone.as_deref(),
                 email: email.as_deref(),
                 address: address.as_deref(),
+                sex: sex.as_deref(),
+                birth_place: birth_place.as_deref(),
+                birth_place_code: birth_place_code.as_deref(),
                 ..PatientFields::new(&first_name, &last_name, &birth_date, fiscal_code.as_deref())
             },
         )

@@ -5,8 +5,9 @@
 // Password dell'archivio simulato: "prova prova 123". Nell'indirizzo: `?nuovo` parte da un
 // archivio da creare, `?audit` simula il registro alterato.
 
-import type { CommandError, DocumentInfo, NoteInput, Patient, PatientNote, Preferences, PrintTemplates, ToothCondition } from "./types";
+import type { ClinicalSummary, CommandError, DocumentInfo, NoteInput, Patient, PatientNote, Preferences, PrintTemplates, ToothCondition } from "./types";
 import { isTooth } from "../teeth";
+import { lastVisitOf } from "../components/ClinicalSummaryLine";
 
 const MOCK_PASSWORD = "prova prova 123";
 const MOCK_RECOVERY_KEY = "ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789";
@@ -15,12 +16,14 @@ const state = { initialized: !params.has("nuovo"), unlocked: false, failures: 0 
 
 const now = new Date().toISOString();
 const emptyAnamnesis = (): Patient["anamnesis"] => ({ allergies: "", conditions: "", medications: "", clinicalNotes: "", updatedAt: null });
-const patients: Patient[] = [
-  { id: "p1", firstName: "Mario", lastName: "Rossi", birthDate: "1958-03-14", fiscalCode: "RSSMRA58C14H501X", createdAt: now, inTrash: false, phone: null, email: null, address: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
-  { id: "p2", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", createdAt: now, inTrash: false, phone: null, email: null, address: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
-  { id: "p3", firstName: "Giovanni", lastName: "Esposito", birthDate: "1990-06-21", fiscalCode: null, createdAt: now, inTrash: false, phone: null, email: null, address: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
-  { id: "p4", firstName: "Francesca", lastName: "Romano", birthDate: "2011-01-30", fiscalCode: null, createdAt: now, inTrash: false, phone: null, email: null, address: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
-  { id: "p5", firstName: "Luca", lastName: "Rossini", birthDate: "1985-09-09", fiscalCode: null, createdAt: now, inTrash: false, phone: null, email: null, address: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
+/** Il riassunto si calcola a ogni lettura, come in Rust. */
+type MockPatient = Omit<Patient, "summary">;
+const patients: MockPatient[] = [
+  { id: "p1", firstName: "Mario", lastName: "Rossi", birthDate: "1958-03-14", fiscalCode: "RSSMRA58C14H501X", createdAt: now, updatedAt: now, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
+  { id: "p2", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", createdAt: now, updatedAt: now, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
+  { id: "p3", firstName: "Giovanni", lastName: "Esposito", birthDate: "1990-06-21", fiscalCode: null, createdAt: now, updatedAt: now, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
+  { id: "p4", firstName: "Francesca", lastName: "Romano", birthDate: "2011-01-30", fiscalCode: null, createdAt: now, updatedAt: now, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
+  { id: "p5", firstName: "Luca", lastName: "Rossini", birthDate: "1985-09-09", fiscalCode: null, createdAt: now, updatedAt: now, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
 ];
 
 const doc = (id: string, patientId: string, name: string, mime: string, tag: DocumentInfo["categoryTag"], size: number, date: string): DocumentInfo => ({
@@ -37,6 +40,16 @@ const documents: DocumentInfo[] = [
   doc("d11", "p1", "Panoramica 2025.dcm", "application/dicom", "Panoramica", 9_400_000, "2025-04-11T10:20:00Z"),
 ];
 
+/** Sesso e luogo di nascita come li normalizza Rust (`normalize_birth_place`). */
+function birthFields(a: Record<string, unknown>): Pick<Patient, "sex" | "birthPlace" | "birthPlaceCode"> {
+  const sex = String(a.sex ?? "").trim().toUpperCase();
+  if (sex && sex !== "M" && sex !== "F") fail("INVALID_INPUT", "Sesso non valido.");
+  const code = String(a.birthPlaceCode ?? "").trim().toUpperCase();
+  if (code && !/^[A-Z]\d{3}$/.test(code)) fail("INVALID_INPUT", "Codice catastale del luogo di nascita non valido (es. H501).");
+  const place = String(a.birthPlace ?? "").replace(/\s+/g, " ").trim();
+  return { sex: (sex || null) as Patient["sex"], birthPlace: place || null, birthPlaceCode: code || null };
+}
+
 // cestino simulato: quando è stata cestinata la scheda (e se i documenti erano andati con lei)
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
 const dayIsoEarly = (n: number) => daysAgo(-n).slice(0, 10);
@@ -44,6 +57,9 @@ Object.assign(patients.find((p) => p.id === "p1")!, {
   phone: "+39 333 123 4567",
   email: "mario.rossi@example.it",
   address: "Via Roma 12, 00100 Roma",
+  sex: "M",
+  birthPlace: "Roma (RM)",
+  birthPlaceCode: "H501",
   anamnesis: {
     allergies: "Penicillina",
     conditions: "Ipertensione",
@@ -68,9 +84,9 @@ for (const [id, days] of [["p1", 400], ["p2", 120], ["p3", 30], ["p4", 5], ["p5"
 const trashedAt = new Map<string, string>();
 const withPatient = new Set<string>();
 // vecchia scheda di De Luca con lo stesso codice fiscale della scheda attiva p2: conflitto al ripristino
-patients.push({ id: "p9", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", createdAt: now, inTrash: true, phone: null, email: null, address: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } });
+patients.push({ id: "p9", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", createdAt: now, updatedAt: now, inTrash: true, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } });
 trashedAt.set("p9", daysAgo(3));
-patients.push({ id: "p8", firstName: "Paolo", lastName: "Gallo", birthDate: "1949-07-07", fiscalCode: null, createdAt: now, inTrash: true, phone: null, email: null, address: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } });
+patients.push({ id: "p8", firstName: "Paolo", lastName: "Gallo", birthDate: "1949-07-07", fiscalCode: null, createdAt: now, updatedAt: now, inTrash: true, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } });
 trashedAt.set("p8", daysAgo(12));
 documents.push(doc("d8", "p8", "Panoramica 2019.jpg", "image/jpeg", "Panoramica", 2_100_000, "2019-04-02T09:00:00Z"));
 documents[documents.length - 1].deletedAt = daysAgo(12);
@@ -135,6 +151,15 @@ function checkNote(raw: unknown): NoteInput {
   if (teeth.some((t) => !isTooth(t))) fail("INVALID_INPUT", "Dato non valido: numero di dente non valido (numerazione FDI, es. 36).");
   return { visitDate: n.visitDate, reason, body, nextVisitDate: next, documentIds: [...new Set(n.documentIds)], teeth };
 }
+/** Come `Db::clinical_summary` in Rust. */
+function summaryOf(id: string): ClinicalSummary {
+  const p = patients.find((x) => x.id === id);
+  const raw = (p?.anamnesis.allergies ?? "").replace(/\s+/g, " ").trim();
+  const allergies = !raw ? null : raw.length > 60 ? `${raw.slice(0, 59).trimEnd()}…` : raw;
+  const toTreat = (p?.chart ?? []).filter((t) => t.conditions.some((c) => c === "carie" || c === "da_estrarre")).map((t) => t.tooth);
+  return { allergies, toTreat: toTreat.sort((x, y) => x - y), ...lastVisitOf(notes.filter((n) => n.patientId === id)) };
+}
+
 function findPatient(id: unknown) {
   return patients.find((p) => p.id === id) ?? fail("NOT_FOUND", "Elemento non trovato.");
 }
@@ -190,20 +215,21 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       if (terms.length === 0) return [] as T;
       return patients
         .filter((p) => !p.inTrash && terms.every((t) => `${p.lastName} ${p.firstName} ${p.fiscalCode ?? ""}`.toLowerCase().includes(t)))
-        .map(({ id, firstName, lastName, birthDate }) => ({ id, firstName, lastName, birthDate })) as T;
+        .map(({ id, firstName, lastName, birthDate }) => ({ id, firstName, lastName, birthDate, summary: summaryOf(id) })) as T;
     }
     case "get_patient":
       opened.set(String(a.id), new Date().toISOString());
-      return structuredClone(findPatient(a.id)) as T;
+      return { ...structuredClone(findPatient(a.id)), summary: summaryOf(String(a.id)) } as T;
     case "create_patient": {
       const fiscalCode = checkCf(a.fiscalCode);
-      const p: Patient = {
+      const p: MockPatient = {
         id: `p${patients.length + 1}-${Date.now()}`,
         firstName: String(a.firstName), lastName: String(a.lastName), birthDate: String(a.birthDate),
-        fiscalCode, createdAt: new Date().toISOString(), inTrash: false, anamnesis: emptyAnamnesis(),
+        fiscalCode, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), inTrash: false, anamnesis: emptyAnamnesis(),
         chart: [], privacy: { signedOn: null, documentId: null },
         phone: (a.phone as string | null) || null, email: (a.email as string | null) || null,
         address: (a.address as string | null) || null,
+        ...birthFields(a),
       };
       patients.push(p);
       return p.id as T;
@@ -212,9 +238,10 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       const p = findPatient(a.id);
       const fiscalCode = checkCf(a.fiscalCode, p.id);
       Object.assign(p, {
-        firstName: a.firstName, lastName: a.lastName, birthDate: a.birthDate, fiscalCode,
+        firstName: a.firstName, lastName: a.lastName, birthDate: a.birthDate, fiscalCode, updatedAt: new Date().toISOString(),
         phone: (a.phone as string | null) || null, email: (a.email as string | null) || null,
         address: (a.address as string | null) || null,
+        ...birthFields(a),
       });
       return ok;
     }
@@ -401,7 +428,7 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       audit.fullCheckAtMs = audit.checkedAtMs;
       return { ...audit } as T;
     case "system_info":
-      return { appVersion: "0.3.0", schemaVersion: 8, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" } as T;
+      return { appVersion: "0.3.0", schemaVersion: 10, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" } as T;
     case "verify_archive": {
       const list = documents;
       for (let i = 1; i <= list.length; i++) {
@@ -464,7 +491,7 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
         : "MedNagement - Avvisi e licenze di terze parti\n\n[simulazione: nell'app ci sono tutti i componenti]\n\nreact 19 (pacchetto npm) - MIT\ntauri 2 (crate Rust) - Apache-2.0 OR MIT") as T;
     case "list_patients": {
       const active = patients.filter((p) => !p.inTrash);
-      const by: Record<string, (x: Patient, y: Patient) => number> = {
+      const by: Record<string, (x: MockPatient, y: MockPatient) => number> = {
         created: (x, y) => y.createdAt.localeCompare(x.createdAt) || x.id.localeCompare(y.id),
         lastOpened: (x, y) => (opened.get(y.id) ?? "").localeCompare(opened.get(x.id) ?? "") || y.createdAt.localeCompare(x.createdAt),
         name: (x, y) => x.lastName.localeCompare(y.lastName) || x.firstName.localeCompare(y.firstName),
@@ -479,6 +506,7 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
           id: p.id, firstName: p.firstName, lastName: p.lastName, birthDate: p.birthDate, createdAt: p.createdAt,
           lastOpened: opened.get(p.id) ?? null,
           documents: documents.filter((d) => d.patientId === p.id && !d.deletedAt).length,
+          summary: summaryOf(p.id),
         })),
       } as T;
     }
@@ -511,8 +539,14 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       return ok;
     }
     case "list_recalls": {
+      // stessa regola di Rust (e del riassunto clinico): l'ultimo richiamo non ancora superato
       const latest = new Map<string, PatientNote>();
-      for (const n of [...notes].sort((x, y) => x.visitDate.localeCompare(y.visitDate))) if (n.nextVisitDate) latest.set(n.patientId, n);
+      for (const id of new Set(notes.map((n) => n.patientId))) {
+        const own = notes.filter((n) => n.patientId === id);
+        const next = lastVisitOf(own).nextVisit;
+        const n = next ? [...own].sort((x, y) => y.visitDate.localeCompare(x.visitDate)).find((x) => x.nextVisitDate === next) : undefined;
+        if (n) latest.set(id, n);
+      }
       return [...latest.values()]
         .filter((n) => !findPatient(n.patientId).inTrash && n.nextVisitDate! >= dayIso(-90) && n.nextVisitDate! <= dayIso(30))
         .sort((x, y) => x.nextVisitDate!.localeCompare(y.nextVisitDate!))

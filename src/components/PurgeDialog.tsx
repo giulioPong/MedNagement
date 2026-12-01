@@ -61,19 +61,19 @@ export function PurgeDialog(props: {
             Ho capito che l'eliminazione è definitiva
           </label>
           {needsPassword && (
-          <div className="field">
-            <label htmlFor="purge-password">Password dell'archivio</label>
-            <input
-              id="purge-password"
-              type="password"
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={props.busy}
-              aria-invalid={props.error ? true : undefined}
-              aria-describedby={props.error ? "purge-error" : undefined}
-            />
-          </div>
+            <div className="field">
+              <label htmlFor="purge-password">Password dell'archivio</label>
+              <input
+                id="purge-password"
+                type="password"
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                disabled={props.busy}
+                aria-invalid={props.error ? true : undefined}
+                aria-describedby={props.error ? "purge-error" : undefined}
+              />
+            </div>
           )}
           {props.error && (
             <p id="purge-error" className="callout danger" role="alert">

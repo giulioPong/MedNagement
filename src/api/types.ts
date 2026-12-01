@@ -45,11 +45,24 @@ export interface UnlockInfo {
   recoveryKey?: string;
 }
 
+/** Colpo d'occhio sul caso clinico, ricavato dai dati della scheda. */
+export interface ClinicalSummary {
+  /** Allergie dell'anamnesi, accorciate. */
+  allergies: string | null;
+  /** Denti con carie o da estrarre. */
+  toTreat: number[];
+  lastVisitDate: string | null;
+  lastVisitReason: string | null;
+  /** Richiamo indicato nell'ultima visita. */
+  nextVisit: string | null;
+}
+
 export interface PatientHit {
   id: string;
   firstName: string;
   lastName: string;
   birthDate: string;
+  summary: ClinicalSummary;
 }
 
 export interface Patient {
@@ -59,6 +72,8 @@ export interface Patient {
   birthDate: string;
   fiscalCode: string | null;
   createdAt: string;
+  /** Ultima modifica della scheda (dati, anamnesi, visite, odontogramma, documenti), ISO UTC. */
+  updatedAt: string | null;
   inTrash: boolean;
   /** Cellulare, facoltativo. */
   phone: string | null;
@@ -66,11 +81,18 @@ export interface Patient {
   email: string | null;
   /** Indirizzo su una riga, facoltativo. */
   address: string | null;
+  /** Sesso, facoltativo (serve al codice fiscale). */
+  sex: "M" | "F" | null;
+  /** Comune o stato di nascita come si legge ("Roma (RM)"), facoltativo. */
+  birthPlace: string | null;
+  /** Codice catastale del luogo di nascita (`H501`, `Z112`), facoltativo. */
+  birthPlaceCode: string | null;
   /** Anamnesi (campi vuoti se mai compilata). */
   anamnesis: Anamnesis;
   /** Odontogramma: i denti con almeno una condizione. */
   chart: ToothState[];
   privacy: Privacy;
+  summary: ClinicalSummary;
 }
 
 /** Condizioni di un dente, nell'ordine della legenda; uguali a `TOOTH_CONDITIONS` in Rust (lo controlla un test). */
@@ -218,6 +240,7 @@ export interface PatientListItem {
   /** Ultima apertura della scheda, se mai aperta. */
   lastOpened: string | null;
   documents: number;
+  summary: ClinicalSummary;
 }
 
 export interface PatientList {

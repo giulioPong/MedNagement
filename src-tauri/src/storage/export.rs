@@ -132,6 +132,19 @@ fn patient_record_txt(r: &Record) -> String {
     let _ = writeln!(t, "Cognome:          {}", p.last_name);
     let _ = writeln!(t, "Nome:             {}", p.first_name);
     let _ = writeln!(t, "Data di nascita:  {}", it_date(&p.birth_date));
+    let sex = match p.sex.as_deref() {
+        Some("M") => "maschio",
+        Some("F") => "femmina",
+        _ => "non indicato",
+    };
+    let _ = writeln!(t, "Sesso:            {sex}");
+    let place = match (&p.birth_place, &p.birth_place_code) {
+        (Some(n), Some(c)) => format!("{n} ({c})"),
+        (Some(n), None) => n.clone(),
+        (None, Some(c)) => format!("codice {c}"),
+        (None, None) => "non indicato".into(),
+    };
+    let _ = writeln!(t, "Luogo di nascita: {place}");
     let _ = writeln!(t, "Codice fiscale:   {}", opt(&p.fiscal_code));
     let _ = writeln!(t, "Cellulare:        {}", opt(&p.phone));
     let _ = writeln!(t, "Email:            {}", opt(&p.email));
@@ -203,7 +216,8 @@ fn patient_record_txt(r: &Record) -> String {
 }
 
 /// Versione strutturata, per la portabilità dei dati (GDPR, art. 20). Versione 2 dalla 0.2.0
-/// (anamnesi, visite, documenti collegati), 3 con odontogramma, denti e informativa privacy.
+/// (anamnesi, visite, documenti collegati), 3 con odontogramma, denti, informativa privacy,
+/// sesso e luogo di nascita.
 fn patient_record_json(r: &Record) -> String {
     let (p, a) = (r.patient, r.anamnesis);
     let value = serde_json::json!({
@@ -215,6 +229,9 @@ fn patient_record_json(r: &Record) -> String {
             "lastName": p.last_name,
             "firstName": p.first_name,
             "birthDate": p.birth_date,
+            "sex": p.sex,
+            "birthPlace": p.birth_place,
+            "birthPlaceCode": p.birth_place_code,
             "fiscalCode": p.fiscal_code,
             "phone": p.phone,
             "email": p.email,

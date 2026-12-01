@@ -296,6 +296,12 @@ impl Db {
             }
             // i collegamenti alle visite del vecchio paziente non valgono più
             c.execute("DELETE FROM note_documents WHERE document_id = ?1", params![doc_id])?;
+            // se era l'informativa firmata del vecchio paziente, non lo è più (la data resta):
+            // altrimenti la sua scheda aprirebbe un documento di un altro paziente
+            c.execute(
+                "UPDATE patients SET privacy_document_id = NULL WHERE privacy_document_id = ?1 AND id <> ?2",
+                params![doc_id, new_patient_id],
+            )?;
             c.execute("UPDATE documents SET patient_id = ?1 WHERE id = ?2", params![new_patient_id, doc_id])?;
             self.audit_append(c, "REASSIGN_DOCUMENT", Some(doc_id), Some(&format!("from={old};to={new_patient_id}")))
         })

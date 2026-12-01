@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointer
 import { api } from "../api/commands";
 import type { CommandError, DocumentInfo } from "../api/types";
 import { formatBytes, formatDate } from "../format";
+import { formatTeeth } from "../teeth";
+import { DownloadIcon, ToothIcon } from "./DocTag";
+import { TeethField } from "./TeethField";
 
 // Tipi che la WebView sa mostrare così come sono.
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp"]);
@@ -180,11 +183,35 @@ function ImageView({ url, name }: { url: string; name: string }) {
   );
 }
 
+function Chevron({ dir }: { dir: "left" | "right" }) {
+  return (
+    <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true" focusable="false">
+      <path
+        d={dir === "left" ? "M15 5l-7 7 7 7" : "M9 5l7 7-7 7"}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 /**
- * Visualizzatore a schermo intero, a fondo scuro come un negatoscopio. ← → scorrono i
- * documenti della scheda, Esc chiude. Ogni apertura registra OPEN_FILE (lo fa Rust).
+ * Visualizzatore a schermo intero, a fondo scuro come un negatoscopio (anche con il tema
+ * chiaro). ← → (o le frecce ai lati) scorrono i documenti, Esc chiude. Dalla barra si
+ * scarica il file e si indicano i denti. Ogni apertura registra OPEN_FILE (lo fa Rust).
  */
-export function DocumentViewer(props: { docs: DocumentInfo[]; index: number; onIndex: (i: number) => void; onClose: () => void }) {
+export function DocumentViewer(props: {
+  docs: DocumentInfo[];
+  index: number;
+  onIndex: (i: number) => void;
+  onClose: () => void;
+  /** Assenti per una scheda nel cestino. `onDownload` restituisce l'esito da mostrare. */
+  onDownload?: (d: DocumentInfo) => Promise<string | null>;
+  onSaveTeeth?: (d: DocumentInfo, teeth: number[]) => Promise<void>;
+}) {
   const doc = props.docs[props.index];
   const kind = kindOf(doc);
   const tooBig = doc.sizeBytes > MAX_VIEWER_BYTES;
@@ -193,6 +220,36 @@ export function DocumentViewer(props: { docs: DocumentInfo[]; index: number; onI
   const dialogRef = useRef<HTMLDialogElement>(null);
   const { onIndex, onClose, index } = props;
   const count = props.docs.length;
+  const [teethOpen, setTeethOpen] = useState(false);
+  const [teeth, setTeeth] = useState<number[] | null>(doc.teeth);
+  const [note, setNote] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  // documento successivo: via il pannello dei denti e l'esito dell'ultimo salvataggio
+  useEffect(() => {
+    setTeethOpen(false);
+    setNote(null);
+  }, [doc.id]);
+
+  async function download() {
+    if (!props.onDownload) return;
+    setNote(null);
+    setNote(await props.onDownload(doc));
+  }
+
+  async function saveTeeth() {
+    if (!props.onSaveTeeth || teeth === null) return;
+    setSaving(true);
+    try {
+      await props.onSaveTeeth(doc, teeth);
+      setTeethOpen(false);
+      setNote(teeth.length ? `Denti salvati: ${formatTeeth(teeth)}.` : "Denti tolti dal documento.");
+    } catch (e) {
+      setNote((e as CommandError).message);
+    } finally {
+      setSaving(false);
+    }
+  }
 
   useEffect(() => {
     // <dialog> modale nativo: il Tab resta qui dentro e il resto della pagina è inerte
@@ -211,7 +268,7 @@ export function DocumentViewer(props: { docs: DocumentInfo[]; index: number; onI
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).tagName === "INPUT") return;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement).tagName)) return;
       if (e.key === "ArrowLeft" && index > 0) onIndex(index - 1);
       else if (e.key === "ArrowRight" && index < count - 1) onIndex(index + 1);
     };
@@ -267,24 +324,73 @@ export function DocumentViewer(props: { docs: DocumentInfo[]; index: number; onI
           <strong>{doc.originalFilename}</strong>
           <span>
             {doc.categoryTag}, {formatBytes(doc.sizeBytes)}, aggiunto il {formatDate(doc.createdAt)}
+            {doc.teeth.length > 0 && <>, denti {formatTeeth(doc.teeth)}</>}
           </span>
         </div>
-        <div className="viewer-nav">
-          <button type="button" className="button dark" onClick={() => onIndex(index - 1)} disabled={index === 0} aria-label="Documento precedente">
-            ←
-          </button>
-          <span aria-live="polite">
+        {count > 1 && (
+          <span className="viewer-count" aria-live="polite">
             {index + 1} di {count}
           </span>
-          <button type="button" className="button dark" onClick={() => onIndex(index + 1)} disabled={index === count - 1} aria-label="Documento successivo">
-            →
+        )}
+        <div className="viewer-actions">
+          {props.onSaveTeeth && (
+            <button
+              type="button"
+              className={doc.teeth.length > 0 ? "icon-button has-value" : "icon-button"}
+              aria-expanded={teethOpen}
+              aria-label={`Denti del documento${doc.teeth.length > 0 ? `: ${formatTeeth(doc.teeth)}` : ""}`}
+              title={doc.teeth.length > 0 ? `Denti: ${formatTeeth(doc.teeth)}` : "Indica i denti a cui si riferisce"}
+              onClick={() => {
+                setTeeth(doc.teeth);
+                setTeethOpen((o) => !o);
+              }}
+            >
+              <ToothIcon />
+            </button>
+          )}
+          {props.onDownload && (
+            <button type="button" className="icon-button" onClick={() => void download()} aria-label="Scarica il file" title="Scarica il file">
+              <DownloadIcon />
+            </button>
+          )}
+          <button ref={closeRef} type="button" className="button dark" onClick={onClose}>
+            Chiudi
           </button>
         </div>
-        <button ref={closeRef} type="button" className="button dark" onClick={onClose}>
-          Chiudi
-        </button>
       </header>
-      <div className="viewer-body">{body}</div>
+      {teethOpen && (
+        <form
+          className="viewer-teeth"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void saveTeeth();
+          }}
+        >
+          <TeethField key={doc.id} id="viewer-teeth" label="Denti a cui si riferisce" value={doc.teeth} onChange={setTeeth} />
+          <span className="row">
+            <button type="submit" className="button primary small" disabled={teeth === null || saving}>
+              Salva
+            </button>
+            <button type="button" className="button quiet small" onClick={() => setTeethOpen(false)}>
+              Annulla
+            </button>
+          </span>
+        </form>
+      )}
+      <div aria-live="polite">{note && <p className="viewer-note">{note}</p>}</div>
+      <div className="viewer-body">
+        {body}
+        {index > 0 && (
+          <button type="button" className="viewer-arrow prev" onClick={() => onIndex(index - 1)} aria-label="Documento precedente" title="Precedente (←)">
+            <Chevron dir="left" />
+          </button>
+        )}
+        {index < count - 1 && (
+          <button type="button" className="viewer-arrow next" onClick={() => onIndex(index + 1)} aria-label="Documento successivo" title="Successivo (→)">
+            <Chevron dir="right" />
+          </button>
+        )}
+      </div>
     </dialog>
   );
 }

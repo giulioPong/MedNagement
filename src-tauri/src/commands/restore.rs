@@ -144,6 +144,9 @@ impl AppCore {
     /// Apre la copia come l'app (stesso limite ai tentativi di password) e conta.
     fn inspect_copy(&self, work: &Path, password: &str) -> Res<RestoreReportDto> {
         self.lock_throttle().check()?;
+        // conta solo il limite ai tentativi di questo computer, non quello salvato nella copia
+        // (uno ZIP contiene tutto `vault/`): potrebbe rifiutare anche la password giusta
+        let _ = fs::remove_file(work.join(VAULT_DIR).join(THROTTLE_FILE));
         let c = AppCore::new(&work.join(VAULT_DIR), &work.join(DB_FILE), Duration::from_secs(600))?;
         let info = match c.unlock(password) {
             Ok(info) => {

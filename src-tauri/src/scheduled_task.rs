@@ -180,6 +180,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn il_disinstallatore_toglie_la_stessa_attivita() {
+        let nsh = include_str!("../windows/installer-hooks.nsh");
+        assert!(nsh.contains(&format!("/Delete /TN \"{TASK_NAME}\" /F")), "nome dell'attività diverso in installer-hooks.nsh");
+    }
+
+    #[test]
     fn xml_dell_attivita() {
         let xml = task_xml(
             Path::new(r"C:\Users\Studio\AppData\Local\MedNagement\mednagement.exe"),

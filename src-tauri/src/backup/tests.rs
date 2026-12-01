@@ -496,3 +496,75 @@ fn backup_attivato_da_solo_con_cartella_e_ora_predefinite() {
     fs::remove_dir_all(data).ok();
     fs::remove_dir_all(disk).ok();
 }
+
+#[test]
+fn la_copia_di_un_altro_archivio_non_si_sovrascrive() {
+    let data = tmpdir();
+    archive_with_document(&data, b"documento del primo archivio");
+    let disk = tmpdir();
+    backup_full(&data, &disk).unwrap();
+    let b = disk.join(BACKUP_FOLDER);
+    let id = read_archive_id(&data.join(VAULT_DIR)).expect("scritto allo sblocco");
+    assert_eq!(read_archive_id(&b.join(VAULT_DIR)), Some(id.clone()), "copiato nel backup");
+
+    // stesso archivio con un'altra password: stesso identificativo, il backup continua
+    const PW2: &str = "un'altra password lunga";
+    let c = app_core(&data);
+    c.unlock(PW).unwrap();
+    c.change_password(PW, PW2).unwrap();
+    c.lock().unwrap();
+    drop(c);
+    assert_eq!(read_archive_id(&data.join(VAULT_DIR)), Some(id.clone()));
+    backup_full(&data, &disk).unwrap();
+
+    // archivio creato da capo (dopo un guasto o una reinstallazione): la copia resta com'è
+    let fresh = tmpdir();
+    archive_closed(&fresh);
+    assert_ne!(read_archive_id(&fresh.join(VAULT_DIR)), Some(id.clone()));
+    let (meta, db) = (fs::read(b.join(VAULT_DIR).join("vault.meta")).unwrap(), fs::read(b.join(DB_FILE)).unwrap());
+    let err = backup_full(&fresh, &disk).unwrap_err();
+    assert!(err.contains("ALTRO archivio"), "{err}");
+    assert_eq!(fs::read(b.join(VAULT_DIR).join("vault.meta")).unwrap(), meta);
+    assert_eq!(fs::read(b.join(DB_FILE)).unwrap(), db);
+
+    // ripristinata la copia, l'identificativo è di nuovo quello del primo archivio
+    let r = app_core(&fresh);
+    r.restore_backup(&disk, PW2).unwrap();
+    r.unlock(PW2).unwrap();
+    r.lock().unwrap();
+    assert_eq!(read_archive_id(&fresh.join(VAULT_DIR)), Some(id));
+    backup_full(&fresh, &disk).unwrap();
+    for d in [data, disk, fresh] {
+        fs::remove_dir_all(d).ok();
+    }
+}
+
+#[test]
+fn i_documenti_eliminati_lasciano_il_backup_con_lo_storico() {
+    let data = tmpdir();
+    let pid = archive_with_document(&data, b"radiografia da eliminare");
+    let disk = tmpdir();
+    backup_full(&data, &disk).unwrap();
+    let c = app_core(&data);
+    c.unlock(PW).unwrap();
+    let id = c.list_documents(&pid, None).unwrap()[0].id.clone();
+    c.delete_document(&id).unwrap();
+    c.purge_trash(Some(PW), &[id.clone()], &[]).unwrap();
+    c.lock().unwrap();
+    drop(c);
+
+    let b = disk.join(BACKUP_FOLDER);
+    fs::write(b.join(VAULT_DIR).join("copia-interrotta.tmp"), b"x").unwrap();
+    let o = backup_full(&data, &disk).unwrap();
+    assert_eq!((o.total_files, o.new_files, o.removed_files), (0, 0, 1));
+    assert!(o.summary(1).contains("(0 nuovi, 1 tolti)"), "{}", o.summary(1));
+    let name = format!("{id}.enc");
+    let today = &humantime_utc(SystemTime::now())[..10];
+    assert!(!b.join(VAULT_DIR).join(&name).exists());
+    assert!(b.join(HISTORY_DIR).join(today).join(REMOVED_DIR).join(&name).is_file(), "nello storico di oggi");
+    assert!(!b.join(VAULT_DIR).join("copia-interrotta.tmp").exists());
+    // il giro dopo non c'è più nulla da togliere
+    assert_eq!(backup_full(&data, &disk).unwrap().removed_files, 0);
+    fs::remove_dir_all(data).ok();
+    fs::remove_dir_all(disk).ok();
+}

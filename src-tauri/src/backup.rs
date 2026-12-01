@@ -47,6 +47,12 @@ pub const BACKUP_FOLDER: &str = "MedNagement-backup";
 pub const HISTORY_DIR: &str = "storico";
 /// Quante copie giornaliere del database tenere.
 pub const HISTORY_KEEP: usize = 7;
+/// Dentro la cartella del giorno: i documenti tolti dall'archivio quel giorno (eliminati
+/// definitivamente o messi in quarantena). Spariscono con la cartella dopo `HISTORY_KEEP` giorni.
+pub const REMOVED_DIR: &str = "eliminati";
+/// In `vault/`: identificativo dell'archivio (vedi `Keys::archive_id`), scritto dall'app a ogni
+/// sblocco. Il backup non presidiato non ha la chiave e lo legge da qui.
+pub const ARCHIVE_ID_FILE: &str = "archive.id";
 const BACKUP_README: &str = "LEGGIMI.txt";
 const BACKUP_README_TEXT: &str = "MedNagement - backup dell'archivio\r\n\
 \r\n\
@@ -56,7 +62,8 @@ nessuno puo' leggerne il contenuto.\r\n\
 \r\n\
 Per rimetterla in uso: apri MedNagement, scegli \"Ripristina da una copia\" nella\r\n\
 schermata della password e indica questa cartella. In storico\\ ci sono le copie del\r\n\
-database degli ultimi giorni, se servisse tornare indietro.\r\n\
+database degli ultimi giorni (e i documenti eliminati in quei giorni), se servisse\r\n\
+tornare indietro.\r\n\
 \r\n\
 Non modificare e non spostare i file qui dentro.\r\n";
 /// Esito dell'ultimo `--backup-db`, nella cartella DATI (non nello staging, che può essere
@@ -328,6 +335,13 @@ pub fn backup_db(data_dir: &Path, staging: &Path) -> Result<BackupOutcome, Strin
     Ok(BackupOutcome { source, bytes, snapshot_age })
 }
 
+/// Identificativo dell'archivio in `vault`, se c'è ed è ben formato.
+pub fn read_archive_id(vault: &Path) -> Option<String> {
+    let s = fs::read_to_string(vault.join(ARCHIVE_ID_FILE)).ok()?;
+    let s = s.trim();
+    (s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit())).then(|| s.to_ascii_lowercase())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FullBackupOutcome {
     pub db: BackupOutcome,
@@ -335,6 +349,8 @@ pub struct FullBackupOutcome {
     pub new_files: u32,
     /// Documenti presenti nel backup.
     pub total_files: u32,
+    /// Documenti non più nell'archivio, spostati questa volta in `storico/<giorno>/eliminati`.
+    pub removed_files: u32,
     /// Byte copiati questa volta (database compreso).
     pub copied_bytes: u64,
 }
@@ -349,8 +365,9 @@ impl FullBackupOutcome {
                 None => "app aperta".to_string(),
             },
         };
+        let removed = if self.removed_files > 0 { format!(", {} tolti", self.removed_files) } else { String::new() };
         format!(
-            "OK backup completo: {} documenti ({} nuovi), {} byte copiati ({how}) in {ms} ms",
+            "OK backup completo: {} documenti ({} nuovi{removed}), {} byte copiati ({how}) in {ms} ms",
             self.total_files, self.new_files, self.copied_bytes
         )
     }
@@ -369,6 +386,17 @@ pub fn backup_full(data_dir: &Path, dest_root: &Path) -> Result<FullBackupOutcom
     let dest = dest_root.join(BACKUP_FOLDER);
     let vault_src = data_dir.join(VAULT_DIR);
     let vault_dst = dest.join(VAULT_DIR);
+    // Mai sovrascrivere la copia di un ALTRO archivio: succederebbe con un archivio creato da
+    // capo (dopo un guasto o una reinstallazione) proprio quando quella copia serve. Le chiavi
+    // del vecchio archivio andrebbero perse e il suo storico diventerebbe illeggibile.
+    if let (Some(src), Some(dst)) = (read_archive_id(&vault_src), read_archive_id(&vault_dst)) {
+        if src != dst {
+            return Err("la cartella del backup contiene la copia di un ALTRO archivio, che non è stata toccata: \
+                        per rimetterla in uso scegli \"Ripristina da una copia\" nella schermata della password, \
+                        altrimenti scegli un'altra cartella per il backup"
+                .into());
+        }
+    }
     fs::create_dir_all(&vault_dst).map_err(|e| format!("cartella del backup non scrivibile: {e}"))?;
 
     // 1. database e checkpoint, coerenti tra loro (come --backup-db)
@@ -377,23 +405,29 @@ pub fn backup_full(data_dir: &Path, dest_root: &Path) -> Result<FullBackupOutcom
     // il checkpoint sta anche dove l'app lo cerca dopo un ripristino
     copy_atomic(&dest.join(CHECKPOINT_FILE), &vault_dst.join(CHECKPOINT_FILE))?;
 
-    // 2. chiavi avvolte (cambiano con la password o la chiave di recupero)
-    for name in ["vault.meta", "vault.recovery"] {
+    // 2. chiavi avvolte (cambiano con la password o la chiave di recupero) e identificativo
+    for name in ["vault.meta", "vault.recovery", ARCHIVE_ID_FILE] {
         let src = vault_src.join(name);
         if src.is_file() {
             copied_bytes += copy_atomic(&src, &vault_dst.join(name))?;
         }
     }
 
+    let today = &humantime_utc(SystemTime::now())[..10];
+    let day = dest.join(HISTORY_DIR).join(today);
+
     // 3. documenti: un .enc non cambia mai (il nome è l'id), quindi si copiano solo i nuovi
-    let (mut new_files, mut total_files) = (0u32, 0u32);
+    let (mut new_files, mut total_files, mut removed_files) = (0u32, 0u32, 0u32);
+    let mut present = std::collections::HashSet::new();
     let entries = fs::read_dir(&vault_src).map_err(|e| format!("cartella dei documenti non leggibile: {e}"))?;
-    for e in entries.flatten() {
+    for e in entries {
+        let e = e.map_err(|e| format!("cartella dei documenti non leggibile: {e}"))?;
         let name = e.file_name();
         let is_enc = name.to_str().is_some_and(|n| n.ends_with(".enc"));
         if !is_enc || !e.file_type().is_ok_and(|t| t.is_file()) {
             continue;
         }
+        present.insert(name.clone());
         total_files += 1;
         let src_len = e.metadata().map(|m| m.len()).unwrap_or(0);
         let dst = vault_dst.join(&name);
@@ -403,17 +437,36 @@ pub fn backup_full(data_dir: &Path, dest_root: &Path) -> Result<FullBackupOutcom
         copied_bytes += copy_atomic(&e.path(), &dst)?;
         new_files += 1;
     }
+    // documenti non più nell'archivio (eliminati definitivamente, in quarantena): non restano
+    // nel backup per sempre, vanno nello storico di oggi e spariscono con lui. Intanto un
+    // database dello storico che li cita li ritrova lì. Via anche i resti di copie interrotte.
+    if let Ok(rd) = fs::read_dir(&vault_dst) {
+        for e in rd.flatten() {
+            let name = e.file_name();
+            let Some(n) = name.to_str() else { continue };
+            if !e.file_type().is_ok_and(|t| t.is_file()) {
+                continue;
+            }
+            if n.ends_with(".tmp") {
+                let _ = fs::remove_file(e.path());
+            } else if n.ends_with(".enc") && !present.contains(&name) {
+                let removed = day.join(REMOVED_DIR);
+                fs::create_dir_all(&removed).map_err(|e| format!("storico del backup non scrivibile: {e}"))?;
+                if fs::rename(e.path(), removed.join(&name)).is_ok() {
+                    removed_files += 1;
+                }
+            }
+        }
+    }
 
     // 4. storico: la copia del database di oggi, tenendo le ultime HISTORY_KEEP
-    let today = &humantime_utc(SystemTime::now())[..10];
-    let day = dest.join(HISTORY_DIR).join(today);
     fs::create_dir_all(&day).map_err(|e| format!("storico del backup non scrivibile: {e}"))?;
     copy_atomic(&dest.join(DB_FILE), &day.join(DB_FILE))?;
     copy_atomic(&dest.join(CHECKPOINT_FILE), &day.join(CHECKPOINT_FILE))?;
     prune_history(&dest.join(HISTORY_DIR));
 
     let _ = write_atomic(&dest.join(BACKUP_README), BACKUP_README_TEXT.as_bytes());
-    Ok(FullBackupOutcome { db, new_files, total_files, copied_bytes })
+    Ok(FullBackupOutcome { db, new_files, total_files, removed_files, copied_bytes })
 }
 
 /// Tiene solo le ultime `HISTORY_KEEP` cartelle giornaliere (nomi `AAAA-MM-GG`).

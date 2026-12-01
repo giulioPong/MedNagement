@@ -226,8 +226,15 @@ export function ClinicalDiary(props: {
   readOnly: boolean;
   docs: DocumentInfo[];
   onOpenDocuments: (docs: DocumentInfo[], index: number) => void;
+  /** Dopo ogni lettura o modifica delle visite. */
+  onNotesChange?: (notes: PatientNote[]) => void;
 }) {
   const [notes, setNotes] = useState<PatientNote[] | null>(null);
+  const { onNotesChange } = props;
+  // la scheda aggiorna il riassunto (ultima visita, richiamo) senza ricaricare
+  useEffect(() => {
+    if (notes) onNotesChange?.(notes);
+  }, [notes, onNotesChange]);
   const [editing, setEditing] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<PatientNote | null>(null);

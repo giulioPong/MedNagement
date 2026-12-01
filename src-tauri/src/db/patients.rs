@@ -19,6 +19,7 @@ impl Db {
         let (first, last, birth, fiscal_code) = (f.first_name, f.last_name, f.birth_date, f.fiscal_code);
         let (phone, email) = normalize_contacts(f.phone, f.email)?;
         let address = normalize_address(f.address)?;
+        let (sex, place, place_code) = normalize_birth_place(f.sex, f.birth_place, f.birth_place_code)?;
         let (first, last) = (first.trim(), last.trim());
         if first.is_empty() || last.is_empty() {
             return Err(DbError::InvalidInput("nome e cognome obbligatori"));
@@ -38,9 +39,10 @@ impl Db {
             }
             let id = new_uuid();
             c.execute(
-                "INSERT INTO patients (id, first_name, last_name, birth_date, fiscal_code, phone, email, address)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                params![id, first, last, birth, cf, phone, email, address],
+                "INSERT INTO patients (id, first_name, last_name, birth_date, fiscal_code, phone, email, address,
+                                       sex, birth_place, birth_place_code)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                params![id, first, last, birth, cf, phone, email, address, sex, place, place_code],
             )?;
             self.audit_append(c, "CREATE_PATIENT", Some(&id), None)?;
             Ok(id)
@@ -117,6 +119,7 @@ impl Db {
         let birth = f.birth_date;
         let (phone, email) = normalize_contacts(f.phone, f.email)?;
         let address = normalize_address(f.address)?;
+        let (sex, place, place_code) = normalize_birth_place(f.sex, f.birth_place, f.birth_place_code)?;
         let (first, last, cf) = clean_patient_fields(f.first_name, f.last_name, f.fiscal_code)?;
         self.tx(|c| {
             let st: Option<Option<String>> = c
@@ -135,12 +138,27 @@ impl Db {
             }
             c.execute(
                 "UPDATE patients SET first_name = ?1, last_name = ?2, birth_date = ?3, fiscal_code = ?4,
-                                     phone = ?6, email = ?7, address = ?8
+                                     phone = ?6, email = ?7, address = ?8,
+                                     sex = ?9, birth_place = ?10, birth_place_code = ?11
                  WHERE id = ?5",
-                params![first, last, birth, cf, id, phone, email, address],
+                params![first, last, birth, cf, id, phone, email, address, sex, place, place_code],
             )?;
             self.audit_append(c, "UPDATE_PATIENT", Some(id), None)
         })
+    }
+
+    /// Ultima modifica della scheda (UTC, ISO), dal registro degli accessi: anagrafica,
+    /// anamnesi, visite, odontogramma, informativa, e i documenti (caricati, spostati nel
+    /// cestino o ripristinati, cambiati). Le sole aperture non contano.
+    pub fn patient_last_change(&self, id: &str) -> Result<Option<String>> {
+        Ok(self.conn.query_row(
+            "SELECT max(timestamp) FROM audit_log
+             WHERE (target_id = ?1 AND action IN ('CREATE_PATIENT', 'UPDATE_PATIENT', 'RESTORE_PATIENT'))
+                OR (target_id IN (SELECT id FROM documents WHERE patient_id = ?1)
+                    AND action IN ('UPLOAD_FILE', 'DELETE_FILE', 'RESTORE_FILE', 'UPDATE_DOCUMENT', 'REASSIGN_DOCUMENT'))",
+            params![id],
+            |r| r.get(0),
+        )?)
     }
 
     /// `Ok(true)` se il paziente esiste ed è attivo, `Ok(false)` se è nel cestino,
@@ -232,11 +250,71 @@ impl Db {
                     created_at: r.get(4)?,
                     last_opened: r.get(5)?,
                     documents: r.get::<_, i64>(6)? as u32,
+                    summary: ClinicalSummary::default(),
                 })
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
+        drop(st);
+        let mut items = items;
+        for it in &mut items {
+            it.summary = self.clinical_summary(&it.id)?;
+        }
         let total: i64 = self.conn.query_row("SELECT count(*) FROM patients WHERE deleted_at IS NULL", [], |r| r.get(0))?;
         Ok((items, total as u32))
+    }
+
+    /// Riassunto clinico (vedi `ClinicalSummary`). Poche letture su indici: va bene anche
+    /// per ogni riga di una pagina dell'elenco.
+    pub fn clinical_summary(&self, id: &str) -> Result<ClinicalSummary> {
+        const MAX_ALLERGY_CHARS: usize = 60;
+        let allergies: Option<String> = self
+            .conn
+            .query_row("SELECT allergies FROM patient_anamnesis WHERE patient_id = ?1", params![id], |r| r.get(0))
+            .optional()?;
+        let allergies = allergies.map(|a| a.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|a| !a.is_empty()).map(|a| {
+            if a.chars().count() > MAX_ALLERGY_CHARS {
+                format!("{}…", a.chars().take(MAX_ALLERGY_CHARS - 1).collect::<String>().trim_end())
+            } else {
+                a
+            }
+        });
+        let mut st = self.conn.prepare_cached(
+            "SELECT DISTINCT tooth FROM tooth_conditions
+             WHERE patient_id = ?1 AND condition IN ('carie', 'da_estrarre') ORDER BY tooth",
+        )?;
+        let to_treat = st
+            .query_map(params![id], |r| r.get::<_, i64>(0))?
+            .map(|t| t.map(|t| t as u8))
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let last_visit: Option<(String, String)> = self
+            .conn
+            .query_row(
+                "SELECT visit_date, reason FROM patient_notes
+                 WHERE patient_id = ?1 ORDER BY visit_date DESC, created_at DESC LIMIT 1",
+                params![id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?;
+        // stessa regola dei richiami della pagina iniziale (`list_recalls`): l'ultimo richiamo
+        // indicato, se dopo non ce n'è uno più recente né una visita a ridosso della data
+        let later = "(l.visit_date > n.visit_date OR (l.visit_date = n.visit_date AND l.created_at > n.created_at))";
+        let next_visit: Option<String> = self
+            .conn
+            .query_row(
+                &format!(
+                    "SELECT n.next_visit_date FROM patient_notes n
+                     WHERE n.patient_id = ?1 AND n.next_visit_date IS NOT NULL
+                       AND NOT EXISTS (SELECT 1 FROM patient_notes l WHERE l.patient_id = n.patient_id AND l.id <> n.id
+                                       AND {later} AND l.next_visit_date IS NOT NULL)
+                       AND NOT EXISTS (SELECT 1 FROM patient_notes l WHERE l.patient_id = n.patient_id AND l.id <> n.id
+                                       AND {later} AND l.visit_date >= date(n.next_visit_date, '-30 days'))
+                     ORDER BY n.visit_date DESC, n.created_at DESC LIMIT 1"
+                ),
+                params![id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(ClinicalSummary { allergies, to_treat, last_visit, next_visit })
     }
 
     /// Legge un paziente (anche se nel cestino: `deleted_at` lo dice). Non scrive l'audit:
@@ -244,7 +322,8 @@ impl Db {
     pub fn get_patient(&self, id: &str) -> Result<PatientRecord> {
         self.conn
             .query_row(
-                "SELECT id, first_name, last_name, birth_date, fiscal_code, created_at, deleted_at, phone, email, address
+                "SELECT id, first_name, last_name, birth_date, fiscal_code, created_at, deleted_at, phone, email, address,
+                        sex, birth_place, birth_place_code
                  FROM patients WHERE id = ?1",
                 params![id],
                 |r| {
@@ -252,6 +331,7 @@ impl Db {
                         id: r.get(0)?, first_name: r.get(1)?, last_name: r.get(2)?, birth_date: r.get(3)?,
                         fiscal_code: r.get(4)?, created_at: r.get(5)?, deleted_at: r.get(6)?,
                         phone: r.get(7)?, email: r.get(8)?, address: r.get(9)?,
+                        sex: r.get(10)?, birth_place: r.get(11)?, birth_place_code: r.get(12)?,
                     })
                 },
             )
@@ -381,4 +461,30 @@ pub fn normalize_address(address: Option<&str>) -> Result<Option<String>> {
         }
         Some(a) => Ok(Some(a)),
     }
+}
+
+/// Sesso (`M`/`F`), luogo di nascita (una riga, 1–100 caratteri) e codice catastale (`H501`,
+/// maiuscolo), tutti facoltativi e indipendenti. Vuoto = `None`.
+pub fn normalize_birth_place(
+    sex: Option<&str>,
+    place: Option<&str>,
+    code: Option<&str>,
+) -> Result<(Option<String>, Option<String>, Option<String>)> {
+    let sex = match sex.map(str::trim).filter(|s| !s.is_empty()) {
+        None => None,
+        Some(s) if s.eq_ignore_ascii_case("M") || s.eq_ignore_ascii_case("F") => Some(s.to_ascii_uppercase()),
+        Some(_) => return Err(DbError::InvalidInput("sesso non valido")),
+    };
+    let place = place.map(|p| p.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|p| !p.is_empty());
+    if place.as_ref().is_some_and(|p| p.chars().count() > 100 || p.chars().any(char::is_control)) {
+        return Err(DbError::InvalidInput("luogo di nascita non valido"));
+    }
+    let code = code.map(|c| c.trim().to_ascii_uppercase()).filter(|c| !c.is_empty());
+    if let Some(c) = &code {
+        let b = c.as_bytes();
+        if b.len() != 4 || !b[0].is_ascii_uppercase() || !b[1..].iter().all(u8::is_ascii_digit) {
+            return Err(DbError::InvalidInput("codice catastale del luogo di nascita non valido (es. H501)"));
+        }
+    }
+    Ok((sex, place, code))
 }

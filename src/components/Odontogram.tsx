@@ -74,8 +74,8 @@ export function Odontogram(props: {
 
   const row = (teeth: number[], cls: string) => (
     <div className={`arch-row ${cls}`}>
-      {teeth.map((n, i) => (
-        <span key={n} className={i === teeth.length / 2 ? "tooth-slot midline" : "tooth-slot"}>
+      {teeth.map((n) => (
+        <span key={n} className="tooth-slot">
           <ToothButton
             n={n}
             conditions={byTooth.get(n) ?? []}
@@ -102,15 +102,17 @@ export function Odontogram(props: {
         </label>
       </div>
       <div className="arches" role="group" aria-label="Denti, visti di fronte al paziente">
-        <p className="arch-side">
-          <span>Destra del paziente</span>
-          <span>Sinistra del paziente</span>
-        </p>
-        {row(PERMANENT.upper, "upper")}
-        {deciduous && row(DECIDUOUS.upper, "upper deciduous")}
-        <div className="arch-gap" />
-        {deciduous && row(DECIDUOUS.lower, "lower deciduous")}
-        {row(PERMANENT.lower, "lower")}
+        <div className="arches-inner">
+          <p className="arch-side">
+            <span>Destra del paziente</span>
+            <span>Sinistra del paziente</span>
+          </p>
+          {row(PERMANENT.upper, "upper")}
+          {deciduous && row(DECIDUOUS.upper, "upper deciduous")}
+          <div className="arch-gap" />
+          {deciduous && row(DECIDUOUS.lower, "lower deciduous")}
+          {row(PERMANENT.lower, "lower")}
+        </div>
       </div>
       <ul className="tooth-legend" aria-label="Legenda">
         {TOOTH_CONDITIONS.map((c) => (
@@ -118,8 +120,8 @@ export function Odontogram(props: {
             <span className={`mark t-${c}`}>{CONDITION_SHORT[c]}</span> {CONDITION_LABELS[c]}
           </li>
         ))}
-        <li>
-          <span className="tooth-linked legend" /> visite o documenti collegati
+        <li className="legend-linked">
+          <span className="tooth-linked legend" /> visite o documenti collegati al dente
         </li>
       </ul>
       {error && (

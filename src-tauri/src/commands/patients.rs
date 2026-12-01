@@ -6,11 +6,15 @@ impl AppCore {
     pub fn search_patients(&self, query: &str, limit: u32) -> Res<Vec<PatientHitDto>> {
         let q: String = query.chars().take(MAX_QUERY_CHARS).collect();
         let limit = limit.clamp(1, MAX_SEARCH_RESULTS);
-        let hits = self.with_db(|db| db.search_patients(&q, limit))?;
-        Ok(hits
-            .into_iter()
-            .map(|h| PatientHitDto { id: h.id, first_name: h.first_name, last_name: h.last_name, birth_date: h.birth_date })
-            .collect())
+        self.with_db(|db| {
+            db.search_patients(&q, limit)?
+                .into_iter()
+                .map(|h| {
+                    let summary = db.clinical_summary(&h.id)?.into();
+                    Ok(PatientHitDto { id: h.id, first_name: h.first_name, last_name: h.last_name, birth_date: h.birth_date, summary })
+                })
+                .collect()
+        })
     }
 
     /// Elenco dei pazienti per la pagina iniziale. `sort`: `created`, `lastOpened`, `name`,
@@ -38,6 +42,7 @@ impl AppCore {
                     created_at: p.created_at,
                     last_opened: p.last_opened,
                     documents: p.documents,
+                    summary: p.summary.into(),
                 })
                 .collect(),
         })
@@ -129,6 +134,8 @@ impl AppCore {
         let anamnesis = s.db.get_anamnesis(&p.id)?;
         let chart = s.db.dental_chart(&p.id)?;
         let privacy = s.db.privacy(&p.id)?;
+        let updated_at = s.db.patient_last_change(&p.id)?;
+        let summary = s.db.clinical_summary(&p.id)?.into();
         let now = Instant::now();
         let recent = s.views.get(&p.id).is_some_and(|t| now.duration_since(*t) < self.view_audit_interval);
         if !recent {
@@ -141,9 +148,11 @@ impl AppCore {
         }
         Ok(PatientDto {
             id: p.id, first_name: p.first_name, last_name: p.last_name, birth_date: p.birth_date,
-            fiscal_code: p.fiscal_code, created_at: p.created_at, in_trash: p.deleted_at.is_some(),
-            phone: p.phone, email: p.email, address: p.address, anamnesis: anamnesis.into(),
+            fiscal_code: p.fiscal_code, created_at: p.created_at, updated_at, in_trash: p.deleted_at.is_some(),
+            phone: p.phone, email: p.email, address: p.address, sex: p.sex, birth_place: p.birth_place,
+            birth_place_code: p.birth_place_code, anamnesis: anamnesis.into(),
             chart: chart.into_iter().map(Into::into).collect(), privacy: privacy.into(),
+            summary,
         })
     }
 
