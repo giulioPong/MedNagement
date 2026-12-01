@@ -401,7 +401,7 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       audit.fullCheckAtMs = audit.checkedAtMs;
       return { ...audit } as T;
     case "system_info":
-      return { appVersion: "0.2.0", schemaVersion: 8, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" } as T;
+      return { appVersion: "0.3.0", schemaVersion: 8, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" } as T;
     case "verify_archive": {
       const list = documents;
       for (let i = 1; i <= list.length; i++) {
@@ -446,7 +446,7 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
         fail("IO_ERROR", "Non è stato possibile contattare il server degli aggiornamenti: il computer è offline o il server non risponde.");
       return (params.has("aggiornato")
         ? null
-        : { version: "0.2.1", currentVersion: "0.2.0", notes: "- Anteprima delle radiografie più veloce\n- Correzioni minori", date: "2026-12-05" }) as T;
+        : { version: "0.3.1", currentVersion: "0.3.0", notes: "- Anteprima delle radiografie più veloce\n- Correzioni minori", date: "2026-12-05" }) as T;
     case "install_update": {
       const total = 18_400_000;
       for (let done = 0; done <= total; done += 2_300_000) {
