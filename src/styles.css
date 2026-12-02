@@ -19,8 +19,11 @@
   --text-secondary: #94A3B8;
   --text-muted: #64748B;
 
-  /* Brand & Azioni Primarie */
-  --accent-primary: #6366F1;
+  /* Brand & Azioni Primarie.
+     --accent-primary colora testo, bordi e icone: >= 4.5:1 su sfondo, superfici e hover.
+     --accent-solid riempie i pulsanti primari: testo bianco >= 4.5:1 (WCAG AA). */
+  --accent-primary: #9195F8;
+  --accent-solid: #5B5EF0;
   --accent-hover: #4F46E5;
   --accent-soft: rgba(99, 102, 241, 0.16);
 
@@ -106,6 +109,7 @@
   --text-muted: #6B7280;
 
   --accent-primary: #4F46E5;
+  --accent-solid: #4F46E5;
   --accent-hover: #4338CA;
   --accent-soft: rgba(79, 70, 229, 0.1);
 
@@ -254,8 +258,8 @@ label {
 }
 
 .button.primary {
-  background: var(--sala);
-  border-color: var(--sala);
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
   color: #fff;
 }
 
@@ -1207,7 +1211,8 @@ dialog.import-running::backdrop {
   --text-primary: #F8FAFC;
   --text-secondary: #A3B1C6;
   --accent-primary: #818CF8;
-  --accent-hover: #6366F1;
+  --accent-solid: #5B5EF0;
+  --accent-hover: #4F46E5;
   --accent-soft: rgba(129, 140, 248, 0.2);
   --superficie: var(--bg-surface);
   --inchiostro: var(--text-primary);
