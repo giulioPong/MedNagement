@@ -794,6 +794,32 @@ pub async fn uninstall_app(app: AppHandle, core: Core<'_>, delete_data: bool, pa
 
 // ───────── licenze ─────────
 
+/// Errori dell'interfaccia (JavaScript) da registrare nei log. È l'unica eccezione alla regola
+/// "nei log solo campi fissi" (vedi `logging`): il testo arriva già ripulito dal frontend
+/// (`src/errorReporting.ts`: niente codici fiscali, email, telefoni, date, percorsi, testo tra
+/// virgolette; degli errori dei comandi solo il codice). Qui, in più, si limitano lunghezza,
+/// caratteri di controllo e numero di righe per avvio, contro un frontend che va in ciclo.
+#[tauri::command]
+pub fn log_frontend_error(kind: String, message: String, stack: Option<String>) {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    if COUNT.fetch_add(1, Ordering::Relaxed) >= MAX_FRONTEND_ERRORS {
+        return;
+    }
+    let kind = clip_log_text(&kind, 60);
+    let message = clip_log_text(&message, 600);
+    let stack = stack.map(|s| clip_log_text(&s, 1200));
+    tracing::error!(target: "frontend", kind = %kind, message = ?message, stack = ?stack, "errore dell'interfaccia");
+}
+
+const MAX_FRONTEND_ERRORS: u32 = 50;
+
+/// Al più `max` caratteri, senza caratteri di controllo tranne l'a capo (righe dello stack),
+/// che nel log `?` scrive comunque come `\n`: una riga di log resta una riga.
+pub(crate) fn clip_log_text(s: &str, max: usize) -> String {
+    s.chars().filter(|c| !c.is_control() || *c == '\n').take(max).collect()
+}
+
 /// Testo della licenza di MedNagement (`license`) o degli avvisi di terze parti (`notices`),
 /// installati come risorse accanto all'eseguibile. Nessun dato dell'archivio: leggibile sempre.
 #[tauri::command]
@@ -1089,6 +1115,7 @@ pub fn run() {
             export_logs,
             check_update,
             read_license,
+            log_frontend_error,
             install_update,
         ])
         .build(tauri::generate_context!())
