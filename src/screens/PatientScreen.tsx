@@ -1,3 +1,4 @@
+import { errorMessage } from "../api/client";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api } from "../api/commands";
 import { pickFiles } from "../api/dialogs";
@@ -16,7 +17,6 @@ import { formatTeeth } from "../teeth";
 import {
   CATEGORY_TAGS,
   type CategoryTag,
-  type CommandError,
   type DocumentInfo,
   type Patient,
   type PatientNote,
@@ -141,7 +141,7 @@ export function PatientScreen(props: {
       setDocs(d);
       setLoadError(null);
     } catch (e) {
-      setLoadError((e as CommandError).message);
+      setLoadError(errorMessage(e));
     }
   }, [props.id]);
 
@@ -227,7 +227,7 @@ export function PatientScreen(props: {
       }
       setPrintJob((j) => j + 1);
     } catch (e) {
-      setFeedback({ tone: "danger", text: (e as CommandError).message });
+      setFeedback({ tone: "danger", text: errorMessage(e) });
     }
   }
 
@@ -256,7 +256,7 @@ export function PatientScreen(props: {
             : "Consenso firmato caricato tra i documenti (categoria Consenso).",
       });
     } catch (e) {
-      setFeedback({ tone: "danger", text: (e as CommandError).message });
+      setFeedback({ tone: "danger", text: errorMessage(e) });
     }
   }
 
@@ -267,7 +267,7 @@ export function PatientScreen(props: {
       setDocs((x) => x.map((d) => (d.id === teethEdit.id ? { ...d, teeth } : d)));
       setTeethEdit(null);
     } catch (e) {
-      setFeedback({ tone: "danger", text: (e as CommandError).message });
+      setFeedback({ tone: "danger", text: errorMessage(e) });
     }
   }
 
@@ -290,7 +290,7 @@ export function PatientScreen(props: {
         }. Il file ZIP non è protetto da password: conservalo con cura e cancellalo quando non serve più.`,
       });
     } catch (e) {
-      setFeedback({ tone: "danger", text: (e as CommandError).message });
+      setFeedback({ tone: "danger", text: errorMessage(e) });
     } finally {
       setBusy(null);
     }
@@ -323,7 +323,7 @@ export function PatientScreen(props: {
       await api.updateDocumentCategory(d.id, category);
       setDocs((x) => x.map((y) => (y.id === d.id ? { ...y, categoryTag: category } : y)));
     } catch (e) {
-      setFeedback({ tone: "danger", text: (e as CommandError).message });
+      setFeedback({ tone: "danger", text: errorMessage(e) });
     }
   }
 
@@ -341,7 +341,7 @@ export function PatientScreen(props: {
       setFeedback({ tone: "warning", text });
       return text;
     } catch (e) {
-      const text = (e as CommandError).message;
+      const text = errorMessage(e);
       setFeedback({ tone: "danger", text });
       return text;
     } finally {
@@ -370,12 +370,12 @@ export function PatientScreen(props: {
             setFeedback(null);
             await load();
           } catch (e) {
-            setFeedback({ tone: "danger", text: (e as CommandError).message });
+            setFeedback({ tone: "danger", text: errorMessage(e) });
           }
         },
       });
     } catch (e) {
-      setFeedback({ tone: "danger", text: (e as CommandError).message });
+      setFeedback({ tone: "danger", text: errorMessage(e) });
     }
   }
 
@@ -387,7 +387,7 @@ export function PatientScreen(props: {
       props.onBack();
     } catch (e) {
       setConfirmDelete(false);
-      setFeedback({ tone: "danger", text: (e as CommandError).message });
+      setFeedback({ tone: "danger", text: errorMessage(e) });
     } finally {
       setBusy(null);
     }
@@ -400,7 +400,7 @@ export function PatientScreen(props: {
       await api.restorePatient(patient.id);
       await load();
     } catch (e) {
-      setFeedback({ tone: "danger", text: (e as CommandError).message });
+      setFeedback({ tone: "danger", text: errorMessage(e) });
     } finally {
       setBusy(null);
     }

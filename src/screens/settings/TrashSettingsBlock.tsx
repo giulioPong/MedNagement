@@ -1,6 +1,7 @@
+import { errorMessage } from "../../api/client";
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../../api/commands";
-import type { CommandError, TrashSettings } from "../../api/types";
+import type { TrashSettings } from "../../api/types";
 
 /** Come `TRASH_RETENTION_CHOICES` in Rust. */
 const RETENTION_CHOICES = [30, 60, 90, 180, 365] as const;
@@ -28,7 +29,7 @@ export function TrashSettingsBlock() {
         setRetention(s.retentionDays);
         setRequirePassword(s.requirePassword);
       },
-      (e: CommandError) => setError(e.message),
+      (e: unknown) => setError(errorMessage(e)),
     );
   }, []);
 
@@ -46,7 +47,7 @@ export function TrashSettingsBlock() {
       setPassword("");
       setMessage("Impostazioni del cestino salvate.");
     } catch (err) {
-      setError((err as CommandError).message);
+      setError(errorMessage(err));
       setPassword("");
     } finally {
       setBusy(false);

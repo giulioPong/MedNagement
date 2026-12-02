@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { on } from "../../api/client";
+import { errorMessage, on } from "../../api/client";
 import { api, EVENTS } from "../../api/commands";
-import type { CommandError, Preferences, UpdateInfo } from "../../api/types";
+import type { Preferences, UpdateInfo } from "../../api/types";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { formatBytes, formatDate } from "../../format";
 
@@ -35,7 +35,7 @@ export function UpdatesBlock() {
       const info = await api.checkUpdate();
       setCheck(info ? { state: "available", info } : { state: "none" });
     } catch (e) {
-      setCheck({ state: "error", message: (e as CommandError).message });
+      setCheck({ state: "error", message: errorMessage(e) });
     }
   }
 
@@ -60,7 +60,7 @@ export function UpdatesBlock() {
       // se va a buon fine l'app si chiude qui e si riapre aggiornata
       await api.installUpdate();
     } catch (e) {
-      setInstallError((e as CommandError).message);
+      setInstallError(errorMessage(e));
     } finally {
       off();
       setInstalling(false);

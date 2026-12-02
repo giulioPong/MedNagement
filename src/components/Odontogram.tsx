@@ -1,6 +1,7 @@
+import { errorMessage } from "../api/client";
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/commands";
-import { TOOTH_CONDITIONS, type CommandError, type DocumentInfo, type PatientNote, type ToothCondition, type ToothState } from "../api/types";
+import { TOOTH_CONDITIONS, type DocumentInfo, type PatientNote, type ToothCondition, type ToothState } from "../api/types";
 import { formatDate } from "../format";
 import { CONDITION_LABELS, CONDITION_SHORT, DECIDUOUS, isDeciduous, PERMANENT } from "../teeth";
 
@@ -66,7 +67,7 @@ export function Odontogram(props: {
       const rest = props.chart.filter((t) => t.tooth !== tooth);
       props.onChartChange(saved.length ? [...rest, { tooth, conditions: saved }].sort((a, b) => a.tooth - b.tooth) : rest);
     } catch (e) {
-      setError((e as CommandError).message);
+      setError(errorMessage(e));
     } finally {
       setBusy(false);
     }

@@ -1,6 +1,7 @@
+import { toCommandError } from "../api/client";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api } from "../api/commands";
-import type { CommandError, Patient, PatientHit } from "../api/types";
+import type { Patient, PatientHit } from "../api/types";
 import { DateField } from "../components/DateField";
 import { BirthFields, type BirthPlace, type Sex } from "../components/BirthFields";
 import { computeFiscalCode, missingForFiscalCode, PLACE_CODE } from "../fiscalCode";
@@ -177,7 +178,7 @@ export function PatientForm(props: {
         );
       }
     } catch (raw) {
-      const e = raw as CommandError;
+      const e = toCommandError(raw);
       if (e.code === "DUPLICATE_FISCAL_CODE" && e.detail) {
         // nome dell'altra scheda dalla ricerca (che indicizza anche il CF): niente VIEW_PATIENT
         const hits = await api.searchPatients(cf, 5).catch(() => [] as PatientHit[]);

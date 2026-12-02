@@ -1,7 +1,8 @@
+import { errorMessage } from "../../api/client";
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../../api/commands";
 import { pickFolder } from "../../api/dialogs";
-import type { BackupConfig, CommandError, RestoreReport } from "../../api/types";
+import type { BackupConfig, RestoreReport } from "../../api/types";
 import { RestoreSummary } from "../../components/RestoreDialog";
 
 /**
@@ -22,7 +23,7 @@ export function BackupSetup({ onBackupDone }: { onBackupDone: () => void }) {
   const [verifying, setVerifying] = useState(false);
   const [verified, setVerified] = useState<RestoreReport | null>(null);
 
-  const load = () => api.backupConfig().then(setCfg, (e: CommandError) => setError(e.message));
+  const load = () => api.backupConfig().then(setCfg, (e: unknown) => setError(errorMessage(e)));
   useEffect(() => {
     void load();
   }, []);
@@ -37,7 +38,7 @@ export function BackupSetup({ onBackupDone }: { onBackupDone: () => void }) {
       await load();
       onBackupDone();
     } catch (e) {
-      setError((e as CommandError).message);
+      setError(errorMessage(e));
       await load();
       onBackupDone();
     } finally {
@@ -74,7 +75,7 @@ export function BackupSetup({ onBackupDone }: { onBackupDone: () => void }) {
       setVerifyPw("");
       setVerifying(false);
     } catch (err) {
-      setError((err as CommandError).message);
+      setError(errorMessage(err));
     } finally {
       setBusy(null);
     }

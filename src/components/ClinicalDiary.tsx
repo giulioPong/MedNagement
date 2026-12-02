@@ -1,6 +1,7 @@
+import { errorMessage } from "../api/client";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { api } from "../api/commands";
-import type { CommandError, DocumentInfo, NoteInput, PatientNote } from "../api/types";
+import type { DocumentInfo, NoteInput, PatientNote } from "../api/types";
 import { todayIso } from "../dates";
 import { formatDate, formatDateTime } from "../format";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -252,7 +253,7 @@ export function ClinicalDiary(props: {
   const today = todayIso();
 
   useEffect(() => {
-    api.listNotes(props.patientId).then(setNotes, (e: CommandError) => setError(e.message));
+    api.listNotes(props.patientId).then(setNotes, (e: unknown) => setError(errorMessage(e)));
   }, [props.patientId]);
 
   const sorted = (l: PatientNote[]) =>
@@ -265,7 +266,7 @@ export function ClinicalDiary(props: {
       await f();
       return true;
     } catch (err) {
-      setError((err as CommandError).message);
+      setError(errorMessage(err));
       return false;
     } finally {
       setBusy(false);

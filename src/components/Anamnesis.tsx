@@ -1,6 +1,7 @@
+import { errorMessage } from "../api/client";
 import { useState, type FormEvent } from "react";
 import { api } from "../api/commands";
-import type { Anamnesis, AnamnesisInput, CommandError } from "../api/types";
+import type { Anamnesis, AnamnesisInput } from "../api/types";
 import { formatDateTime } from "../format";
 import { confirmDiscardDraft, useUnsavedChanges } from "../unsaved";
 
@@ -78,7 +79,7 @@ export function AnamnesisPanel(props: {
       props.onSaved(await api.saveAnamnesis(props.patientId, draft));
       setDraft(null);
     } catch (err) {
-      setError((err as CommandError).message);
+      setError(errorMessage(err));
     } finally {
       setBusy(false);
     }

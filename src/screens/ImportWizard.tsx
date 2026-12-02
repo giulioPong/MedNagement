@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
-import { on } from "../api/client";
+import { errorMessage, on } from "../api/client";
 import { api, EVENTS } from "../api/commands";
 import { pickFolder } from "../api/dialogs";
-import type { CommandError, ImportIssue, ImportPreview, ImportReport, Progress } from "../api/types";
+import type { ImportIssue, ImportPreview, ImportReport, Progress } from "../api/types";
 import { formatBytes, formatDate } from "../format";
 
 type Step = { kind: "start" } | { kind: "preview"; root: string; preview: ImportPreview } | { kind: "running"; root: string } | { kind: "done"; root: string; report: ImportReport };
@@ -50,7 +50,7 @@ export function ImportWizard({ onOpenPatient, onBack }: { onOpenPatient: (id: st
     try {
       setStep({ kind: "preview", root, preview: await api.previewImport(root) });
     } catch (e) {
-      setError((e as CommandError).message);
+      setError(errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -69,7 +69,7 @@ export function ImportWizard({ onOpenPatient, onBack }: { onOpenPatient: (id: st
     try {
       setStep({ kind: "done", root, report: await api.importDirectory(root) });
     } catch (e) {
-      setError((e as CommandError).message);
+      setError(errorMessage(e));
       setStep({ kind: "start" });
     } finally {
       unlisten();

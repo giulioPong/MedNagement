@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { on } from "../../api/client";
+import { errorMessage, toCommandError, on } from "../../api/client";
 import { api, EVENTS } from "../../api/commands";
 import {
   CATEGORY_TAGS,
   type CategoryTag,
-  type CommandError,
   type IntegrityReport,
   type PatientHit,
   type QuarantinedFile,
@@ -39,7 +38,7 @@ export function VerifyArchiveBlock({ onOpenPatient }: { onOpenPatient: (id: stri
     try {
       setReport(await api.verifyArchive());
     } catch (e) {
-      const err = e as CommandError;
+      const err = toCommandError(e);
       setError(err.code === "LOCKED" ? "Verifica interrotta: l'archivio è stato bloccato." : err.message);
     } finally {
       off();
@@ -145,7 +144,7 @@ function QuarantinePreview({ file, onClose }: { file: QuarantinedFile; onClose: 
         created = URL.createObjectURL(blob);
         setUrl(created);
       },
-      (e: CommandError) => live && setError(e.message),
+      (e: unknown) => live && setError(errorMessage(e)),
     );
     return () => {
       live = false;
@@ -226,7 +225,7 @@ function AssignForm({
       await api.restoreQuarantined(file.name, patient.id, name, category);
       onDone(`Documento rimesso nella scheda di ${patient.lastName} ${patient.firstName}.`);
     } catch (err) {
-      setError((err as CommandError).message);
+      setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -311,7 +310,7 @@ export function QuarantineBlock() {
   const [assign, setAssign] = useState<string | null>(null);
 
   const load = useCallback(() => {
-    api.listQuarantine().then(setFiles, (e: CommandError) => setError(e.message));
+    api.listQuarantine().then(setFiles, (e: unknown) => setError(errorMessage(e)));
   }, []);
   useEffect(load, [load]);
 
@@ -403,7 +402,7 @@ export function ExportLogsBlock() {
         n === 0 ? `Non ci sono ancora log: creato un file vuoto in ${dest}.` : `Log salvati in ${dest} (${n} file).`,
       );
     } catch (e) {
-      setError((e as CommandError).message);
+      setError(errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -445,7 +444,7 @@ function LicenseDialog({ which, onClose }: { which: "license" | "notices"; onClo
     return () => d?.close();
   }, []);
   useEffect(() => {
-    api.readLicense(which).then(setText, (e: CommandError) => setError(e.message));
+    api.readLicense(which).then(setText, (e: unknown) => setError(errorMessage(e)));
   }, [which]);
 
   const title = which === "license" ? "Licenza di MedNagement" : "Licenze di terze parti";

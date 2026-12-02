@@ -1,6 +1,7 @@
+import { errorMessage } from "../../api/client";
 import { useEffect, useState } from "react";
 import { api } from "../../api/commands";
-import type { CommandError, PrintTemplates } from "../../api/types";
+import type { PrintTemplates } from "../../api/types";
 import { DEFAULT_CONSENT, DEFAULT_PRIVACY, PLACEHOLDERS } from "../../printTemplates";
 
 const FORMS: { key: keyof PrintTemplates; title: string; fallback: string }[] = [
@@ -22,7 +23,7 @@ export function TemplatesBlock() {
         setSaved(t);
         setDraft({ consent: t.consent ?? DEFAULT_CONSENT, privacy: t.privacy ?? DEFAULT_PRIVACY });
       },
-      (e: CommandError) => setError(e.message),
+      (e: unknown) => setError(errorMessage(e)),
     );
   }, []);
 
@@ -39,7 +40,7 @@ export function TemplatesBlock() {
       setSaved(t);
       setMessage("Modelli salvati.");
     } catch (e) {
-      setError((e as CommandError).message);
+      setError(errorMessage(e));
     } finally {
       setBusy(false);
     }

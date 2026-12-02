@@ -1,6 +1,7 @@
+import { errorMessage, toCommandError } from "../api/client";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/commands";
-import type { CommandError, PatientHit, PurgeResult, Trash, TrashedDocument, TrashedPatient, TrashSettings } from "../api/types";
+import type { PatientHit, PurgeResult, Trash, TrashedDocument, TrashedPatient, TrashSettings } from "../api/types";
 import { PurgeDialog } from "../components/PurgeDialog";
 import { formatBytes, formatDate } from "../format";
 
@@ -56,7 +57,7 @@ export function TrashScreen({ onOpenPatient }: { onOpenPatient: (id: string) => 
       setSettings(await api.getTrashSettings().catch(() => null));
       setError(null);
     } catch (e) {
-      setError((e as CommandError).message);
+      setError(errorMessage(e));
     }
   }, []);
 
@@ -78,7 +79,7 @@ export function TrashScreen({ onOpenPatient }: { onOpenPatient: (id: string) => 
       });
       await load();
     } catch (raw) {
-      const e = raw as CommandError;
+      const e = toCommandError(raw);
       if (e.code === "DUPLICATE_FISCAL_CODE" && e.detail) {
         // nome dell'altra scheda dalla ricerca per codice fiscale: niente VIEW_PATIENT
         const hits = p.fiscalCode ? await api.searchPatients(p.fiscalCode, 5).catch(() => [] as PatientHit[]) : [];
@@ -100,7 +101,7 @@ export function TrashScreen({ onOpenPatient }: { onOpenPatient: (id: string) => 
       setMessage({ text: `“${name}” ripristinato nella sua scheda.` });
       await load();
     } catch (e) {
-      setError((e as CommandError).message);
+      setError(errorMessage(e));
     } finally {
       setBusy(null);
     }
@@ -133,7 +134,7 @@ export function TrashScreen({ onOpenPatient }: { onOpenPatient: (id: string) => 
       setMessage({ text: purgeSummary(r) });
       await load();
     } catch (raw) {
-      const e = raw as CommandError;
+      const e = toCommandError(raw);
       if (e.code === "WRONG_PASSWORD" || e.code === "TOO_MANY_ATTEMPTS") {
         setPurgeError(e.message);
       } else {

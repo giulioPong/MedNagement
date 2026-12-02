@@ -1,6 +1,7 @@
+import { errorMessage } from "../api/client";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointerEvent, type WheelEvent } from "react";
 import { api } from "../api/commands";
-import type { CommandError, DocumentInfo } from "../api/types";
+import type { DocumentInfo } from "../api/types";
 import { formatBytes, formatDate } from "../format";
 import { formatTeeth } from "../teeth";
 import { DownloadIcon, ToothIcon } from "./DocTag";
@@ -46,7 +47,7 @@ function useDocumentUrl(doc: DocumentInfo, enabled: boolean) {
         created = URL.createObjectURL(blob);
         setState({ id: doc.id, url: created, error: null });
       })
-      .catch((e: CommandError) => live && setState({ id: doc.id, url: null, error: e.message }));
+      .catch((e: unknown) => live && setState({ id: doc.id, url: null, error: errorMessage(e) }));
     return () => {
       live = false;
       if (created) URL.revokeObjectURL(created);
@@ -248,7 +249,7 @@ export function DocumentViewer(props: {
       setTeethOpen(false);
       setNote(teeth.length ? `Denti salvati: ${formatTeeth(teeth)}.` : "Denti tolti dal documento.");
     } catch (e) {
-      setNote((e as CommandError).message);
+      setNote(errorMessage(e));
     } finally {
       setSaving(false);
     }

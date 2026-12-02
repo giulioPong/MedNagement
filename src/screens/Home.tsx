@@ -1,6 +1,7 @@
+import { errorMessage } from "../api/client";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { api } from "../api/commands";
-import type { CommandError, PatientHit, PatientListItem, PatientSort } from "../api/types";
+import type { PatientHit, PatientListItem, PatientSort } from "../api/types";
 import { Recalls } from "../components/Recalls";
 import { ClinicalSummaryLine } from "../components/ClinicalSummaryLine";
 import { formatAge, formatDate } from "../format";
@@ -101,7 +102,7 @@ export function Home(props: {
         setActive(0);
         setError(null);
       },
-      (e: CommandError) => current && setError(e.message),
+      (e: unknown) => current && setError(errorMessage(e)),
     );
     return () => {
       current = false;
@@ -125,7 +126,7 @@ export function Home(props: {
         setSearched(q);
         setError(null);
       } catch (e) {
-        if (current) setError((e as CommandError).message);
+        if (current) setError(errorMessage(e));
       }
     }, SEARCH_DELAY_MS);
     return () => {
@@ -141,7 +142,7 @@ export function Home(props: {
       setList((l) => [...l, ...r.items]);
       setTotal(r.total);
     } catch (e) {
-      setError((e as CommandError).message);
+      setError(errorMessage(e));
     } finally {
       setLoadingMore(false);
     }

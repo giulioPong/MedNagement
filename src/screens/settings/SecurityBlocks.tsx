@@ -1,6 +1,7 @@
+import { errorMessage } from "../../api/client";
 import { useEffect, useState } from "react";
 import { api } from "../../api/commands";
-import { IDLE_TIMEOUT_CHOICES, type CommandError, type FontScale, type Preferences, type Theme } from "../../api/types";
+import { IDLE_TIMEOUT_CHOICES, type FontScale, type Preferences, type Theme } from "../../api/types";
 import { applyFontScale, applyTheme, preferencesChanged } from "../../preferences";
 
 /** Scelte del blocco: dopo N minuti (e sempre con Win+L e sospensione), oppure mai per
@@ -23,7 +24,7 @@ export function PreferencesBlock() {
   const [saved, setSaved] = useState<string | null>(null);
 
   useEffect(() => {
-    api.getPreferences().then(setPrefs, (e: CommandError) => setError(e.message));
+    api.getPreferences().then(setPrefs, (e: unknown) => setError(errorMessage(e)));
   }, []);
 
   function apply(p: Preferences) {
@@ -45,7 +46,7 @@ export function PreferencesBlock() {
     } catch (e) {
       setPrefs(prev);
       if (prev) apply(prev);
-      setError((e as CommandError).message);
+      setError(errorMessage(e));
     }
   }
 
@@ -162,7 +163,7 @@ export function StudioBlock() {
         setPrefs(p);
         setName(p.studioName);
       },
-      (e: CommandError) => setError(e.message),
+      (e: unknown) => setError(errorMessage(e)),
     );
   }, []);
 
@@ -181,7 +182,7 @@ export function StudioBlock() {
       preferencesChanged(p);
       setSaved(true);
     } catch (err) {
-      setError((err as CommandError).message);
+      setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
