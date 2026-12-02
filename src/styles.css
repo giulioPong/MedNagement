@@ -3022,18 +3022,19 @@ input.recovery-input {
   font-size: 0.72rem;
   font-weight: 700;
   line-height: 1;
-  color: #fff;
-  background: var(--inchiostro-tenue);
+  /* colori fissi (uguali nei due temi); testo bianco o scuro scelto per stare >= 4.5:1 */
+  color: #111827;
+  background: #9ca3af;
 }
 
-.mark.t-carie { background: #dc2626; }
-.mark.t-otturazione { background: #2563eb; }
-.mark.t-devitalizzato { background: #7c3aed; }
-.mark.t-corona { background: #ca8a04; }
-.mark.t-ponte { background: #0d9488; }
-.mark.t-impianto { background: #475569; }
-.mark.t-da_estrarre { background: #ea580c; }
-.mark.t-mancante { background: #9ca3af; color: #111; }
+.mark.t-carie { background: #dc2626; color: #fff; }          /* 4.83:1 */
+.mark.t-otturazione { background: #2563eb; color: #fff; }    /* 5.17:1 */
+.mark.t-devitalizzato { background: #7c3aed; color: #fff; }  /* 5.70:1 */
+.mark.t-corona { background: #ca8a04; }                      /* 6.04:1 */
+.mark.t-ponte { background: #0d9488; }                       /* 4.74:1 */
+.mark.t-impianto { background: #475569; color: #fff; }       /* 7.58:1 */
+.mark.t-da_estrarre { background: #ea580c; }                 /* 4.98:1 */
+.mark.t-mancante { background: #9ca3af; }                    /* 6.99:1 */
 
 .tooth-legend {
   display: grid;
