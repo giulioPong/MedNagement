@@ -1,5 +1,6 @@
 // Finestre native per scegliere file e cartelle. Restituiscono PERCORSI, mai contenuti:
-// i file li legge Rust (capabilities: solo `dialog:allow-open` e `dialog:allow-save`).
+// i file li legge Rust (capabilities: `dialog:allow-open`, `dialog:allow-save` e, per la
+// domanda sulle modifiche non salvate, `dialog:allow-ask`).
 // Nel browser di sviluppo (`npm run dev` senza Tauri) chiedono un percorso finto con prompt.
 
 import { isTauri } from "@tauri-apps/api/core";
@@ -23,6 +24,19 @@ export async function pickSavePath(defaultName: string, ext: string, label: stri
     // cartella Download non trovata: decide la finestra di Windows
   }
   return d.save({ title: `Salva ${label}`, defaultPath, filters: ext ? [{ name: label, extensions: [ext] }] : undefined });
+}
+
+/** Finestra di Windows: uscire perdendo le modifiche non salvate? `true` = sì, si esce. */
+export async function askDiscardChanges(): Promise<boolean> {
+  const message = "Ci sono modifiche non ancora salvate. Se esci adesso andranno perse.";
+  const d = await dialog();
+  if (!d) return window.confirm(`[simulazione] ${message}`);
+  return d.ask(message, {
+    title: "Modifiche non salvate",
+    kind: "warning",
+    okLabel: "Esci senza salvare",
+    cancelLabel: "Continua a modificare",
+  });
 }
 
 /** File da caricare (più di uno). Lista vuota se l'utente annulla. */

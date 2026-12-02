@@ -72,6 +72,8 @@ export function Home(props: {
   const [results, setResults] = useState<PatientHit[]>([]);
   const [list, setList] = useState<PatientListItem[]>([]);
   const [total, setTotal] = useState(0);
+  /** Primo elenco arrivato: prima non si sa ancora se l'archivio è vuoto. */
+  const [loaded, setLoaded] = useState(false);
   const [sort, setSort] = useState<PatientSort>(loadSort);
   const [loadingMore, setLoadingMore] = useState(false);
   const [active, setActive] = useState(0);
@@ -95,6 +97,7 @@ export function Home(props: {
         if (!current) return;
         setList(r.items);
         setTotal(r.total);
+        setLoaded(true);
         setActive(0);
         setError(null);
       },
@@ -224,7 +227,13 @@ export function Home(props: {
 
       {browsing && <Recalls onOpen={onOpen} />}
 
-      {browsing && (
+      {browsing && !loaded && error === null && (
+        <p className="hint" role="status">
+          <span className="spinner" aria-hidden="true" /> Caricamento dei pazienti…
+        </p>
+      )}
+
+      {browsing && loaded && (
         <div className="list-head">
           <h2 id="all-patients">
             {total === 1 ? "1 paziente" : `${total.toLocaleString("it-IT")} pazienti`}
@@ -243,7 +252,7 @@ export function Home(props: {
           )}
         </div>
       )}
-      {browsing && total === 0 && error === null && (
+      {browsing && loaded && total === 0 && error === null && (
         <div className="empty">
           <p>Non ci sono ancora schede di pazienti.</p>
           <button type="button" className="button primary" onClick={props.onNew}>

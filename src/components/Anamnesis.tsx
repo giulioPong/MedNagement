@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { api } from "../api/commands";
 import type { Anamnesis, AnamnesisInput, CommandError } from "../api/types";
 import { formatDateTime } from "../format";
+import { confirmDiscardDraft, useUnsavedChanges } from "../unsaved";
 
 const FIELD_MAX = 2000;
 const NOTES_MAX = 10_000;
@@ -56,6 +57,12 @@ export function AnamnesisPanel(props: {
   const [error, setError] = useState<string | null>(null);
   const a = props.value;
   const empty = FIELDS.every((f) => !a[f.key].trim());
+  const dirty = draft !== null && FIELDS.some((f) => draft[f.key] !== a[f.key]);
+  useUnsavedChanges(dirty);
+
+  async function cancel() {
+    if (await confirmDiscardDraft(dirty)) setDraft(null);
+  }
 
   function edit() {
     setError(null);
@@ -104,7 +111,7 @@ export function AnamnesisPanel(props: {
                 onKeyDown={(e) => {
                   if (e.key === "Escape") {
                     e.preventDefault();
-                    setDraft(null);
+                    void cancel();
                   }
                 }}
               />
@@ -123,7 +130,7 @@ export function AnamnesisPanel(props: {
               {busy && <span className="spinner" aria-hidden="true" />}
               Salva l'anamnesi
             </button>
-            <button type="button" className="button quiet" onClick={() => setDraft(null)} disabled={busy}>
+            <button type="button" className="button quiet" onClick={() => void cancel()} disabled={busy}>
               Annulla
             </button>
           </div>

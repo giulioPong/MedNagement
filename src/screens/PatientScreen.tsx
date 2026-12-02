@@ -30,6 +30,8 @@ import { useFileDrop } from "../components/useFileDrop";
 import { ClinicalSummaryLine, lastVisitOf, toTreatOf } from "../components/ClinicalSummaryLine";
 import { formatAge, formatBytes, formatDate, formatDateTime } from "../format";
 import { savedPatientTab, savePatientTab, useStudioName } from "../preferences";
+import { PrintMenu, type PrintKind } from "../components/PrintMenu";
+import { confirmDiscard, hasUnsavedChanges } from "../unsaved";
 
 const TABS: { id: PatientTab; label: string }[] = [
   { id: "overview", label: "Panoramica" },
@@ -124,7 +126,6 @@ export function PatientScreen(props: {
   const [viewer, setViewer] = useState<{ docs: DocumentInfo[]; index: number } | null>(null);
   const [tab, setTab] = useState<PatientTab>(savedPatientTab);
   const [pendingPaths, setPendingPaths] = useState<string[] | null>(null);
-  const [printMenu, setPrintMenu] = useState(false);
   const [printing, setPrinting] = useState<Printing | null>(null);
   const [printJob, setPrintJob] = useState(0);
   const [teethEdit, setTeethEdit] = useState<{ id: string; teeth: number[] | null } | null>(null);
@@ -152,7 +153,8 @@ export function PatientScreen(props: {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (e.key !== "Escape" || overlayOpen || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+      // gestito da un menu o da un editor (che chiamano preventDefault): non è per la scheda
+      if (e.key !== "Escape" || e.defaultPrevented || overlayOpen || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
       props.onBack();
     };
     window.addEventListener("keydown", onKey);
@@ -182,19 +184,22 @@ export function PatientScreen(props: {
     }
   }
 
-  function chooseTab(t: PatientTab) {
+  /** Cambiare tab smonta quella attuale: con una bozza (visita, anamnesi) si chiede prima. */
+  async function chooseTab(t: PatientTab): Promise<boolean> {
+    if (t === tab) return true;
+    if (!(await confirmDiscard())) return false;
     setTab(t);
     void savePatientTab(t);
+    return true;
   }
 
-  function tabKeys(e: React.KeyboardEvent) {
+  async function tabKeys(e: React.KeyboardEvent) {
     const i = TABS.findIndex((t) => t.id === tab);
     const next = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? TABS.length - 1 : null;
     if (next === null) return;
     e.preventDefault();
     const t = TABS[(next + TABS.length) % TABS.length].id;
-    chooseTab(t);
-    document.getElementById(`tab-${t}`)?.focus();
+    if (await chooseTab(t)) document.getElementById(`tab-${t}`)?.focus();
   }
 
   // ultima visita e richiamo nell'intestazione seguono le modifiche del diario
@@ -203,9 +208,8 @@ export function PatientScreen(props: {
     [],
   );
 
-  async function startPrint(kind: "sheet" | "sheet-diary" | "consent" | "privacy") {
+  async function startPrint(kind: PrintKind) {
     if (!patient) return;
-    setPrintMenu(false);
     setFeedback(null);
     try {
       if (kind === "sheet" || kind === "sheet-diary") {
@@ -300,7 +304,7 @@ export function PatientScreen(props: {
   async function uploaded(r: UploadReport) {
     setPendingPaths(null);
     await load();
-    setTab("documents");
+    if (!hasUnsavedChanges()) setTab("documents"); // una bozza aperta in un'altra tab resta lì
     const ok = r.uploaded.length;
     const text =
       r.failed.length === 0
@@ -447,27 +451,7 @@ export function PatientScreen(props: {
             <button type="button" className="button" onClick={() => props.onEdit(patient)}>
               Modifica dati
             </button>
-            <span className="print-menu-wrap">
-              <button type="button" className="button" aria-haspopup="menu" aria-expanded={printMenu} onClick={() => setPrintMenu((m) => !m)}>
-                Stampa ▾
-              </button>
-              {printMenu && (
-                <span className="print-menu" role="menu">
-                  <button type="button" role="menuitem" onClick={() => startPrint("sheet")}>
-                    Scheda del paziente
-                  </button>
-                  <button type="button" role="menuitem" onClick={() => startPrint("sheet-diary")}>
-                    Scheda con il diario clinico
-                  </button>
-                  <button type="button" role="menuitem" onClick={() => startPrint("consent")}>
-                    Consenso informato
-                  </button>
-                  <button type="button" role="menuitem" onClick={() => startPrint("privacy")}>
-                    Informativa privacy
-                  </button>
-                </span>
-              )}
-            </span>
+            <PrintMenu onPrint={(kind) => void startPrint(kind)} />
             <button
               type="button"
               className="button"
@@ -528,7 +512,7 @@ export function PatientScreen(props: {
             aria-controls={`panel-${t.id}`}
             tabIndex={tab === t.id ? 0 : -1}
             className={tab === t.id ? "patient-tab on" : "patient-tab"}
-            onClick={() => chooseTab(t.id)}
+            onClick={() => void chooseTab(t.id)}
           >
             {t.label}
             {t.id === "documents" && <span className="count">{docs.length}</span>}
