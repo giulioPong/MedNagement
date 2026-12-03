@@ -1,6 +1,7 @@
+import { errorMessage } from "../../api/client";
 import { useEffect, useState } from "react";
 import { api } from "../../api/commands";
-import type { AuditStatus, BackupStatus, CommandError } from "../../api/types";
+import type { AuditStatus, BackupStatus } from "../../api/types";
 import { formatDateTime, formatRelative } from "../../format";
 import { BackupSetup } from "./BackupSetup";
 
@@ -20,7 +21,7 @@ export function BackupStatusBlock() {
   const [status, setStatus] = useState<BackupStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const reload = () => api.backupStatus().then(setStatus, (e: CommandError) => setError(e.message));
+  const reload = () => api.backupStatus().then(setStatus, (e: unknown) => setError(errorMessage(e)));
   useEffect(() => {
     void reload();
   }, []);
@@ -87,7 +88,7 @@ export function AuditStatusBlock() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    api.auditStatus().then(setStatus, (e: CommandError) => setError(e.message));
+    api.auditStatus().then(setStatus, (e: unknown) => setError(errorMessage(e)));
   }, []);
 
   async function verify() {
@@ -96,7 +97,7 @@ export function AuditStatusBlock() {
     try {
       setStatus(await api.verifyAuditNow());
     } catch (e) {
-      setError((e as CommandError).message);
+      setError(errorMessage(e));
     } finally {
       setBusy(false);
     }

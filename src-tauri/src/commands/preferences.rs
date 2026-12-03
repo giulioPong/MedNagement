@@ -15,7 +15,8 @@ pub const DEFAULT_IDLE_MINUTES: u32 = 15;
 /// Lunghezza massima del nome dello studio (caratteri).
 pub const MAX_STUDIO_NAME_CHARS: usize = 80;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(ts_rs::TS, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[ts(export)]
 #[serde(rename_all = "lowercase")]
 pub enum FontScale {
     #[default]
@@ -23,7 +24,8 @@ pub enum FontScale {
     Large,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(ts_rs::TS, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[ts(export)]
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
     #[default]
@@ -32,7 +34,8 @@ pub enum Theme {
 }
 
 /// Scheda del paziente: tab aperta all'ingresso (l'ultima consultata).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(ts_rs::TS, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[ts(export)]
 #[serde(rename_all = "lowercase")]
 pub enum PatientTab {
     #[default]
@@ -42,7 +45,8 @@ pub enum PatientTab {
     Documents,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[ts(export)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Preferences {
     pub idle_timeout_minutes: u32,

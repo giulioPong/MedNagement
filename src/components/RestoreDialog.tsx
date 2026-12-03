@@ -1,7 +1,8 @@
+import { errorMessage } from "../api/client";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api } from "../api/commands";
 import { pickFolder, pickZipFile } from "../api/dialogs";
-import type { CommandError, RestoreReport } from "../api/types";
+import type { RestoreReport } from "../api/types";
 
 /** Resoconto di una copia aperta: quante schede e documenti, e se è tutto a posto. */
 export function RestoreSummary({ r }: { r: RestoreReport }) {
@@ -65,7 +66,7 @@ export function RestoreDialog(props: {
       if (action === "verify") setChecked(await api.verifyBackup(source, password));
       else setDone(await api.restoreBackup(source, password));
     } catch (e) {
-      setError((e as CommandError).message);
+      setError(errorMessage(e));
     } finally {
       setBusy(null);
     }
@@ -77,7 +78,7 @@ export function RestoreDialog(props: {
     try {
       await props.onRestored(password);
     } catch (e) {
-      setError((e as CommandError).message);
+      setError(errorMessage(e));
       setBusy(null);
     }
   }

@@ -9,7 +9,8 @@ use crate::db::{SETTING_TRASH_PURGE_PASSWORD, SETTING_TRASH_RETENTION_DAYS};
 /// Giorni proposti per lo svuotamento automatico.
 pub const TRASH_RETENTION_CHOICES: [u32; 5] = [30, 60, 90, 180, 365];
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "TrashSettings")]
 #[serde(rename_all = "camelCase")]
 pub struct TrashSettingsDto {
     /// Giorni dopo cui il cestino si svuota da solo; `None` = mai.

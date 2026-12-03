@@ -1,7 +1,8 @@
+import { errorMessage, toCommandError } from "../api/client";
 import { useRef, useState, type FormEvent } from "react";
 import { api } from "../api/commands";
 import { useSafeSavePath } from "../components/useSafeSavePath";
-import type { AuditExportResult, CommandError } from "../api/types";
+import type { AuditExportResult } from "../api/types";
 import { DateField } from "../components/DateField";
 import { todayIso } from "../dates";
 import { useSession } from "../session/SessionContext";
@@ -43,7 +44,7 @@ function ChangePassword() {
       setRepeat("");
       setDone(true);
     } catch (raw) {
-      const err = raw as CommandError;
+      const err = toCommandError(raw);
       setError(err.code === "WRONG_PASSWORD" ? "La password attuale non è corretta." : err.message);
       setOldPw("");
     } finally {
@@ -116,7 +117,7 @@ function AuditExport() {
     try {
       setResult({ path: dest, r: await api.exportAuditCsv(dest, from || null, to || null) });
     } catch (e) {
-      setError((e as CommandError).message);
+      setError(errorMessage(e));
     } finally {
       setBusy(false);
     }
@@ -180,7 +181,7 @@ function RecoveryKey() {
       setPassword("");
       showRecoveryKey(key); // foglio di emergenza, da confermare prima di proseguire
     } catch (raw) {
-      setError((raw as CommandError).message);
+      setError(errorMessage(raw));
       setPassword("");
     } finally {
       setBusy(false);

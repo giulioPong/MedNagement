@@ -485,6 +485,9 @@ export async function mockInvoke<T>(cmd: string, a: Record<string, unknown> = {}
       listeners.get("vault-locked")?.forEach((h) => h(null));
       return ok;
     }
+    case "log_frontend_error":
+      console.info("[simulazione] log_frontend_error", a);
+      return undefined as T;
     case "read_license":
       return (a.which === "license"
         ? "                                 Apache License\n                           Version 2.0, January 2004\n\n[simulazione: nell'app c'è il testo completo]"

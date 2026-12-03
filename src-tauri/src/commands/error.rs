@@ -2,7 +2,8 @@
 
 use super::*;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[ts(export)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ErrorCode {
     Locked,
@@ -30,11 +31,13 @@ pub enum ErrorCode {
 
 /// Errore serializzabile: la UI reagisce al `code`, mostra `message` (italiano, mai
 /// `Debug`, mai percorsi interni) e usa `detail` dove serve (id del duplicato, secondi di attesa).
-#[derive(Debug, Clone, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, Serialize)]
+#[ts(export)]
 pub struct CommandError {
     pub code: ErrorCode,
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub detail: Option<String>,
 }
 

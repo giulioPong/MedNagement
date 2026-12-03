@@ -1,6 +1,7 @@
+import { errorMessage } from "../api/client";
 import { useState } from "react";
 import { api } from "../api/commands";
-import type { CommandError, DocumentInfo, Patient, Privacy } from "../api/types";
+import type { DocumentInfo, Patient, Privacy } from "../api/types";
 import { todayIso } from "../dates";
 import { formatDate } from "../format";
 import { DateField } from "./DateField";
@@ -32,7 +33,7 @@ export function PrivacyPanel(props: {
       props.onChanged(await api.setPrivacy(props.patient.id, signedOn, documentId));
       setDateOnly(null);
     } catch (e) {
-      setError((e as CommandError).message);
+      setError(errorMessage(e));
     } finally {
       setBusy(false);
     }

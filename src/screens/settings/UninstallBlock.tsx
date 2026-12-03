@@ -1,6 +1,6 @@
+import { errorMessage } from "../../api/client";
 import { useState, type FormEvent } from "react";
 import { api } from "../../api/commands";
-import type { CommandError } from "../../api/types";
 import { useSafeSavePath } from "../../components/useSafeSavePath";
 import { todayIso } from "../../dates";
 import { formatBytes } from "../../format";
@@ -60,7 +60,7 @@ export function UninstallBlock() {
       }
       await api.uninstallApp(choice !== "keep", needsPassword ? password : null);
     } catch (err) {
-      setError((err as CommandError).message);
+      setError(errorMessage(err));
       setBusy(null);
     }
   }

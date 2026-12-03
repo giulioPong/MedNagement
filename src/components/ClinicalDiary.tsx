@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
+import { errorMessage } from "../api/client";
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { api } from "../api/commands";
-import type { CommandError, DocumentInfo, NoteInput, PatientNote } from "../api/types";
+import type { DocumentInfo, NoteInput, PatientNote } from "../api/types";
 import { todayIso } from "../dates";
 import { formatDate, formatDateTime } from "../format";
 import { ConfirmDialog } from "./ConfirmDialog";
@@ -8,6 +9,7 @@ import { DateField } from "./DateField";
 import { TagBadge, TrashIcon } from "./DocTag";
 import { TeethField } from "./TeethField";
 import { formatTeeth } from "../teeth";
+import { confirmDiscardDraft, useUnsavedChanges } from "../unsaved";
 
 const MAX_BODY = 5000;
 const MAX_REASON = 200;
@@ -93,6 +95,13 @@ function NoteEditor(props: {
   const [error, setError] = useState<string | null>(null);
   const [showDocs, setShowDocs] = useState(props.initial.documentIds.length > 0);
   const p = props.idPrefix;
+  const initialJson = useRef(JSON.stringify(props.initial));
+  const dirty = JSON.stringify(d) !== initialJson.current;
+  useUnsavedChanges(dirty);
+
+  async function cancel() {
+    if (props.onCancel && (await confirmDiscardDraft(dirty))) props.onCancel();
+  }
 
   async function submit(e?: FormEvent) {
     e?.preventDefault();
@@ -109,7 +118,7 @@ function NoteEditor(props: {
       void submit();
     } else if (e.key === "Escape" && props.onCancel) {
       e.preventDefault();
-      props.onCancel();
+      void cancel();
     }
   };
 
@@ -202,7 +211,7 @@ function NoteEditor(props: {
         <span className="hint">Ctrl+Invio per salvare</span>
         <span className="row">
           {props.onCancel && (
-            <button type="button" className="button quiet" onClick={props.onCancel} disabled={props.busy}>
+            <button type="button" className="button quiet" onClick={() => void cancel()} disabled={props.busy}>
               Annulla
             </button>
           )}
@@ -244,7 +253,7 @@ export function ClinicalDiary(props: {
   const today = todayIso();
 
   useEffect(() => {
-    api.listNotes(props.patientId).then(setNotes, (e: CommandError) => setError(e.message));
+    api.listNotes(props.patientId).then(setNotes, (e: unknown) => setError(errorMessage(e)));
   }, [props.patientId]);
 
   const sorted = (l: PatientNote[]) =>
@@ -257,7 +266,7 @@ export function ClinicalDiary(props: {
       await f();
       return true;
     } catch (err) {
-      setError((err as CommandError).message);
+      setError(errorMessage(err));
       return false;
     } finally {
       setBusy(false);

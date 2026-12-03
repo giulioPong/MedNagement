@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { reportError } from "../errorReporting";
 
 /**
  * Un errore di rendering non deve lasciare una finestra bianca: si mostra cosa è successo e
@@ -21,6 +22,7 @@ export class ErrorBoundary extends Component<
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error("Errore nell'interfaccia:", error, info.componentStack);
+    reportError("react", error, info.componentStack);
   }
 
   render() {

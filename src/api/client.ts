@@ -38,13 +38,39 @@ export function setLockedHandler(handler: () => void) {
 }
 
 export function isCommandError(e: unknown): e is CommandError {
-  return typeof e === "object" && e !== null && "code" in e && "message" in e;
+  return (
+    typeof e === "object" &&
+    e !== null &&
+    "code" in e &&
+    typeof e.code === "string" &&
+    "message" in e &&
+    typeof e.message === "string"
+  );
 }
 
-function normalize(e: unknown): CommandError {
-  if (isCommandError(e)) return e;
-  return { code: "INTERNAL", message: typeof e === "string" ? e : "Errore imprevisto dell'applicazione." };
+const FALLBACK_MESSAGE = "Errore imprevisto durante l'operazione.";
+
+/**
+ * Testo da mostrare per qualsiasi cosa sia stata lanciata: errore di un comando, `Error` di
+ * JavaScript, stringa (plugin di Tauri). Mai `JSON.stringify` dell'oggetto: potrebbe contenere
+ * gli argomenti del comando, cioè dati del paziente.
+ */
+export function errorMessage(e: unknown): string {
+  if (typeof e === "string") return e.trim() || FALLBACK_MESSAGE;
+  if (e instanceof Error) return e.message.trim() || FALLBACK_MESSAGE;
+  if (typeof e === "object" && e !== null && "message" in e && typeof e.message === "string" && e.message.trim()) {
+    return e.message;
+  }
+  return FALLBACK_MESSAGE;
 }
+
+/** Qualsiasi errore nella forma `CommandError` (codice `INTERNAL` se non viene da Rust). */
+export function toCommandError(e: unknown): CommandError {
+  if (isCommandError(e)) return e.message.trim() ? e : { ...e, message: FALLBACK_MESSAGE };
+  return { code: "INTERNAL", message: errorMessage(e) };
+}
+
+const normalize = toCommandError;
 
 export async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const b = await getBackend();

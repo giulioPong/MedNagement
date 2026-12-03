@@ -1998,3 +1998,10 @@ fn cestino_senza_password_e_svuotamento_automatico() {
     fs::remove_dir_all(dir).ok();
     fs::remove_dir_all(src).ok();
 }
+
+#[test]
+fn testo_dei_log_del_frontend_limitato_e_senza_caratteri_di_controllo() {
+    use super::tauri_api::clip_log_text;
+    assert_eq!(clip_log_text("a\u{1b}[31mb\rc\nd", 100), "a[31mbc\nd");
+    assert_eq!(clip_log_text(&"è".repeat(2000), 600).chars().count(), 600);
+}

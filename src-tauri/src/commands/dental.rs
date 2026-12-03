@@ -9,7 +9,8 @@ use serde::Deserialize;
 pub const TEMPLATES_FILE: &str = "modelli.json";
 const MAX_TEMPLATE_CHARS: usize = 20_000;
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(ts_rs::TS, Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[ts(export)]
 #[serde(rename_all = "camelCase", default)]
 pub struct PrintTemplates {
     /// Consenso informato; `None` = testo di serie.
@@ -18,14 +19,17 @@ pub struct PrintTemplates {
     pub privacy: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "ToothState")]
 #[serde(rename_all = "camelCase")]
 pub struct ToothDto {
     pub tooth: u8,
+    #[ts(as = "Vec<crate::commands::ts_types::ToothCondition>")]
     pub conditions: Vec<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "Privacy")]
 #[serde(rename_all = "camelCase")]
 pub struct PrivacyDto {
     /// Data della firma, `YYYY-MM-DD`.

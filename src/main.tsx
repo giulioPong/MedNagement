@@ -1,6 +1,7 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { installGlobalErrorReporting } from "./errorReporting";
 import "@fontsource/atkinson-hyperlegible/400.css";
 import "@fontsource/atkinson-hyperlegible/700.css";
 import "./styles.css";
@@ -13,6 +14,9 @@ window.addEventListener("contextmenu", (e) => {
   if (t?.closest("input, textarea")) return;
   e.preventDefault();
 });
+
+// Errori non gestiti nei log di Rust, ripuliti dai dati personali (vedi errorReporting.ts).
+installGlobalErrorReporting();
 
 // Dimensione del testo scelta nelle Impostazioni: vale anche per la schermata della password.
 void import("./preferences").then((m) => m.applySavedPreferences());

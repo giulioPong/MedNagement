@@ -12,6 +12,7 @@ import { SettingsScreen } from "./screens/SettingsScreen";
 import { TrashScreen } from "./screens/TrashScreen";
 import { SessionProvider, useSession } from "./session/SessionContext";
 import { useStudioName } from "./preferences";
+import { confirmDiscard } from "./unsaved";
 
 type View =
   | { kind: "home" }
@@ -44,7 +45,12 @@ function UnlockedApp() {
   const [focusSearch, setFocusSearch] = useState(0); // cambia → la ricerca prende il focus
   const mainRef = useRef<HTMLElement>(null);
 
-  const home = () => setView({ kind: "home" });
+  // Ogni cambio di schermata smonta quella attuale: con una bozza aperta si chiede prima.
+  // Fanno eccezione il salvataggio riuscito (la bozza è salvata) e il ripristino dopo un errore.
+  const navigate = (next: View) => {
+    void confirmDiscard().then((ok) => ok && setView(next));
+  };
+  const home = () => navigate({ kind: "home" });
 
   // Ctrl+F da qualsiasi schermata: torna alla ricerca, con il testo selezionato. Non con una
   // finestra modale aperta (viewer, caricamento, conferme): lì il tasto non deve portare via.
@@ -53,19 +59,24 @@ function UnlockedApp() {
       if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "f" || e.altKey) return;
       e.preventDefault(); // niente barra di ricerca della WebView
       if (document.querySelector("dialog[open]")) return;
-      setView({ kind: "home" });
-      setFocusSearch((n) => n + 1);
+      void confirmDiscard().then((ok) => {
+        if (!ok) return;
+        setView({ kind: "home" });
+        setFocusSearch((n) => n + 1);
+      });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
-  const openPatient = (id: string) => setView({ kind: "patient", id });
+  const openPatient = (id: string) => navigate({ kind: "patient", id });
+  /** Dopo il salvataggio del modulo: niente domanda, le modifiche sono salvate. */
+  const showSaved = (id: string) => setView({ kind: "patient", id });
 
   let content;
   switch (view.kind) {
     case "home":
       content = (
-        <Home query={query} onQueryChange={setQuery} onOpen={openPatient} onNew={() => setView({ kind: "new" })} focusSignal={focusSearch} />
+        <Home query={query} onQueryChange={setQuery} onOpen={openPatient} onNew={() => navigate({ kind: "new" })} focusSignal={focusSearch} />
       );
       break;
     case "patient":
@@ -74,18 +85,18 @@ function UnlockedApp() {
           key={view.id}
           id={view.id}
           onBack={home}
-          onEdit={(patient) => setView({ kind: "edit", patient })}
+          onEdit={(patient) => navigate({ kind: "edit", patient })}
         />
       );
       break;
     case "new":
-      content = <PatientForm onSaved={openPatient} onCancel={home} onOpenExisting={openPatient} />;
+      content = <PatientForm onSaved={showSaved} onCancel={home} onOpenExisting={openPatient} />;
       break;
     case "edit":
       content = (
         <PatientForm
           patient={view.patient}
-          onSaved={openPatient}
+          onSaved={showSaved}
           onCancel={() => openPatient(view.patient.id)}
           onOpenExisting={openPatient}
         />
@@ -95,14 +106,14 @@ function UnlockedApp() {
       content = <TrashScreen onOpenPatient={openPatient} />;
       break;
     case "import":
-      content = <ImportWizard onOpenPatient={openPatient} onBack={() => setView({ kind: "settings" })} />;
+      content = <ImportWizard onOpenPatient={openPatient} onBack={() => navigate({ kind: "settings" })} />;
       break;
     case "settings":
-      content = <SettingsScreen onOpenPatient={openPatient} onImport={() => setView({ kind: "import" })} />;
+      content = <SettingsScreen onOpenPatient={openPatient} onImport={() => navigate({ kind: "import" })} />;
       break;
   }
   const current = sectionOf(view);
-  const go = (s: Section) => setView(s === "patients" ? { kind: "home" } : { kind: s });
+  const go = (s: Section) => navigate(s === "patients" ? { kind: "home" } : { kind: s });
 
   return (
     <div className="app">
@@ -134,14 +145,14 @@ function UnlockedApp() {
             </button>
           ))}
         </nav>
-        <button type="button" className="button lock-button" onClick={() => void lock()}>
+        <button type="button" className="button lock-button" onClick={() => void confirmDiscard().then((ok) => (ok ? lock() : undefined))}>
           Blocca archivio
         </button>
       </header>
       <AuditBanner />
       <main className="content" id="contenuto" tabIndex={-1} ref={mainRef}>
         <Notices />
-        <ErrorBoundary resetKey={view.kind === "patient" ? `patient-${view.id}` : view.kind} onReset={home}>
+        <ErrorBoundary resetKey={view.kind === "patient" ? `patient-${view.id}` : view.kind} onReset={() => setView({ kind: "home" })}>
           {content}
         </ErrorBoundary>
       </main>

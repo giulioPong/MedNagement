@@ -1,6 +1,7 @@
+import { errorMessage } from "../api/client";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { api } from "../api/commands";
-import type { CommandError, PatientHit, PatientListItem, PatientSort } from "../api/types";
+import type { PatientHit, PatientListItem, PatientSort } from "../api/types";
 import { Recalls } from "../components/Recalls";
 import { ClinicalSummaryLine } from "../components/ClinicalSummaryLine";
 import { formatAge, formatDate } from "../format";
@@ -72,6 +73,8 @@ export function Home(props: {
   const [results, setResults] = useState<PatientHit[]>([]);
   const [list, setList] = useState<PatientListItem[]>([]);
   const [total, setTotal] = useState(0);
+  /** Primo elenco arrivato: prima non si sa ancora se l'archivio è vuoto. */
+  const [loaded, setLoaded] = useState(false);
   const [sort, setSort] = useState<PatientSort>(loadSort);
   const [loadingMore, setLoadingMore] = useState(false);
   const [active, setActive] = useState(0);
@@ -95,10 +98,11 @@ export function Home(props: {
         if (!current) return;
         setList(r.items);
         setTotal(r.total);
+        setLoaded(true);
         setActive(0);
         setError(null);
       },
-      (e: CommandError) => current && setError(e.message),
+      (e: unknown) => current && setError(errorMessage(e)),
     );
     return () => {
       current = false;
@@ -122,7 +126,7 @@ export function Home(props: {
         setSearched(q);
         setError(null);
       } catch (e) {
-        if (current) setError((e as CommandError).message);
+        if (current) setError(errorMessage(e));
       }
     }, SEARCH_DELAY_MS);
     return () => {
@@ -138,7 +142,7 @@ export function Home(props: {
       setList((l) => [...l, ...r.items]);
       setTotal(r.total);
     } catch (e) {
-      setError((e as CommandError).message);
+      setError(errorMessage(e));
     } finally {
       setLoadingMore(false);
     }
@@ -224,7 +228,13 @@ export function Home(props: {
 
       {browsing && <Recalls onOpen={onOpen} />}
 
-      {browsing && (
+      {browsing && !loaded && error === null && (
+        <p className="hint" role="status">
+          <span className="spinner" aria-hidden="true" /> Caricamento dei pazienti…
+        </p>
+      )}
+
+      {browsing && loaded && (
         <div className="list-head">
           <h2 id="all-patients">
             {total === 1 ? "1 paziente" : `${total.toLocaleString("it-IT")} pazienti`}
@@ -243,7 +253,7 @@ export function Home(props: {
           )}
         </div>
       )}
-      {browsing && total === 0 && error === null && (
+      {browsing && loaded && total === 0 && error === null && (
         <div className="empty">
           <p>Non ci sono ancora schede di pazienti.</p>
           <button type="button" className="button primary" onClick={props.onNew}>

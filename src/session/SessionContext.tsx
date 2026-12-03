@@ -10,9 +10,9 @@
 // lo rinnova quando c'è input (mouse, tastiera), al più una volta al minuto.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { setLockedHandler, on } from "../api/client";
+import { errorMessage, toCommandError, setLockedHandler, on } from "../api/client";
 import { api, EVENTS } from "../api/commands";
-import type { CommandError, MaintenanceReport, UnlockInfo } from "../api/types";
+import type { MaintenanceReport, UnlockInfo } from "../api/types";
 
 export type Phase = "loading" | "setup" | "locked" | "unlocked" | "unavailable";
 
@@ -83,7 +83,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (s.unlocked) await api.lock().catch(() => {}); // riavvio della finestra: si riparte bloccati
       } catch (e) {
         if (!alive) return;
-        setStartupError((e as CommandError).message);
+        setStartupError(errorMessage(e));
         setPhase("unavailable");
         return;
       }
@@ -198,7 +198,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     try {
       await api.lock();
     } catch (e) {
-      const err = e as CommandError;
+      const err = toCommandError(e);
       if (err.code !== "LOCKED") pushNotice("warning", `Archivio bloccato, ma: ${err.message}`);
     }
   }, [goLocked, pushNotice]);

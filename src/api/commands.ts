@@ -153,6 +153,9 @@ export const api = {
   installUpdate: () => call<void>("install_update"),
   /** Licenza di MedNagement o avvisi di terze parti (testo). */
   readLicense: (which: "license" | "notices") => call<string>("read_license", { which }),
+  /** Errore dell'interfaccia nei log, GIÀ ripulito da `errorReporting.ts` (niente dati personali). */
+  logFrontendError: (kind: string, message: string, stack: string | null) =>
+    call<void>("log_frontend_error", { kind, message, stack }),
 };
 
 /** Eventi emessi da Rust. */

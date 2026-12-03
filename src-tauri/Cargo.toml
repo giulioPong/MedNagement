@@ -43,6 +43,7 @@ dicom-object = "0.10"
 dicom-dictionary-std = "0.10"
 # "native" = JPEG e RLE, "openjp2" = JPEG 2000: tutto in Rust, niente librerie C
 dicom-pixeldata = { version = "0.10", default-features = false, features = ["image", "native", "openjp2"] }
+ts-rs = "12"
 
 [target.'cfg(windows)'.dependencies]
 # Solo per il blocco con Win+L e sospensione (session_watcher.rs); stessa versione già usata da Tauri.

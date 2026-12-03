@@ -1,6 +1,7 @@
+import { errorMessage } from "../api/client";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointerEvent, type WheelEvent } from "react";
 import { api } from "../api/commands";
-import type { CommandError, DocumentInfo } from "../api/types";
+import type { DocumentInfo } from "../api/types";
 import { formatBytes, formatDate } from "../format";
 import { formatTeeth } from "../teeth";
 import { DownloadIcon, ToothIcon } from "./DocTag";
@@ -29,8 +30,9 @@ function kindOf(d: DocumentInfo): Kind {
  * internamente non sono controllabili da qui: si libera ciò che si può, il prima possibile.
  */
 function useDocumentUrl(doc: DocumentInfo, enabled: boolean) {
-  const [url, setUrl] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // Esito legato al documento che l'ha prodotto: passando al successivo (← →) non si mostra
+  // mai l'URL già revocato o l'errore di quello precedente, ma l'attesa del nuovo.
+  const [state, setState] = useState<{ id: string; url: string | null; error: string | null } | null>(null);
   useEffect(() => {
     if (!enabled) return;
     let live = true;
@@ -43,15 +45,17 @@ function useDocumentUrl(doc: DocumentInfo, enabled: boolean) {
         bytes.fill(0); // il Blob ha la sua copia: questa non serve più
         if (!live) return;
         created = URL.createObjectURL(blob);
-        setUrl(created);
+        setState({ id: doc.id, url: created, error: null });
       })
-      .catch((e: CommandError) => live && setError(e.message));
+      .catch((e: unknown) => live && setState({ id: doc.id, url: null, error: errorMessage(e) }));
     return () => {
       live = false;
       if (created) URL.revokeObjectURL(created);
+      setState(null); // tornando a questo documento si riparte dall'attesa, non dall'URL revocato
     };
   }, [doc.id, doc.mimeType, enabled]);
-  return { url, error };
+  const current = state?.id === doc.id ? state : null;
+  return { url: current?.url ?? null, error: current?.error ?? null };
 }
 
 const ZOOM_STEPS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
@@ -245,7 +249,7 @@ export function DocumentViewer(props: {
       setTeethOpen(false);
       setNote(teeth.length ? `Denti salvati: ${formatTeeth(teeth)}.` : "Denti tolti dal documento.");
     } catch (e) {
-      setNote((e as CommandError).message);
+      setNote(errorMessage(e));
     } finally {
       setSaving(false);
     }

@@ -64,7 +64,8 @@ fn emit_backup_error(app: &AppHandle, e: &CommandError) {
     let _ = app.emit("backup-error", BackupErrorPayload { message: e.message.clone() });
 }
 
-#[derive(Clone, Serialize)]
+#[derive(ts_rs::TS, Clone, Serialize)]
+#[ts(export, rename = "Progress")]
 struct ProgressPayload {
     done: usize,
     total: usize,
@@ -383,7 +384,8 @@ pub async fn list_notes(core: Core<'_>, patient_id: String) -> Res<Vec<PatientNo
 }
 
 /// Annotazione del diario clinico come arriva dal frontend.
-#[derive(Debug, Deserialize)]
+#[derive(ts_rs::TS, Debug, Deserialize)]
+#[ts(export)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteInput {
     visit_date: String,
@@ -430,7 +432,8 @@ pub async fn list_recalls(core: Core<'_>) -> Res<Vec<RecallDto>> {
     blocking("list_recalls", move || core.list_recalls()).await
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(ts_rs::TS, Debug, Deserialize)]
+#[ts(export)]
 #[serde(rename_all = "camelCase")]
 pub struct AnamnesisInput {
     #[serde(default)]
@@ -522,7 +525,8 @@ pub async fn export_audit_csv(
 /// Oltre questo tempo il controllo rinuncia: offline o GitHub lento non devono pesare.
 const UPDATE_TIMEOUT: Duration = Duration::from_secs(8);
 
-#[derive(Clone, Serialize)]
+#[derive(ts_rs::TS, Clone, Serialize)]
+#[ts(export, rename = "UpdateInfo")]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateInfoDto {
     pub version: String,
@@ -793,6 +797,32 @@ pub async fn uninstall_app(app: AppHandle, core: Core<'_>, delete_data: bool, pa
 }
 
 // ───────── licenze ─────────
+
+/// Errori dell'interfaccia (JavaScript) da registrare nei log. È l'unica eccezione alla regola
+/// "nei log solo campi fissi" (vedi `logging`): il testo arriva già ripulito dal frontend
+/// (`src/errorReporting.ts`: niente codici fiscali, email, telefoni, date, percorsi, testo tra
+/// virgolette; degli errori dei comandi solo il codice). Qui, in più, si limitano lunghezza,
+/// caratteri di controllo e numero di righe per avvio, contro un frontend che va in ciclo.
+#[tauri::command]
+pub fn log_frontend_error(kind: String, message: String, stack: Option<String>) {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    if COUNT.fetch_add(1, Ordering::Relaxed) >= MAX_FRONTEND_ERRORS {
+        return;
+    }
+    let kind = clip_log_text(&kind, 60);
+    let message = clip_log_text(&message, 600);
+    let stack = stack.map(|s| clip_log_text(&s, 1200));
+    tracing::error!(target: "frontend", kind = %kind, message = ?message, stack = ?stack, "errore dell'interfaccia");
+}
+
+const MAX_FRONTEND_ERRORS: u32 = 50;
+
+/// Al più `max` caratteri, senza caratteri di controllo tranne l'a capo (righe dello stack),
+/// che nel log `?` scrive comunque come `\n`: una riga di log resta una riga.
+pub(crate) fn clip_log_text(s: &str, max: usize) -> String {
+    s.chars().filter(|c| !c.is_control() || *c == '\n').take(max).collect()
+}
 
 /// Testo della licenza di MedNagement (`license`) o degli avvisi di terze parti (`notices`),
 /// installati come risorse accanto all'eseguibile. Nessun dato dell'archivio: leggibile sempre.
@@ -1089,6 +1119,7 @@ pub fn run() {
             export_logs,
             check_update,
             read_license,
+            log_frontend_error,
             install_update,
         ])
         .build(tauri::generate_context!())

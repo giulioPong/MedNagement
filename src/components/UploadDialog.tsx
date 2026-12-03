@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { on } from "../api/client";
+import { errorMessage, on } from "../api/client";
 import { api, EVENTS } from "../api/commands";
-import { CATEGORY_TAGS, type CategoryTag, type CommandError, type Progress, type UploadReport } from "../api/types";
+import { CATEGORY_TAGS, type CategoryTag, type Progress, type UploadReport } from "../api/types";
 import { TagPicker } from "./DocTag";
 
 function baseName(path: string): string {
@@ -79,7 +79,7 @@ export function UploadDialog(props: {
       const items = props.paths.map((path, i) => ({ path, category: tags[i]! }));
       props.onDone(await api.uploadDocuments(props.patientId, items));
     } catch (e) {
-      setError((e as CommandError).message);
+      setError(errorMessage(e));
       setBusy(false);
     } finally {
       unlisten();

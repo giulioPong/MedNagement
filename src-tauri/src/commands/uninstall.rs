@@ -19,7 +19,8 @@ use crate::backup::{DB_FILE, VAULT_DIR};
 /// Segnale per il disinstallatore: "elimina anche la cartella dei dati".
 pub const DELETE_DATA_MARKER: &str = "uninstall-delete-data";
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "ArchiveExport")]
 #[serde(rename_all = "camelCase")]
 pub struct ArchiveExportDto {
     /// File nello ZIP (database, documenti, chiavi, istruzioni).

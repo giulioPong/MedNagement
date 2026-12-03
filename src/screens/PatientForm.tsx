@@ -1,10 +1,12 @@
+import { toCommandError } from "../api/client";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api } from "../api/commands";
-import type { CommandError, Patient, PatientHit } from "../api/types";
+import type { Patient, PatientHit } from "../api/types";
 import { DateField } from "../components/DateField";
 import { BirthFields, type BirthPlace, type Sex } from "../components/BirthFields";
 import { computeFiscalCode, missingForFiscalCode, PLACE_CODE } from "../fiscalCode";
 import { formatDate } from "../format";
+import { useUnsavedChanges } from "../unsaved";
 
 interface Values {
   lastName: string;
@@ -106,6 +108,18 @@ export function PatientForm(props: {
     placeCode: v.birthPlace.code,
   });
 
+  // Modificato rispetto all'apertura? Il codice fiscale compilato in automatico non conta:
+  // non l'ha scritto l'utente e si ricalcola uguale.
+  const [initial] = useState(v);
+  const dirty =
+    (Object.keys(initial) as (keyof Values)[]).some(
+      (k) => k !== "fiscalCode" && k !== "birthPlace" && initial[k] !== v[k],
+    ) ||
+    initial.birthPlace.name !== v.birthPlace.name ||
+    initial.birthPlace.code !== v.birthPlace.code ||
+    (cfTyped !== initial.fiscalCode.replace(/\s+/g, "").toUpperCase() && cfTyped !== computed);
+  useUnsavedChanges(dirty && !busy);
+
   const set = (k: keyof Values) => (value: string) => setV((x) => ({ ...x, [k]: value }));
 
   async function save(values: Values) {
@@ -164,7 +178,7 @@ export function PatientForm(props: {
         );
       }
     } catch (raw) {
-      const e = raw as CommandError;
+      const e = toCommandError(raw);
       if (e.code === "DUPLICATE_FISCAL_CODE" && e.detail) {
         // nome dell'altra scheda dalla ricerca (che indicizza anche il CF): niente VIEW_PATIENT
         const hits = await api.searchPatients(cf, 5).catch(() => [] as PatientHit[]);

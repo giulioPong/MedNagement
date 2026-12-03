@@ -15,7 +15,8 @@ use std::io::Read;
 
 const WORK_DIR: &str = "ripristino-in-corso";
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "RestoreReport")]
 #[serde(rename_all = "camelCase")]
 pub struct RestoreReportDto {
     /// Schede fuori dal cestino.

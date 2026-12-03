@@ -1,6 +1,6 @@
+import { toCommandError } from "../api/client";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { RestoreDialog } from "../components/RestoreDialog";
-import type { CommandError } from "../api/types";
 import { useSession } from "../session/SessionContext";
 import { Notices } from "../components/Notices";
 import { formatRecoveryInput, recoveryInputLength, RECOVERY_KEY_CHARS } from "../recovery";
@@ -86,7 +86,7 @@ export function LockScreen({ mode: initialMode }: { mode: "setup" | "unlock" }) 
       await (mode === "setup" ? setup(password) : mode === "recover" ? recover(recoveryKey, password) : unlock(password));
       // se riesce questa schermata viene smontata: niente da aggiornare qui
     } catch (raw) {
-      const err = raw as CommandError;
+      const err = toCommandError(raw);
       if (err.code === "TOO_MANY_ATTEMPTS") {
         const secs = Number(err.detail) || 30;
         setWaitUntil(Date.now() + secs * 1000);

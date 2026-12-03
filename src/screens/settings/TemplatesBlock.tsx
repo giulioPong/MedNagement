@@ -1,7 +1,9 @@
+import { errorMessage } from "../../api/client";
 import { useEffect, useState } from "react";
 import { api } from "../../api/commands";
-import type { CommandError, PrintTemplates } from "../../api/types";
+import type { PrintTemplates } from "../../api/types";
 import { DEFAULT_CONSENT, DEFAULT_PRIVACY, PLACEHOLDERS } from "../../printTemplates";
+import { useUnsavedChanges } from "../../unsaved";
 
 const FORMS: { key: keyof PrintTemplates; title: string; fallback: string }[] = [
   { key: "consent", title: "Consenso informato", fallback: DEFAULT_CONSENT },
@@ -15,6 +17,12 @@ export function TemplatesBlock() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // testi modificati e non salvati: uscire dalle Impostazioni chiede prima
+  // (a meno di spazi: al salvataggio il testo di serie con uno spazio in più diventa `null`)
+  const differs = (text: string, stored: string | null, fallback: string) => text.trim() !== (stored ?? fallback).trim();
+  const dirty =
+    saved !== null && (differs(draft.consent, saved.consent, DEFAULT_CONSENT) || differs(draft.privacy, saved.privacy, DEFAULT_PRIVACY));
+  useUnsavedChanges(dirty && !busy);
 
   useEffect(() => {
     api.getPrintTemplates().then(
@@ -22,7 +30,7 @@ export function TemplatesBlock() {
         setSaved(t);
         setDraft({ consent: t.consent ?? DEFAULT_CONSENT, privacy: t.privacy ?? DEFAULT_PRIVACY });
       },
-      (e: CommandError) => setError(e.message),
+      (e: unknown) => setError(errorMessage(e)),
     );
   }, []);
 
@@ -39,7 +47,7 @@ export function TemplatesBlock() {
       setSaved(t);
       setMessage("Modelli salvati.");
     } catch (e) {
-      setError((e as CommandError).message);
+      setError(errorMessage(e));
     } finally {
       setBusy(false);
     }
