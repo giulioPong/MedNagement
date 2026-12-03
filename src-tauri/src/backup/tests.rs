@@ -568,3 +568,148 @@ fn i_documenti_eliminati_lasciano_il_backup_con_lo_storico() {
     fs::remove_dir_all(data).ok();
     fs::remove_dir_all(disk).ok();
 }
+
+/// `(nome, percorso)` dell'unico `.enc` in `dir`.
+fn only_enc(dir: &Path) -> (String, PathBuf) {
+    let v: Vec<_> = fs::read_dir(dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().ends_with(".enc")).collect();
+    assert_eq!(v.len(), 1, "un solo .enc in {}", dir.display());
+    (v[0].file_name().to_string_lossy().into_owned(), v[0].path())
+}
+
+#[test]
+fn un_documento_alterato_non_cancella_la_copia_buona_del_backup() {
+    let data = tmpdir();
+    archive_with_document(&data, b"radiografia integra, contenuto noto");
+    let disk = tmpdir();
+    assert!(!backup_full(&data, &disk).unwrap().needs_attention());
+    let b = disk.join(BACKUP_FOLDER);
+    let (name, src) = only_enc(&data.join(VAULT_DIR));
+    let good = fs::read(b.join(VAULT_DIR).join(&name)).unwrap();
+
+    // il file nell'archivio cambia lunghezza (troncato da un guasto, cifrato da un ransomware)
+    let mut bad = fs::read(&src).unwrap();
+    bad.truncate(bad.len() - 10);
+    fs::write(&src, &bad).unwrap();
+
+    let o = backup_full(&data, &disk).unwrap();
+    assert_eq!((o.total_files, o.new_files, o.replaced_files), (1, 0, 1));
+    assert!(o.needs_attention());
+    assert!(o.summary(1).starts_with("ATTENZIONE: 1 documenti"), "{}", o.summary(1));
+    let today = &humantime_utc(SystemTime::now())[..10];
+    let kept = b.join(REPLACED_DIR).join(today).join(&name);
+    assert_eq!(fs::read(&kept).unwrap(), good, "la copia buona è conservata");
+    assert_eq!(fs::read(b.join(VAULT_DIR).join(&name)).unwrap(), bad, "il backup resta lo specchio dell'archivio");
+
+    // un altro cambio lo stesso giorno non sovrascrive la copia già messa da parte
+    fs::write(&src, b"di nuovo diverso").unwrap();
+    assert_eq!(backup_full(&data, &disk).unwrap().replaced_files, 1);
+    assert_eq!(fs::read(&kept).unwrap(), good);
+    assert_eq!(fs::read(b.join(REPLACED_DIR).join(today).join(format!("{name}.2"))).unwrap(), bad);
+
+    // fuori dallo storico: la rotazione non la tocca
+    for d in 1..=9 {
+        fs::create_dir_all(b.join(HISTORY_DIR).join(format!("2020-01-0{d}"))).unwrap();
+    }
+    let o = backup_full(&data, &disk).unwrap();
+    assert!(!o.needs_attention() && o.replaced_files == 0, "nessun nuovo cambio");
+    assert!(kept.is_file());
+
+    // a riga di comando: backup fatto (codice OK), esito con l'avviso
+    fs::write(&src, b"terzo contenuto").unwrap();
+    let args: Vec<String> = ["app", "--backup", &disk.to_string_lossy(), "--data-dir", &data.to_string_lossy()].iter().map(|s| s.to_string()).collect();
+    assert_eq!(cli_main(&args), Some(exit::OK));
+    let last = LastBackup::read(&data).unwrap();
+    assert!(last.ok && last.warning && last.message.starts_with("ATTENZIONE"), "{last:?}");
+    // un file scritto da una versione precedente (senza `warning`) si legge ancora
+    fs::write(data.join(LAST_BACKUP_FILE), br#"{"atMs":1,"ok":true,"message":"OK"}"#).unwrap();
+    assert!(!LastBackup::read(&data).unwrap().warning);
+    fs::remove_dir_all(data).ok();
+    fs::remove_dir_all(disk).ok();
+}
+
+#[test]
+fn la_quarantena_entra_nel_backup_e_torna_col_ripristino() {
+    let data = tmpdir();
+    archive_with_document(&data, b"documento attivo");
+    // un .enc in quarantena (senza riga nel database): qui la copia di uno vero
+    let (name, src) = only_enc(&data.join(VAULT_DIR));
+    let q = data.join(VAULT_DIR).join(QUARANTINE_DIR);
+    fs::create_dir_all(&q).unwrap();
+    fs::copy(&src, q.join(&name)).unwrap();
+    let disk = tmpdir();
+
+    let o = backup_full(&data, &disk).unwrap();
+    assert_eq!((o.total_files, o.quarantine_files, o.replaced_files), (1, 1, 0));
+    let bq = disk.join(BACKUP_FOLDER).join(VAULT_DIR).join(QUARANTINE_DIR);
+    assert_eq!(fs::read(bq.join(&name)).unwrap(), fs::read(q.join(&name)).unwrap());
+
+    // tolto dalla quarantena dell'archivio: nel backup resta (niente rotazione)
+    fs::remove_file(q.join(&name)).unwrap();
+    let o = backup_full(&data, &disk).unwrap();
+    assert_eq!((o.quarantine_files, o.removed_files), (1, 0));
+    assert!(bq.join(&name).is_file());
+
+    // ripristino dalla cartella del backup: la quarantena torna e si legge con le chiavi
+    let fresh = tmpdir();
+    let c = app_core(&fresh);
+    c.restore_backup(&disk, PW).unwrap();
+    assert!(fresh.join(VAULT_DIR).join(QUARANTINE_DIR).join(&name).is_file());
+    c.unlock(PW).unwrap();
+    assert_eq!(c.list_quarantine().unwrap().len(), 1);
+
+    // ZIP completo: conteneva già vault/quarantine/, ora il ripristino non lo scarta più
+    let out = tmpdir();
+    let zip = out.join("archivio.zip");
+    c.export_archive_zip(PW, &zip).unwrap();
+    c.lock().unwrap();
+    let other = tmpdir();
+    let c2 = app_core(&other);
+    c2.restore_backup(&zip, PW).unwrap();
+    assert!(other.join(VAULT_DIR).join(QUARANTINE_DIR).join(&name).is_file());
+    c2.unlock(PW).unwrap();
+    assert_eq!(c2.list_quarantine().unwrap().len(), 1);
+    c2.lock().unwrap();
+    for d in [data, disk, fresh, out, other] {
+        fs::remove_dir_all(d).ok();
+    }
+}
+
+#[test]
+fn con_l_app_aperta_un_documento_eliminato_lascia_il_backup_un_giro_dopo() {
+    let data = tmpdir();
+    let pid = archive_with_document(&data, b"radiografia eliminata ad app aperta");
+    let disk = tmpdir();
+    backup_full(&data, &disk).unwrap();
+    let b = disk.join(BACKUP_FOLDER);
+    let (name, _) = only_enc(&data.join(VAULT_DIR));
+
+    // app aperta (lock tenuto): eliminazione definitiva, che riscrive subito lo snapshot
+    let _app = InstanceLock::try_acquire(&data).unwrap().unwrap();
+    let c = app_core(&data);
+    c.unlock(PW).unwrap();
+    c.snapshot_db().unwrap();
+    let snap = data.join(STAGING_DIR).join(DB_FILE);
+    let before = fs::read(&snap).unwrap();
+    let id = c.list_documents(&pid, None).unwrap()[0].id.clone();
+    c.delete_document(&id).unwrap();
+    c.purge_trash(Some(PW), &[id.clone()], &[]).unwrap();
+    assert_ne!(fs::read(&snap).unwrap(), before, "snapshot riscritto dopo l'eliminazione definitiva");
+
+    // primo giro ad app aperta: il file resta nel backup, annotato per il giro dopo
+    let o = backup_full(&data, &disk).unwrap();
+    assert_eq!((o.db.source, o.total_files, o.removed_files, o.pending_files), (BackupSource::AppSnapshot, 0, 0, 1));
+    assert!(b.join(VAULT_DIR).join(&name).is_file());
+    assert_eq!(fs::read_to_string(b.join(PENDING_REMOVAL_FILE)).unwrap().trim(), name);
+
+    // secondo giro, ancora ad app aperta: manca ancora, quindi va nello storico
+    let o = backup_full(&data, &disk).unwrap();
+    assert_eq!((o.removed_files, o.pending_files), (1, 0));
+    assert!(!b.join(VAULT_DIR).join(&name).exists());
+    let today = &humantime_utc(SystemTime::now())[..10];
+    assert!(b.join(HISTORY_DIR).join(today).join(REMOVED_DIR).join(&name).is_file());
+    assert!(!b.join(PENDING_REMOVAL_FILE).exists());
+    c.lock().unwrap();
+    drop(_app);
+    fs::remove_dir_all(data).ok();
+    fs::remove_dir_all(disk).ok();
+}

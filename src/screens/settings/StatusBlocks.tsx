@@ -9,12 +9,14 @@ import { ErrorCallout } from "../../components/ErrorCallout";
 /** Oltre questo tempo senza un backup notturno riuscito si mostra l'allarme. */
 export const BACKUP_MAX_AGE_MS = 48 * 60 * 60 * 1000;
 
-export type BackupVerdict = "ok" | "failed" | "stale" | "never";
+export type BackupVerdict = "ok" | "warning" | "failed" | "stale" | "never";
 
+/** Dal più grave: fallito, troppo vecchio, riuscito ma da controllare, riuscito. */
 export function backupVerdict(s: BackupStatus, now = Date.now()): BackupVerdict {
   if (!s.lastBackup) return "never";
   if (!s.lastBackup.ok) return "failed";
-  return now - s.lastBackup.atMs > BACKUP_MAX_AGE_MS ? "stale" : "ok";
+  if (now - s.lastBackup.atMs > BACKUP_MAX_AGE_MS) return "stale";
+  return s.lastBackup.warning ? "warning" : "ok";
 }
 
 /** Stato del backup notturno e dello snapshot dell'app: la cosa più importante da controllare. */
@@ -42,6 +44,17 @@ export function BackupStatusBlock() {
             <span aria-hidden="true">✓</span> Ultimo backup notturno riuscito: {formatDateTime(last.atMs)} (
             {formatRelative(last.atMs)}).
           </p>
+        )}
+        {v === "warning" && last && (
+          <div className="callout warning" role="alert">
+            <div>
+              <strong>Backup notturno eseguito, ma c'è qualcosa da controllare</strong> ({formatDateTime(last.atMs)}).
+              <p className="detail">{last.message}</p>
+              Alcuni documenti dell'archivio risultano cambiati, cosa che non dovrebbe mai succedere: può essere un disco
+              che si sta guastando o un programma che ha alterato i file. Le versioni precedenti sono al sicuro nel backup,
+              nella cartella <code>sostituiti</code>. Chiedi assistenza prima di eliminare qualunque cosa.
+            </div>
+          </div>
         )}
         {v === "failed" && last && (
           <div className="callout danger" role="alert">

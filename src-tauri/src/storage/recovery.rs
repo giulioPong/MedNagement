@@ -59,13 +59,13 @@ impl Storage {
     /// nuova password e restituisce le chiavi. Funziona anche se `vault.meta` manca o è
     /// danneggiato. La vecchia password smette di funzionare (anche il suo eventuale `.bak`
     /// viene eliminato); la chiave di recupero resta valida finché non se ne genera una nuova.
-    pub fn recover(&self, key: &RecoveryKey, new_password: &str) -> Result<Keys> {
+    pub fn recover(&self, key: &RecoveryKey, new_password: &str, params: KdfParams) -> Result<Keys> {
         let recovery = match fs::read(self.recovery_path()) {
             Ok(b) => b,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(StorageError::RecoveryMissing),
             Err(e) => return Err(e.into()),
         };
-        let (meta, keys) = crypto::recover_vault(&recovery, key, new_password)?;
+        let (meta, keys) = crypto::recover_vault_with_params(&recovery, key, new_password, params)?;
         let previous = fs::read(self.meta_path()).ok();
         write_new_synced(&self.meta_tmp(), &meta)?;
         fs::rename(self.meta_tmp(), self.meta_path())?;

@@ -151,15 +151,15 @@ impl Db {
     /// anamnesi, visite, odontogramma, informativa, e i documenti (caricati, spostati nel
     /// cestino o ripristinati, cambiati). Le sole aperture non contano.
     pub fn patient_last_change(&self, id: &str) -> Result<Option<String>> {
-        Ok(self.conn.query_row(
-            "SELECT max(timestamp) FROM audit_log
+        Ok(self.conn.prepare_cached(Self::PATIENT_LAST_CHANGE_SQL)?.query_row(params![id], |r| r.get(0))?)
+    }
+
+    /// Due ricerche su `audit_by_target` (MULTI-INDEX OR), non una scansione del registro: lo
+    /// controlla il test `ultima_modifica_della_scheda_usa_gli_indici_del_registro`.
+    pub(super) const PATIENT_LAST_CHANGE_SQL: &str = "SELECT max(timestamp) FROM audit_log
              WHERE (target_id = ?1 AND action IN ('CREATE_PATIENT', 'UPDATE_PATIENT', 'RESTORE_PATIENT'))
                 OR (target_id IN (SELECT id FROM documents WHERE patient_id = ?1)
-                    AND action IN ('UPLOAD_FILE', 'DELETE_FILE', 'RESTORE_FILE', 'UPDATE_DOCUMENT', 'REASSIGN_DOCUMENT'))",
-            params![id],
-            |r| r.get(0),
-        )?)
-    }
+                    AND action IN ('UPLOAD_FILE', 'DELETE_FILE', 'RESTORE_FILE', 'UPDATE_DOCUMENT', 'REASSIGN_DOCUMENT'))";
 
     /// `Ok(true)` se il paziente esiste ed è attivo, `Ok(false)` se è nel cestino,
     /// `Err(NotFound)` se non esiste.
@@ -269,7 +269,8 @@ impl Db {
         const MAX_ALLERGY_CHARS: usize = 60;
         let allergies: Option<String> = self
             .conn
-            .query_row("SELECT allergies FROM patient_anamnesis WHERE patient_id = ?1", params![id], |r| r.get(0))
+            .prepare_cached("SELECT allergies FROM patient_anamnesis WHERE patient_id = ?1")?
+            .query_row(params![id], |r| r.get(0))
             .optional()?;
         let allergies = allergies.map(|a| a.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|a| !a.is_empty()).map(|a| {
             if a.chars().count() > MAX_ALLERGY_CHARS {
@@ -288,19 +289,19 @@ impl Db {
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let last_visit: Option<(String, String)> = self
             .conn
-            .query_row(
+            .prepare_cached(
                 "SELECT visit_date, reason FROM patient_notes
                  WHERE patient_id = ?1 ORDER BY visit_date DESC, created_at DESC LIMIT 1",
-                params![id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
+            )?
+            .query_row(params![id], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?;
         // stessa regola dei richiami della pagina iniziale (`list_recalls`): l'ultimo richiamo
         // indicato, se dopo non ce n'è uno più recente né una visita a ridosso della data
         let later = "(l.visit_date > n.visit_date OR (l.visit_date = n.visit_date AND l.created_at > n.created_at))";
+        // stesso testo a ogni chiamata: la cache delle istruzioni lo riconosce
         let next_visit: Option<String> = self
             .conn
-            .query_row(
+            .prepare_cached(
                 &format!(
                     "SELECT n.next_visit_date FROM patient_notes n
                      WHERE n.patient_id = ?1 AND n.next_visit_date IS NOT NULL
@@ -310,9 +311,8 @@ impl Db {
                                        AND {later} AND l.visit_date >= date(n.next_visit_date, '-30 days'))
                      ORDER BY n.visit_date DESC, n.created_at DESC LIMIT 1"
                 ),
-                params![id],
-                |r| r.get(0),
-            )
+            )?
+            .query_row(params![id], |r| r.get(0))
             .optional()?;
         Ok(ClinicalSummary { allergies, to_treat, last_visit, next_visit })
     }

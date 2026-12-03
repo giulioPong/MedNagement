@@ -438,6 +438,16 @@ impl Db {
         Ok(out)
     }
 
+    /// Esegue `f` in una transazione DEFERRED di sola lettura: con WAL tutte le letture vedono
+    /// lo stesso stato del database (quello della prima), anche se un'altra connessione scrive
+    /// nel frattempo. Dentro `f` niente scritture: la loro transazione IMMEDIATE fallirebbe.
+    pub fn read_consistent<T>(&self, f: impl FnOnce(&Db) -> Result<T>) -> Result<T> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Deferred)?;
+        let out = f(self)?;
+        tx.commit()?;
+        Ok(out)
+    }
+
     /// Adesso, nello stesso formato dei timestamp salvati (`YYYY-MM-DDTHH:MM:SS.sssZ`).
     pub fn now_utc(&self) -> Result<String> {
         now(&self.conn)

@@ -2092,3 +2092,83 @@ fn testo_dei_log_del_frontend_limitato_e_senza_caratteri_di_controllo() {
     assert_eq!(clip_log_text("a\u{1b}[31mb\rc\nd", 100), "a[31mbc\nd");
     assert_eq!(clip_log_text(&"è".repeat(2000), 600).chars().count(), 600);
 }
+
+#[test]
+fn tentativi_in_parallelo_non_aggirano_il_limite() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    c.lock().unwrap();
+    // 12 password sbagliate tutte insieme: prima di `auth_serial` passavano tutte il controllo
+    // (contato solo dopo Argon2) e arrivavano tutte a provare la password
+    let c = std::sync::Arc::new(c);
+    let codes: Vec<ErrorCode> = (0..12)
+        .map(|i| {
+            let c = c.clone();
+            std::thread::spawn(move || code(c.unlock(&format!("password sbagliata {i}"))))
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|h| h.join().unwrap())
+        .collect();
+    let tried = codes.iter().filter(|e| **e == ErrorCode::WrongPassword).count();
+    assert_eq!(tried, THROTTLE_FREE_ATTEMPTS as usize, "{codes:?}");
+    assert_eq!(codes.iter().filter(|e| **e == ErrorCode::TooManyAttempts).count(), 12 - tried);
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn due_sblocchi_insieme_aprono_una_sola_sessione() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    c.lock().unwrap();
+    let c = std::sync::Arc::new(c);
+    let results: Vec<Res<UnlockInfo>> = (0..4)
+        .map(|_| {
+            let c = c.clone();
+            std::thread::spawn(move || c.unlock(PW))
+        })
+        .collect::<Vec<_>>()
+        .into_iter()
+        .map(|h| h.join().unwrap())
+        .collect();
+    assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+    assert!(results.iter().filter_map(|r| r.as_ref().err()).all(|e| e.code == ErrorCode::InvalidState));
+    assert_eq!(c.epoch.load(Ordering::SeqCst), 2, "creazione + un solo sblocco");
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn cambio_password_e_recupero_portano_argon2_ai_parametri_attuali() {
+    let old = KdfParams { m_kib: 8, t: 2, p: 1 };
+    let new = KdfParams { m_kib: 16, t: 3, p: 1 };
+    let params_on_disk = |dir: &Path| crate::crypto::vault_meta_params(&fs::read(dir.join("vault").join("vault.meta")).unwrap()).unwrap();
+    let (dir, c) = core(); // archivio creato con i parametri "vecchi"
+    let recovery = c.setup_vault(PW).unwrap().recovery_key.unwrap();
+    c.lock().unwrap();
+    drop(c);
+    assert_eq!(params_on_disk(&dir), old);
+
+    // versione nuova dell'app con parametri più alti: lo sblocco non tocca il file...
+    let open = |kdf| {
+        AppCore::new(&dir.join("vault"), &dir.join("gestionale.db"), Duration::from_secs(600)).unwrap().with_kdf_params(kdf)
+    };
+    let c = open(new);
+    c.unlock(PW).unwrap();
+    assert_eq!(params_on_disk(&dir), old);
+    // ...il cambio password sì, e la nuova password apre l'archivio
+    c.change_password(PW, "altra password lunga").unwrap();
+    assert_eq!(params_on_disk(&dir), new);
+    c.lock().unwrap();
+    c.unlock("altra password lunga").unwrap();
+    c.lock().unwrap();
+    drop(c);
+
+    // anche il recupero con la chiave sigilla la nuova password con i parametri dell'app
+    let c = open(KdfParams { m_kib: 32, t: 4, p: 1 });
+    c.recover_vault(&recovery, "terza password lunga").unwrap();
+    assert_eq!(params_on_disk(&dir), KdfParams { m_kib: 32, t: 4, p: 1 });
+    c.lock().unwrap();
+    c.unlock("terza password lunga").unwrap();
+    c.lock().unwrap();
+    fs::remove_dir_all(dir).ok();
+}

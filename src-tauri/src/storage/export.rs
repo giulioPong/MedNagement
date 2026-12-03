@@ -415,15 +415,21 @@ impl Storage {
         if dest.exists() {
             return Err(StorageError::DestinationExists);
         }
-        if !db.patient_active(patient_id)? {
-            return Err(StorageError::Db(DbError::PatientInTrash));
-        }
-        let patient = db.get_patient(patient_id)?;
-        let anamnesis = db.get_anamnesis(patient_id)?;
-        let chart = db.dental_chart(patient_id)?;
-        let privacy = db.privacy(patient_id)?;
-        let notes = db.list_notes(patient_id)?;
-        let docs = db.list_documents(patient_id, None)?;
+        // scheda, visite e documenti dallo stesso stato del database: una modifica salvata
+        // nel frattempo dalla sessione (altra connessione) non mescola due versioni nell'export
+        let (patient, anamnesis, chart, privacy, notes, docs) = db.read_consistent(|db| {
+            if !db.patient_active(patient_id)? {
+                return Err(DbError::PatientInTrash);
+            }
+            Ok((
+                db.get_patient(patient_id)?,
+                db.get_anamnesis(patient_id)?,
+                db.dental_chart(patient_id)?,
+                db.privacy(patient_id)?,
+                db.list_notes(patient_id)?,
+                db.list_documents(patient_id, None)?,
+            ))
+        })?;
         for d in &docs {
             self.check_file(d)?; // controllo O(1) di tutti i file prima di creare lo ZIP
         }

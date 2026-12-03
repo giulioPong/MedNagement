@@ -97,9 +97,16 @@ pub fn check_recovery(recovery_bytes: &[u8], key: &RecoveryKey) -> Result<()> {
 /// Password dimenticata: apre la master key con la chiave di recupero e la sigilla con la
 /// nuova password. Restituisce il nuovo `vault.meta` e le chiavi per aprire subito la
 /// sessione. Chiave errata → `WrongPasswordOrCorrupted`.
+#[cfg(test)]
 pub fn recover_vault(recovery_bytes: &[u8], key: &RecoveryKey, new_password: &str) -> Result<(Vec<u8>, Keys)> {
-    check_password(new_password)?;
     let params = parse_vault_meta(recovery_bytes)?.params;
+    recover_vault_with_params(recovery_bytes, key, new_password, params)
+}
+
+/// Come `recover_vault`, con i parametri Argon2 attuali dell'app per il nuovo `vault.meta`.
+pub fn recover_vault_with_params(recovery_bytes: &[u8], key: &RecoveryKey, new_password: &str, params: KdfParams) -> Result<(Vec<u8>, Keys)> {
+    check_password(new_password)?;
+    params.validate()?;
     let master = open_master(recovery_bytes, key.secret())?;
     let meta = seal_master(&master, new_password, params)?;
     Ok((meta, Keys::derive(&master)))

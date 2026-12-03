@@ -439,12 +439,20 @@ const handlers: MockHandlers = {
     return { ...prefs };
   },
   backup_status: async (a) => {
-    // `?backupko` simula un backup notturno fallito
+    // `?backupko` simula un backup notturno fallito, `?backupwarn` uno con documenti cambiati
     return {
       lastSnapshotMs: Date.now() - 12 * 60_000,
       lastBackup: params.has("backupko")
-        ? { atMs: Date.now() - 3 * 86_400_000, ok: false, message: "ERRORE cartella di staging non accessibile (dopo 12 ms)" }
-        : { atMs: Date.now() - 9 * 3_600_000, ok: true, message: "OK 1843200 byte (app chiusa, database attuale) in 410 ms" },
+        ? { atMs: Date.now() - 3 * 86_400_000, ok: false, warning: false, message: "ERRORE cartella di staging non accessibile (dopo 12 ms)" }
+        : params.has("backupwarn")
+          ? {
+              atMs: Date.now() - 9 * 3_600_000,
+              ok: true,
+              warning: true,
+              message:
+                "ATTENZIONE: 2 documenti risultano cambiati nell'archivio, cosa che non dovrebbe mai succedere (disco danneggiato o file alterati). Le copie precedenti sono conservate nel backup, nella cartella sostituiti. Backup completato: 11 documenti, 1843200 byte copiati in 700 ms",
+            }
+          : { atMs: Date.now() - 9 * 3_600_000, ok: true, warning: false, message: "OK 1843200 byte (app chiusa, database attuale) in 410 ms" },
     };
   },
   audit_status: async (a) => {
@@ -615,13 +623,13 @@ const handlers: MockHandlers = {
     if (!folder) fail("INVALID_INPUT", "La cartella non esiste: collega il disco del backup e riprova.");
     Object.assign(backup, { enabled: true, folder, time: String(a.time), taskActive: true });
     await wait(900);
-    return { atMs: Date.now(), ok: true, message: "OK backup completo: 11 documenti (11 nuovi), 68000000 byte copiati (app aperta) in 900 ms" };
+    return { atMs: Date.now(), ok: true, warning: false, message: "OK backup completo: 11 documenti (11 nuovi), 68000000 byte copiati (app aperta) in 900 ms" };
   },
   run_backup_now: async (a) => {
     if (!backup.enabled) fail("INVALID_STATE", "Il backup notturno non è attivo.");
     await wait(700);
     if (params.has("discoassente")) fail("IO_ERROR", "Backup non riuscito: cartella del backup non trovata: il disco del backup è collegato?.");
-    return { atMs: Date.now(), ok: true, message: "OK backup completo: 11 documenti (0 nuovi), 1843200 byte copiati (app aperta) in 700 ms" };
+    return { atMs: Date.now(), ok: true, warning: false, message: "OK backup completo: 11 documenti (0 nuovi), 1843200 byte copiati (app aperta) in 700 ms" };
   },
   disable_backup: async (a) => {
     Object.assign(backup, { enabled: false, taskActive: false });
