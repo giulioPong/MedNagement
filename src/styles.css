@@ -29,7 +29,7 @@
 
   /* Stati Semantici & Sicurezza */
   --status-safe-bg: rgba(16, 185, 129, 0.14);
-  --status-safe-text: #10B981;
+  --status-safe-text: #34D399; /* 4.5:1 anche sul velo verde dei richiami */
   --status-warn-bg: rgba(245, 158, 11, 0.14);
   --status-warn-text: #FBBF24;
   --status-danger-bg: rgba(239, 68, 68, 0.14);
@@ -114,7 +114,7 @@
   --accent-soft: rgba(79, 70, 229, 0.1);
 
   --status-safe-bg: rgba(16, 185, 129, 0.12);
-  --status-safe-text: #047857;
+  --status-safe-text: #065F46;
   --status-warn-bg: rgba(245, 158, 11, 0.16);
   --status-warn-text: #92400E;
   --status-danger-bg: rgba(239, 68, 68, 0.1);
@@ -123,13 +123,13 @@
   --tag-panoramica-bg: rgba(14, 165, 233, 0.14);
   --tag-panoramica-text: #0369A1;
   --tag-endorale-bg: rgba(20, 184, 166, 0.14);
-  --tag-endorale-text: #0F766E;
+  --tag-endorale-text: #115E59;
   --tag-scan3d-bg: rgba(168, 85, 247, 0.14);
   --tag-scan3d-text: #7E22CE;
   --tag-consenso-bg: rgba(34, 197, 94, 0.14);
-  --tag-consenso-text: #15803D;
+  --tag-consenso-text: #166534;
   --tag-preventivo-bg: rgba(245, 158, 11, 0.18);
-  --tag-preventivo-text: #B45309;
+  --tag-preventivo-text: #92400E;
   --tag-altro-bg: rgba(100, 116, 139, 0.14);
   --tag-altro-text: #475569;
   --tag-foto-bg: rgba(236, 72, 153, 0.12);
@@ -139,7 +139,7 @@
   --tag-certificato-bg: rgba(99, 102, 241, 0.12);
   --tag-certificato-text: #4338CA;
   --tag-referto-bg: rgba(6, 182, 212, 0.14);
-  --tag-referto-text: #0E7490;
+  --tag-referto-text: #155E75;
 
   color-scheme: light;
 }

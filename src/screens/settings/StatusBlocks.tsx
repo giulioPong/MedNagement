@@ -4,6 +4,7 @@ import { api } from "../../api/commands";
 import type { AuditStatus, BackupStatus } from "../../api/types";
 import { formatDateTime, formatRelative } from "../../format";
 import { BackupSetup } from "./BackupSetup";
+import { ErrorCallout } from "../../components/ErrorCallout";
 
 /** Oltre questo tempo senza un backup notturno riuscito si mostra l'allarme. */
 export const BACKUP_MAX_AGE_MS = 48 * 60 * 60 * 1000;
@@ -22,6 +23,10 @@ export function BackupStatusBlock() {
   const [error, setError] = useState<string | null>(null);
 
   const reload = () => api.backupStatus().then(setStatus, (e: unknown) => setError(errorMessage(e)));
+  const retry = () => {
+    setError(null);
+    void reload();
+  };
   useEffect(() => {
     void reload();
   }, []);
@@ -70,11 +75,7 @@ export function BackupStatusBlock() {
   return (
     <section className="settings-block" aria-labelledby="backup-title">
       <h2 id="backup-title">Backup</h2>
-      {error && (
-        <p className="callout danger" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <ErrorCallout message={error} onRetry={!status ? retry : undefined} />}
       {body}
       <BackupSetup onBackupDone={() => void reload()} />
     </section>
@@ -87,8 +88,22 @@ export function AuditStatusBlock() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // `null` è una risposta valida (nessuna verifica ancora): serve sapere se è arrivata
+  const [loaded, setLoaded] = useState(false);
+  const load = () =>
+    api.auditStatus().then(
+      (s) => {
+        setStatus(s);
+        setLoaded(true);
+      },
+      (e: unknown) => setError(errorMessage(e)),
+    );
+  const retry = () => {
+    setError(null);
+    void load();
+  };
   useEffect(() => {
-    api.auditStatus().then(setStatus, (e: unknown) => setError(errorMessage(e)));
+    void load();
   }, []);
 
   async function verify() {
@@ -126,11 +141,7 @@ export function AuditStatusBlock() {
             {formatDateTime(status.checkedAtMs)}).
           </p>
         ))}
-      {error && (
-        <p className="callout danger" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <ErrorCallout message={error} onRetry={!loaded ? retry : undefined} />}
       <button type="button" className="button" onClick={verify} disabled={busy}>
         {busy && <span className="spinner" aria-hidden="true" />}
         Verifica ora

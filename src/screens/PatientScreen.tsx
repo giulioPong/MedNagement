@@ -15,6 +15,7 @@ import { formatAge } from "../format";
 import { savedPatientTab, savePatientTab, useStudioName } from "../preferences";
 import { PrintMenu } from "../components/PrintMenu";
 import { confirmDiscard, hasUnsavedChanges } from "../unsaved";
+import { ErrorCallout } from "../components/ErrorCallout";
 import { DocumentsTab, type DocFilter } from "./patient/DocumentsTab";
 import { FeedbackCallout, PersonalData } from "./patient/PatientParts";
 import { pendingKey, usePatientActions } from "./patient/usePatientActions";
@@ -102,9 +103,7 @@ export function PatientScreen(props: {
         <button type="button" className="button quiet back" onClick={props.onBack}>
           Torna alla ricerca
         </button>
-        <p className="callout danger" role="alert">
-          {p.loadError}
-        </p>
+        <ErrorCallout message={p.loadError} onRetry={p.retryLoad} />
       </section>
     );
   }

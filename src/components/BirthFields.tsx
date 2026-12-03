@@ -19,6 +19,8 @@ export function BirthFields(props: {
   onSex: (s: Sex) => void;
   place: BirthPlace;
   onPlace: (p: BirthPlace) => void;
+  /** Errore sul codice catastale (scritto a mano, per l'estero), dal modulo. */
+  codeError?: string | null;
 }) {
   const { place } = props;
   const [abroad, setAbroad] = useState(() => place.code.toUpperCase().startsWith("Z"));
@@ -159,8 +161,14 @@ export function BirthFields(props: {
                 value={place.code}
                 placeholder="Z112"
                 onChange={(e) => props.onPlace({ ...place, code: e.target.value.toUpperCase().trim() })}
-                aria-invalid={place.code.length === 4 && !PLACE_CODE.test(place.code) ? true : undefined}
+                aria-invalid={props.codeError || (place.code.length === 4 && !PLACE_CODE.test(place.code)) ? true : undefined}
+                aria-describedby={props.codeError ? "pf-place-code-error" : undefined}
               />
+              {props.codeError && (
+                <p className="field-error" id="pf-place-code-error">
+                  {props.codeError}
+                </p>
+              )}
             </div>
             <p className="hint wide">
               Una lettera e tre cifre; per gli stati esteri inizia con Z. Si legge nei caratteri 12–15 del codice fiscale di chi è

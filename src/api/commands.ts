@@ -44,118 +44,118 @@ import type {
 
 export const api = {
   // sessione
-  status: () => call<Status>("status"),
-  setupVault: (password: string) => call<UnlockInfo>("setup_vault", { password }),
-  unlock: (password: string) => call<UnlockInfo>("unlock", { password }),
-  lock: () => call<void>("lock_vault"),
+  status: () => call("status"),
+  setupVault: (password: string) => call("setup_vault", { password }),
+  unlock: (password: string) => call("unlock", { password }),
+  lock: () => call("lock_vault"),
   /** Password dimenticata: nuova password con la chiave di recupero (apre la sessione). */
-  recoverVault: (recoveryKey: string, newPassword: string) => call<UnlockInfo>("recover_vault", { recoveryKey, newPassword }),
+  recoverVault: (recoveryKey: string, newPassword: string) => call("recover_vault", { recoveryKey, newPassword }),
   /** Nuova chiave di recupero: la precedente smette di valere. Serve la password attuale. */
-  regenerateRecoveryKey: (password: string) => call<string>("regenerate_recovery_key", { password }),
-  keepAlive: () => call<void>("keep_alive"),
+  regenerateRecoveryKey: (password: string) => call("regenerate_recovery_key", { password }),
+  keepAlive: () => call("keep_alive"),
   changePassword: (oldPassword: string, newPassword: string) =>
-    call<void>("change_password", { oldPassword, newPassword }),
+    call("change_password", { oldPassword, newPassword }),
 
   // pazienti
-  searchPatients: (query: string, limit = 20) => call<PatientHit[]>("search_patients", { query, limit }),
-  listPatients: (sort: PatientSort, limit: number, offset = 0) => call<PatientList>("list_patients", { sort, limit, offset }),
+  searchPatients: (query: string, limit = 20) => call("search_patients", { query, limit }),
+  listPatients: (sort: PatientSort, limit: number, offset = 0) => call("list_patients", { sort, limit, offset }),
   createPatient: (p: Pick<Patient, "firstName" | "lastName" | "birthDate" | "fiscalCode" | "phone" | "email" | "address" | "sex" | "birthPlace" | "birthPlaceCode">) =>
-    call<string>("create_patient", { ...p }),
+    call("create_patient", { ...p }),
   updatePatient: (
     p: Pick<Patient, "id" | "firstName" | "lastName" | "birthDate" | "fiscalCode" | "phone" | "email" | "address" | "sex" | "birthPlace" | "birthPlaceCode">,
-  ) => call<void>("update_patient", { ...p }),
-  listNotes: (patientId: string) => call<PatientNote[]>("list_notes", { patientId }),
-  addNote: (patientId: string, note: NoteInput) => call<PatientNote>("add_note", { patientId, note }),
-  updateNote: (noteId: string, note: NoteInput) => call<PatientNote>("update_note", { noteId, note }),
+  ) => call("update_patient", { ...p }),
+  listNotes: (patientId: string) => call("list_notes", { patientId }),
+  addNote: (patientId: string, note: NoteInput) => call("add_note", { patientId, note }),
+  updateNote: (noteId: string, note: NoteInput) => call("update_note", { noteId, note }),
   /** Richiami in scadenza o scaduti da poco, per la pagina iniziale. */
-  listRecalls: () => call<Recall[]>("list_recalls"),
-  saveAnamnesis: (patientId: string, anamnesis: AnamnesisInput) => call<Anamnesis>("save_anamnesis", { patientId, anamnesis }),
+  listRecalls: () => call("list_recalls"),
+  saveAnamnesis: (patientId: string, anamnesis: AnamnesisInput) => call("save_anamnesis", { patientId, anamnesis }),
   /** Condizioni di un dente (vuoto = sano). */
   setTooth: (patientId: string, tooth: number, conditions: ToothCondition[]) =>
-    call<ToothCondition[]>("set_tooth", { patientId, tooth, conditions }),
-  setDocumentTeeth: (docId: string, teeth: number[]) => call<number[]>("set_document_teeth", { docId, teeth }),
+    call("set_tooth", { patientId, tooth, conditions }),
+  setDocumentTeeth: (docId: string, teeth: number[]) => call("set_document_teeth", { docId, teeth }),
   /** Firma dell'informativa privacy: data e documento firmato (entrambi `null` per toglierla). */
   setPrivacy: (patientId: string, signedOn: string | null, documentId: string | null) =>
-    call<Privacy>("set_privacy", { patientId, signedOn, documentId }),
-  getPrintTemplates: () => call<PrintTemplates>("get_print_templates"),
-  setPrintTemplates: (templates: PrintTemplates) => call<PrintTemplates>("set_print_templates", { templates }),
-  deleteNote: (noteId: string) => call<void>("delete_note", { noteId }),
+    call("set_privacy", { patientId, signedOn, documentId }),
+  getPrintTemplates: () => call("get_print_templates"),
+  setPrintTemplates: (templates: PrintTemplates) => call("set_print_templates", { templates }),
+  deleteNote: (noteId: string) => call("delete_note", { noteId }),
   /** Apertura esplicita della scheda: registra VIEW_PATIENT. */
-  getPatient: (id: string) => call<Patient>("get_patient", { id }),
-  deletePatient: (id: string) => call<void>("delete_patient", { id }),
+  getPatient: (id: string) => call("get_patient", { id }),
+  deletePatient: (id: string) => call("delete_patient", { id }),
   /** `clearFiscalCode` dopo DUPLICATE_FISCAL_CODE: ripristina togliendo il codice fiscale. */
-  restorePatient: (id: string, clearFiscalCode = false) => call<void>("restore_patient", { id, clearFiscalCode }),
+  restorePatient: (id: string, clearFiscalCode = false) => call("restore_patient", { id, clearFiscalCode }),
 
   // documenti
   listDocuments: (patientId: string, tag?: CategoryTag) =>
-    call<DocumentInfo[]>("list_documents", { patientId, tag: tag ?? null }),
-  deleteDocument: (id: string) => call<void>("delete_document", { id }),
-  restoreDocument: (id: string) => call<void>("restore_document", { id }),
+    call("list_documents", { patientId, tag: tag ?? null }),
+  deleteDocument: (id: string) => call("delete_document", { id }),
+  restoreDocument: (id: string) => call("restore_document", { id }),
   /** Cambio di categoria (es. dopo un caricamento di file misti). Registra UPDATE_DOCUMENT. */
   updateDocumentCategory: (docId: string, category: CategoryTag) =>
-    call<void>("update_document_category", { docId, category }),
+    call("update_document_category", { docId, category }),
   reassignDocument: (docId: string, newPatientId: string) =>
-    call<void>("reassign_document", { docId, newPatientId }),
-  listTrash: () => call<Trash>("list_trash"),
+    call("reassign_document", { docId, newPatientId }),
+  listTrash: () => call("list_trash"),
   /** `password` serve solo se le impostazioni del cestino la chiedono. */
   purgeTrash: (password: string | null, documentIds: string[], patientIds: string[]) =>
-    call<PurgeResult>("purge_trash", { password, documentIds, patientIds }),
-  getTrashSettings: () => call<TrashSettings>("get_trash_settings"),
+    call("purge_trash", { password, documentIds, patientIds }),
+  getTrashSettings: () => call("get_trash_settings"),
   /** Cambiarle chiede sempre la password. `retentionDays: null` = mai. */
   setTrashSettings: (password: string, retentionDays: number | null, requirePassword: boolean) =>
-    call<TrashSettings>("set_trash_settings", { password, retentionDays, requirePassword }),
+    call("set_trash_settings", { password, retentionDays, requirePassword }),
   /** Percorsi reali su disco (drag-and-drop nativo o dialog), anche cartelle. */
-  uploadDocuments: (patientId: string, items: UploadItem[]) => call<UploadReport>("upload_documents", { patientId, items }),
+  uploadDocuments: (patientId: string, items: UploadItem[]) => call("upload_documents", { patientId, items }),
   /** Byte in chiaro: tenerli solo in un Blob e scartarli alla chiusura. */
-  openDocument: (id: string) => call<ArrayBuffer>("open_document", { id }),
+  openDocument: (id: string) => call("open_document", { id }),
   /** Scarica in chiaro un solo documento; restituisce i byte scritti. */
-  exportDocument: (id: string, destPath: string) => call<number>("export_document", { id, destPath }),
+  exportDocument: (id: string, destPath: string) => call("export_document", { id, destPath }),
   exportPatientZip: (patientId: string, destPath: string) =>
-    call<ExportResult>("export_patient_zip", { patientId, destPath }),
+    call("export_patient_zip", { patientId, destPath }),
 
   // import, registro, manutenzione
-  previewImport: (rootPath: string) => call<ImportPreview>("preview_import", { rootPath }),
-  importDirectory: (rootPath: string) => call<ImportReport>("import_directory", { rootPath }),
+  previewImport: (rootPath: string) => call("preview_import", { rootPath }),
+  importDirectory: (rootPath: string) => call("import_directory", { rootPath }),
   exportAuditCsv: (destPath: string, dateFrom: string | null, dateTo: string | null) =>
-    call<AuditExportResult>("export_audit_csv", { destPath, dateFrom, dateTo }),
-  runMaintenance: () => call<MaintenanceReport>("run_maintenance"),
+    call("export_audit_csv", { destPath, dateFrom, dateTo }),
+  runMaintenance: () => call("run_maintenance"),
 
   // impostazioni
-  getPreferences: () => call<Preferences>("get_preferences"),
-  setPreferences: (preferences: Preferences) => call<Preferences>("set_preferences", { preferences }),
-  backupStatus: () => call<BackupStatus>("backup_status"),
-  backupConfig: () => call<BackupConfig>("backup_config"),
+  getPreferences: () => call("get_preferences"),
+  setPreferences: (preferences: Preferences) => call("set_preferences", { preferences }),
+  backupStatus: () => call("backup_status"),
+  backupConfig: () => call("backup_config"),
   /** Salva cartella e ora, crea l'attività pianificata e fa subito il primo backup. */
-  configureBackup: (folder: string, time: string) => call<LastBackup>("configure_backup", { folder, time }),
-  runBackupNow: () => call<LastBackup>("run_backup_now"),
-  disableBackup: () => call<void>("disable_backup"),
+  configureBackup: (folder: string, time: string) => call("configure_backup", { folder, time }),
+  runBackupNow: () => call("run_backup_now"),
+  disableBackup: () => call("disable_backup"),
   /** Riapre una copia (cartella del backup o ZIP) senza toccare l'archivio in uso. */
-  verifyBackup: (source: string, password: string) => call<RestoreReport>("verify_backup", { source, password }),
+  verifyBackup: (source: string, password: string) => call("verify_backup", { source, password }),
   /** Ad archivio bloccato: la copia prende il posto dell'archivio (che resta da parte). */
-  restoreBackup: (source: string, password: string) => call<RestoreReport>("restore_backup", { source, password }),
-  auditStatus: () => call<AuditStatus | null>("audit_status"),
-  verifyAuditNow: () => call<AuditStatus>("verify_audit_now"),
-  systemInfo: () => call<SystemInfo>("system_info"),
-  verifyArchive: () => call<IntegrityReport>("verify_archive"),
-  listQuarantine: () => call<QuarantinedFile[]>("list_quarantine"),
+  restoreBackup: (source: string, password: string) => call("restore_backup", { source, password }),
+  auditStatus: () => call("audit_status"),
+  verifyAuditNow: () => call("verify_audit_now"),
+  systemInfo: () => call("system_info"),
+  verifyArchive: () => call("verify_archive"),
+  listQuarantine: () => call("list_quarantine"),
   /** Byte da mostrare (TIFF e DICOM già convertiti in PNG). */
-  openQuarantined: (name: string) => call<ArrayBuffer>("open_quarantined", { name }),
+  openQuarantined: (name: string) => call("open_quarantined", { name }),
   restoreQuarantined: (name: string, patientId: string, filename: string, category: CategoryTag) =>
-    call<string>("restore_quarantined", { name, patientId, filename, category }),
-  exportLogs: (destPath: string) => call<number>("export_logs", { destPath }),
+    call("restore_quarantined", { name, patientId, filename, category }),
+  exportLogs: (destPath: string) => call("export_logs", { destPath }),
   /** Copia completa dell'archivio, cifrato, in uno ZIP. Serve la password. */
-  exportArchiveZip: (password: string, destPath: string) => call<ArchiveExport>("export_archive_zip", { password, destPath }),
+  exportArchiveZip: (password: string, destPath: string) => call("export_archive_zip", { password, destPath }),
   /** Chiude l'app e avvia il disinstallatore; `deleteData` (con password) elimina anche l'archivio. */
-  uninstallApp: (deleteData: boolean, password: string | null) => call<void>("uninstall_app", { deleteData, password }),
+  uninstallApp: (deleteData: boolean, password: string | null) => call("uninstall_app", { deleteData, password }),
   /** `null` se non ci sono aggiornamenti. Non scarica nulla. */
-  checkUpdate: () => call<UpdateInfo | null>("check_update"),
+  checkUpdate: () => call("check_update"),
   /** Scarica, verifica la firma, chiude l'archivio e avvia l'installer: l'app si riapre aggiornata. */
-  installUpdate: () => call<void>("install_update"),
+  installUpdate: () => call("install_update"),
   /** Licenza di MedNagement o avvisi di terze parti (testo). */
-  readLicense: (which: "license" | "notices") => call<string>("read_license", { which }),
+  readLicense: (which: "license" | "notices") => call("read_license", { which }),
   /** Errore dell'interfaccia nei log, GIÀ ripulito da `errorReporting.ts` (niente dati personali). */
   logFrontendError: (kind: string, message: string, stack: string | null) =>
-    call<void>("log_frontend_error", { kind, message, stack }),
+    call("log_frontend_error", { kind, message, stack }),
 };
 
 /** Eventi emessi da Rust. */

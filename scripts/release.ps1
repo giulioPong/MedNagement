@@ -8,7 +8,9 @@
   3. Chiede la password della chiave privata (non viene salvata: vale solo per questo processo).
   4. Esegue `npm run tauri build`, che firma l'installer con la chiave privata.
   5. Scrive latest.json accanto all'installer, con la firma e l'indirizzo su GitHub Releases.
-  6. Solo con -Publish: crea la release vX.Y.Z su GitHub con installer e latest.json.
+  6. Raccoglie le source map del frontend (sourcemaps/, fuori dall'installer) in uno ZIP accanto
+     all'installer: servono a decodificare gli stack degli errori nei log esportati.
+  7. Solo con -Publish: crea la release vX.Y.Z su GitHub con installer, latest.json e source map.
 
   Le note di rilascio finiscono in latest.json (pubblico): niente nomi di persone o dello studio.
 
@@ -92,15 +94,21 @@ Write-Host "  $([math]::Round($exe.Length / 1MB, 1)) MB, SHA-256 $hash"
 Write-Host "Firma:     $sigPath"
 Write-Host "latest.json: $latestPath"
 
+# ── source map del frontend (mai nell'installer: Vite le sposta fuori da dist/) ──
+$mapsZip = Join-Path $nsis "MedNagement_${version}_sourcemaps.zip"
+if (-not (Get-ChildItem "sourcemaps\*.map" -ErrorAction SilentlyContinue)) { throw "Source map non trovate in sourcemaps\: la build del frontend non le ha scritte." }
+Compress-Archive -Path "sourcemaps\*.map" -DestinationPath $mapsZip -Force
+Write-Host "Source map: $mapsZip"
+
 if (-not $Publish) {
   Write-Host ""
   Write-Host "Per pubblicare (le copie installate la vedranno come aggiornamento):"
-  Write-Host "  gh release create v$version `"$($exe.FullName)`" `"$latestPath`" --repo $Repo --title `"MedNagement $version`" --notes `"$Notes`""
+  Write-Host "  gh release create v$version `"$($exe.FullName)`" `"$latestPath`" `"$mapsZip`" --repo $Repo --title `"MedNagement $version`" --notes `"$Notes`""
   exit 0
 }
 
 $answer = Read-Host "Pubblicare la release v$version su github.com/$Repo? Le copie installate la scaricheranno. (s/N)"
 if ($answer -notmatch '^[sS]') { Write-Host "Non pubblicata."; exit 0 }
-gh release create "v$version" $exe.FullName $latestPath --repo $Repo --title "MedNagement $version" --notes $Notes
+gh release create "v$version" $exe.FullName $latestPath $mapsZip --repo $Repo --title "MedNagement $version" --notes $Notes
 if ($LASTEXITCODE -ne 0) { throw "Pubblicazione non riuscita." }
 Write-Host "Pubblicata: https://github.com/$Repo/releases/tag/v$version" -ForegroundColor Green

@@ -12,6 +12,7 @@ import {
 import { useSafeSavePath } from "../../components/useSafeSavePath";
 import { todayIso } from "../../dates";
 import { formatBytes, formatDate, formatDateTime } from "../../format";
+import { ErrorCallout } from "../../components/ErrorCallout";
 
 const PROBLEM_TEXT: Record<IntegrityReport["problems"][number]["problem"], string> = {
   missing: "file mancante",
@@ -313,6 +314,10 @@ export function QuarantineBlock() {
     api.listQuarantine().then(setFiles, (e: unknown) => setError(errorMessage(e)));
   }, []);
   useEffect(load, [load]);
+  const retry = () => {
+    setError(null);
+    load();
+  };
 
   return (
     <section className="settings-block" aria-labelledby="quarantine-title">
@@ -322,11 +327,7 @@ export function QuarantineBlock() {
         dei file. Non vengono mai cancellati: guardali e rimettili nella scheda giusta.
       </p>
       <div aria-live="polite">
-        {error && (
-          <p className="callout danger" role="alert">
-            {error}
-          </p>
-        )}
+        {error && <ErrorCallout message={error} onRetry={!files ? retry : undefined} />}
         {message && <p className="callout info">{message}</p>}
       </div>
       {files && files.length === 0 && <p className="status-badge ok">Nessun file in quarantena.</p>}

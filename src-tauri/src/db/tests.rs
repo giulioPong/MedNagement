@@ -1466,6 +1466,7 @@ fn ultima_modifica_della_scheda() {
     std::thread::sleep(std::time::Duration::from_millis(5));
     d.set_document_teeth(&x, &[36]).unwrap();
     assert!(d.patient_last_change(&p).unwrap().unwrap() > after_doc);
+    std::thread::sleep(std::time::Duration::from_millis(5)); // stesso millisecondo = stesso valore
     let q = patient(&d, "Anna", "Bianchi", "1975-01-02");
     assert_ne!(d.patient_last_change(&q).unwrap(), d.patient_last_change(&p).unwrap());
 }

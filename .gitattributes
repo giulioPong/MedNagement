@@ -1,0 +1,3 @@
+# Tipi generati da ts-rs (npm run gen:types): sempre LF come li scrive il generatore, così
+# `cargo test` su Windows non li fa risultare modificati.
+src/api/generated/*.ts text eol=lf

@@ -49,6 +49,42 @@ function emailError(raw: string): string | null {
   return null;
 }
 
+type FieldKey = "lastName" | "firstName" | "birthDate" | "birthPlaceCode" | "fiscalCode" | "phone" | "email" | "address";
+type FieldErrors = Partial<Record<FieldKey, string>>;
+
+/** Campi nell'ordine in cui compaiono: il primo con un errore riceve il focus. */
+const FIELD_IDS: [FieldKey, string][] = [
+  ["lastName", "pf-last"],
+  ["firstName", "pf-first"],
+  ["birthDate", "pf-birth"],
+  ["birthPlaceCode", "pf-place-code"],
+  ["fiscalCode", "pf-cf"],
+  ["phone", "pf-phone"],
+  ["email", "pf-email"],
+  ["address", "pf-address"],
+];
+
+/** Tutti gli errori del modulo insieme, campo per campo (stessi controlli di Rust). */
+function validate(v: Values): FieldErrors {
+  const e: FieldErrors = {};
+  if (!v.lastName.trim()) e.lastName = "Scrivi il cognome.";
+  if (!v.firstName.trim()) e.firstName = "Scrivi il nome.";
+  if (v.birthDate === "") e.birthDate = "Indica la data di nascita.";
+  // data scritta ma non valida: il messaggio preciso lo mostra il campo stesso
+  else if (v.birthDate === null) e.birthDate = "La data di nascita non è valida: scrivila come gg/mm/aaaa.";
+  const placeCode = v.birthPlace.code.trim().toUpperCase();
+  if (placeCode && !PLACE_CODE.test(placeCode)) e.birthPlaceCode = "Una lettera e tre cifre (es. Z112).";
+  const cf = v.fiscalCode.replace(/\s+/g, "").toUpperCase();
+  if (cf && !/^[A-Z0-9]{16}$/.test(cf)) e.fiscalCode = "Il codice fiscale deve avere 16 lettere e cifre.";
+  const phone = phoneError(v.phone);
+  if (phone) e.phone = phone;
+  const email = emailError(v.email);
+  if (email) e.email = email;
+  const address = v.address.replace(/\s+/g, " ").trim();
+  if (address && address.length < 3) e.address = "L'indirizzo è troppo corto.";
+  return e;
+}
+
 /** Codice fiscale già usato da un'altra scheda attiva. */
 interface CfConflict {
   existingId: string;
@@ -81,7 +117,8 @@ export function PatientForm(props: {
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<CfConflict | null>(null);
   const [busy, setBusy] = useState(false);
-  const [showDateError, setShowDateError] = useState(false);
+  // dopo il primo invio gli errori si aggiornano mentre si corregge
+  const [submitted, setSubmitted] = useState(false);
   const inFlight = useRef(false);
 
   // Codice fiscale automatico: si compila (e si aggiorna) da solo finché il campo è vuoto o
@@ -121,30 +158,38 @@ export function PatientForm(props: {
   useUnsavedChanges(dirty && !busy);
 
   const set = (k: keyof Values) => (value: string) => setV((x) => ({ ...x, [k]: value }));
+  const errors = submitted ? validate(v) : {};
+  const errorCount = Object.keys(errors).length;
+  /** Attributi di un campo con il suo errore; `hint` = id di un testo d'aiuto già presente. */
+  const invalid = (k: FieldKey, id: string, hint?: string) => ({
+    "aria-invalid": errors[k] ? true : undefined,
+    "aria-describedby": [hint, errors[k] ? `${id}-error` : null].filter(Boolean).join(" ") || undefined,
+  });
+  const fieldError = (k: FieldKey, id: string) =>
+    errors[k] ? (
+      <p className="field-error" id={`${id}-error`}>
+        {errors[k]}
+      </p>
+    ) : null;
 
   async function save(values: Values) {
     if (inFlight.current) return;
     setError(null);
     setConflict(null);
-    const cf = values.fiscalCode.replace(/\s+/g, "").toUpperCase();
-    if (!values.lastName.trim() || !values.firstName.trim()) return setError("Cognome e nome sono obbligatori.");
-    if (values.birthDate === "") return setError("Indica la data di nascita.");
-    if (values.birthDate === null) {
-      setShowDateError(true);
-      return setError("La data di nascita non è valida: scrivila come gg/mm/aaaa.");
+    setSubmitted(true);
+    const found = validate(values);
+    if (Object.keys(found).length > 0) {
+      const first = FIELD_IDS.find(([k]) => found[k]);
+      if (first) document.getElementById(first[1])?.focus();
+      return;
     }
+    const cf = values.fiscalCode.replace(/\s+/g, "").toUpperCase();
     const birthDate = values.birthDate;
-    if (cf && !/^[A-Z0-9]{16}$/.test(cf)) return setError("Il codice fiscale deve avere 16 lettere e cifre.");
-    const contactError = phoneError(values.phone) ?? emailError(values.email);
-    if (contactError) return setError(contactError);
+    if (!birthDate) return; // già escluso da validate(): qui solo per il tipo
     const phone = values.phone.trim() || null;
     const email = values.email.trim() || null;
     const address = values.address.replace(/\s+/g, " ").trim() || null;
-    if (address && address.length < 3) return setError("L'indirizzo è troppo corto.");
     const birthPlaceCode = values.birthPlace.code.trim().toUpperCase() || null;
-    if (birthPlaceCode && !PLACE_CODE.test(birthPlaceCode)) {
-      return setError("Il codice catastale del luogo di nascita deve essere una lettera e tre cifre (es. Z112).");
-    }
     const birth = { sex: values.sex || null, birthPlace: values.birthPlace.name.replace(/\s+/g, " ").trim() || null, birthPlaceCode };
     inFlight.current = true;
     setBusy(true);
@@ -209,24 +254,28 @@ export function PatientForm(props: {
       <form onSubmit={submit} className="form-grid" noValidate>
         <div className="field">
           <label htmlFor="pf-last">Cognome</label>
-          <input id="pf-last" type="text" value={v.lastName} onChange={(e) => set("lastName")(e.target.value)} autoFocus maxLength={100} />
+          <input id="pf-last" type="text" value={v.lastName} onChange={(e) => set("lastName")(e.target.value)} autoFocus maxLength={100} {...invalid("lastName", "pf-last")} />
+          {fieldError("lastName", "pf-last")}
         </div>
         <div className="field">
           <label htmlFor="pf-first">Nome</label>
-          <input id="pf-first" type="text" value={v.firstName} onChange={(e) => set("firstName")(e.target.value)} maxLength={100} />
+          <input id="pf-first" type="text" value={v.firstName} onChange={(e) => set("firstName")(e.target.value)} maxLength={100} {...invalid("firstName", "pf-first")} />
+          {fieldError("firstName", "pf-first")}
         </div>
         <DateField
           id="pf-birth"
           label="Data di nascita"
           value={props.patient?.birthDate ?? ""}
           onChange={(iso) => setV((x) => ({ ...x, birthDate: iso }))}
-          showError={showDateError}
+          showError={submitted}
+          error={v.birthDate === "" ? errors.birthDate : null}
         />
         <BirthFields
           sex={v.sex}
           onSex={(sex) => setV((x) => ({ ...x, sex }))}
           place={v.birthPlace}
           onPlace={(birthPlace) => setV((x) => ({ ...x, birthPlace }))}
+          codeError={errors.birthPlaceCode}
         />
         <div className="field wide cf-field">
           <label htmlFor="pf-cf">
@@ -241,8 +290,9 @@ export function PatientForm(props: {
             spellCheck={false}
             autoComplete="off"
             className="mono-ish"
-            aria-describedby="pf-cf-hint"
+            {...invalid("fiscalCode", "pf-cf", "pf-cf-hint")}
           />
+          {fieldError("fiscalCode", "pf-cf")}
           <div id="pf-cf-hint" className="hint">
             {computed && cfTyped === computed && "Calcolato da nome, data, sesso e luogo di nascita: controllalo sulla tessera sanitaria."}
             {computed && cfTyped !== computed && (
@@ -275,7 +325,9 @@ export function PatientForm(props: {
             maxLength={30}
             autoComplete="off"
             placeholder="333 123 4567"
+            {...invalid("phone", "pf-phone")}
           />
+          {fieldError("phone", "pf-phone")}
         </div>
         <div className="field">
           <label htmlFor="pf-email">
@@ -290,7 +342,9 @@ export function PatientForm(props: {
             autoComplete="off"
             spellCheck={false}
             placeholder="nome@esempio.it"
+            {...invalid("email", "pf-email")}
           />
+          {fieldError("email", "pf-email")}
         </div>
         <div className="field wide">
           <label htmlFor="pf-address">
@@ -304,10 +358,17 @@ export function PatientForm(props: {
             maxLength={300}
             autoComplete="off"
             placeholder="Via Roma 12, 00100 Roma"
+            {...invalid("address", "pf-address")}
           />
+          {fieldError("address", "pf-address")}
         </div>
 
         <div className="wide" aria-live="assertive">
+          {errorCount > 0 && (
+            <p className="callout danger" role="alert">
+              {errorCount === 1 ? "Controlla il campo segnalato." : `Controlla i ${errorCount} campi segnalati.`}
+            </p>
+          )}
           {error && (
             <p className="callout danger" role="alert">
               {error}

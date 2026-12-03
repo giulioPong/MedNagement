@@ -7,9 +7,10 @@
 
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { ArgsOf, CallArgs, Command, RetOf } from "./commandMap";
 import type { CommandError } from "./types";
 
-type Invoke = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+type Invoke = <K extends Command>(cmd: K, args?: ArgsOf<K>) => Promise<RetOf<K>>;
 type Listen = <T>(event: string, handler: (payload: T) => void) => Promise<UnlistenFn>;
 
 let backend: { invoke: Invoke; listen: Listen } | null = null;
@@ -18,7 +19,8 @@ async function getBackend() {
   if (backend) return backend;
   if (isTauri()) {
     backend = {
-      invoke: (cmd, args) => invoke(cmd, args),
+      // unico punto senza controllo: il confine con Tauri (la mappa è verificata da un test Rust)
+      invoke: (cmd, args) => invoke(cmd, args as Record<string, unknown> | undefined),
       listen: (event, handler) => listen(event, (e) => handler(e.payload as never)),
     };
   } else if (import.meta.env.DEV) {
@@ -72,10 +74,11 @@ export function toCommandError(e: unknown): CommandError {
 
 const normalize = toCommandError;
 
-export async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+/** Comando Rust: nome, argomenti e risultato dalla mappa in `commandMap.ts`. */
+export async function call<K extends Command>(cmd: K, ...args: CallArgs<K>): Promise<RetOf<K>> {
   const b = await getBackend();
   try {
-    return await b.invoke<T>(cmd, args);
+    return await b.invoke(cmd, args[0]);
   } catch (raw) {
     const err = normalize(raw);
     if (err.code === "LOCKED") onLocked();
