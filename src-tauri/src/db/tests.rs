@@ -1499,3 +1499,40 @@ fn riassunto_clinico() {
     let (items, _) = d.list_patients(PatientSort::Name, 10, 0).unwrap();
     assert_eq!(items[0].summary.to_treat, vec![38, 46]);
 }
+
+/// Il registro cresce per anni: "ultima modifica" della scheda deve restare una ricerca su
+/// `audit_by_target` (MULTI-INDEX OR), mai una scansione di `audit_log`.
+#[test]
+fn ultima_modifica_della_scheda_usa_gli_indici_del_registro() {
+    let d = db();
+    let sql = Db::PATIENT_LAST_CHANGE_SQL;
+    let mut st = d.conn().prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+    let plan: Vec<String> = st.query_map(["x"], |r| r.get::<_, String>(3)).unwrap().map(|r| r.unwrap()).collect();
+    assert!(plan.iter().any(|l| l.contains("USING INDEX audit_by_target")), "{plan:?}");
+    assert!(!plan.iter().any(|l| l.starts_with("SCAN audit_log")), "{plan:?}");
+}
+
+#[test]
+fn letture_coerenti_non_vedono_le_scritture_di_un_altra_connessione() {
+    let dir = tmpdir();
+    let path = dir.join("g.db");
+    let k = keys();
+    let a = Db::create(&path, &k, "admin").unwrap();
+    let pid = patient(&a, "Mario", "Rossi", "1980-05-12");
+    let b = Db::open(&path, &k, "admin").unwrap();
+    let (first, second) = b
+        .read_consistent(|b| {
+            let first = b.get_patient(&pid)?.first_name;
+            // la sessione modifica la scheda mentre l'export sta leggendo
+            let mut f = PatientFields::new("Marco", "Rossi", "1980-05-12", None);
+            f.phone = None;
+            a.update_patient(&pid, &f)?;
+            Ok((first, b.get_patient(&pid)?.first_name))
+        })
+        .unwrap();
+    assert_eq!((first.as_str(), second.as_str()), ("Mario", "Mario"), "stesso stato per tutte le letture");
+    assert_eq!(b.get_patient(&pid).unwrap().first_name, "Marco", "fuori dalla transazione si vede la modifica");
+    assert!(b.read_consistent(|b| b.log_audit("VIEW_PATIENT", Some(&pid), None)).is_err(), "niente scritture dentro");
+    drop((a, b));
+    std::fs::remove_dir_all(dir).ok();
+}
