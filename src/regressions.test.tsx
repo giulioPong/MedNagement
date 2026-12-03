@@ -96,6 +96,39 @@ describe("regressioni dello Sprint 1", () => {
   });
 });
 
+describe("Impostazioni: modifiche non salvate", () => {
+  it("nome dello studio cambiato: uscire dalle Impostazioni chiede prima", async () => {
+    const user = await openArchive();
+    await user.click(screen.getByRole("button", { name: "Impostazioni" }));
+    const field = await screen.findByLabelText("Nome dello studio");
+    await waitFor(() => expect((field as HTMLInputElement).disabled).toBe(false));
+    await user.type(field, "Studio bis");
+
+    const confirm = answerDiscard(false);
+    await user.click(screen.getByRole("button", { name: "Pazienti" }));
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect((screen.getByLabelText("Nome dello studio") as HTMLInputElement).value).toBe("Studio bis");
+
+    confirm.mockReturnValue(true);
+    await user.click(screen.getByRole("button", { name: "Pazienti" }));
+    await screen.findByRole("combobox", { name: "Cerca un paziente" });
+  });
+
+  it("modello di stampa cambiato e poi salvato: si esce senza domande", async () => {
+    const user = await openArchive();
+    await user.click(screen.getByRole("button", { name: "Impostazioni" }));
+    const consent = await screen.findByLabelText("Consenso informato");
+    await user.type(consent, " Firma del medico.");
+    await user.click(screen.getByRole("button", { name: "Salva i modelli" }));
+    await screen.findByText("Modelli salvati.");
+
+    const confirm = answerDiscard(false);
+    await user.click(screen.getByRole("button", { name: "Pazienti" }));
+    await screen.findByRole("combobox", { name: "Cerca un paziente" });
+    expect(confirm).not.toHaveBeenCalled();
+  });
+});
+
 describe("tab Documenti e visualizzatore", () => {
   it("frecce scorrono, Esc chiude solo il visualizzatore, il secondo Esc torna alla ricerca", async () => {
     const user = await openArchive();
