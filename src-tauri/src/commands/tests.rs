@@ -1761,8 +1761,84 @@ fn elenco_aperte_di_recente_senza_leggere_il_registro() {
 }
 
 
+/// Divide `a, b<c, d>, e` sulle virgole fuori dai `<>`.
+fn split_top_level(s: &str) -> Vec<String> {
+    let (mut out, mut cur, mut depth) = (Vec::new(), String::new(), 0i32);
+    for ch in s.chars() {
+        match ch {
+            '<' => depth += 1,
+            '>' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(std::mem::take(&mut cur));
+                continue;
+            }
+            _ => {}
+        }
+        cur.push(ch);
+    }
+    out.push(cur);
+    out.into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect()
+}
+
+fn camel_case(snake: &str) -> String {
+    let mut out = String::new();
+    let mut upper = false;
+    for ch in snake.chars() {
+        if ch == '_' {
+            upper = true;
+        } else if upper {
+            out.extend(ch.to_uppercase());
+            upper = false;
+        } else {
+            out.push(ch);
+        }
+    }
+    out
+}
+
+/// Argomenti di un comando Rust come li manda il frontend: (nome camelCase, `Option<_>`).
+/// Esclusi quelli che Tauri inietta (stato, finestra).
+fn rust_command_args(api: &str, name: &str) -> Vec<(String, bool)> {
+    let start = api.find(&format!("fn {name}(")).unwrap_or_else(|| panic!("fn {name} non trovata")) + name.len() + 4;
+    let params = &api[start..start + api[start..].find(')').unwrap()];
+    split_top_level(params)
+        .into_iter()
+        .filter_map(|p| {
+            let (n, ty) = p.split_once(':')?;
+            let ty = ty.trim();
+            let injected = ["Core<", "AppHandle", "State<", "Window", "WebviewWindow", "tauri::"].iter().any(|t| ty.starts_with(t));
+            (!injected).then(|| (camel_case(n.trim()), ty.starts_with("Option<")))
+        })
+        .collect()
+}
+
+/// `commandMap.ts`: comando → argomenti (nome, `| null`). Una riga per comando, `Cmd<{ ... }, R>`.
+fn ts_command_map(ts: &str) -> Vec<(String, Vec<(String, bool)>)> {
+    let body = &ts[ts.find("export interface CommandMap {").expect("CommandMap")..];
+    let body = &body[..body.find("\n}").unwrap()];
+    body.lines()
+        .filter_map(|l| {
+            let (name, rest) = l.trim().split_once(": Cmd<")?;
+            let args = if rest.starts_with("NoArgs") {
+                Vec::new()
+            } else {
+                let inner = &rest[rest.find('{').unwrap() + 1..rest.find('}').unwrap()];
+                inner
+                    .split(';')
+                    .filter_map(|f| f.split_once(':'))
+                    .map(|(k, t)| (k.trim().to_string(), t.trim().ends_with("| null")))
+                    .collect()
+            };
+            Some((name.to_string(), args))
+        })
+        .collect()
+}
+
+/// Il contratto dei comandi visto dal frontend (`src/api/commandMap.ts`) coincide con Rust:
+/// stessi comandi, stessi argomenti, `Option<_>` ⇔ `| null`. Mock (`mock.ts`) e `api`
+/// (`commands.ts`) sono tipizzati sulla mappa, quindi li controlla già TypeScript.
 #[test]
-fn ogni_comando_ha_la_sua_simulazione_e_viceversa() {
+fn la_mappa_dei_comandi_coincide_con_rust() {
     let api = include_str!("tauri_api.rs");
     let marker = "generate_handler![";
     let list = &api[api.find(marker).unwrap() + marker.len()..];
@@ -1770,17 +1846,28 @@ fn ogni_comando_ha_la_sua_simulazione_e_viceversa() {
     let handlers: Vec<&str> = list.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
     assert!(handlers.len() > 30);
 
-    let mock = include_str!("../../../src/api/mock.ts");
-    let missing: Vec<_> = handlers.iter().filter(|c| !mock.contains(&format!("case \"{c}\""))).collect();
-    assert!(missing.is_empty(), "comandi senza simulazione in src/api/mock.ts: {missing:?}");
+    let map = ts_command_map(include_str!("../../../src/api/commandMap.ts"));
+    let names: Vec<&str> = map.iter().map(|(n, _)| n.as_str()).collect();
+    let missing: Vec<_> = handlers.iter().filter(|h| !names.contains(h)).collect();
+    assert!(missing.is_empty(), "comandi registrati ma assenti da commandMap.ts: {missing:?}");
+    let unknown: Vec<_> = names.iter().filter(|n| !handlers.contains(n)).collect();
+    assert!(unknown.is_empty(), "comandi in commandMap.ts ma non registrati in Rust: {unknown:?}");
 
-    // ogni chiamata del frontend arriva a un comando registrato
-    let ts = include_str!("../../../src/api/commands.ts");
-    let called: Vec<&str> = ts.split("call<").skip(1).filter_map(|s| s.split('"').nth(1)).collect();
-    assert!(called.len() > 30);
-    let unknown: Vec<_> = called.iter().filter(|c| !handlers.contains(c)).collect();
-    assert!(unknown.is_empty(), "comandi chiamati da commands.ts ma non registrati: {unknown:?}");
-    let unused: Vec<_> = handlers.iter().filter(|h| !called.contains(h)).collect();
+    let mut wrong = Vec::new();
+    for (name, ts_args) in &map {
+        let mut rust = rust_command_args(api, name);
+        let mut ts = ts_args.clone();
+        rust.sort();
+        ts.sort();
+        if rust != ts {
+            wrong.push(format!("{name}: Rust {rust:?} ≠ TS {ts:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "argomenti diversi tra Rust e commandMap.ts (nome, Option/null):\n{}", wrong.join("\n"));
+
+    // ogni comando registrato è usato dal frontend
+    let commands = include_str!("../../../src/api/commands.ts");
+    let unused: Vec<_> = handlers.iter().filter(|h| !commands.contains(&format!("call(\"{h}\""))).collect();
     assert!(unused.is_empty(), "comandi registrati ma mai chiamati da commands.ts: {unused:?}");
 }
 
