@@ -24,6 +24,17 @@ if (typeof HTMLDialogElement !== "undefined" && !HTMLDialogElement.prototype.sho
   };
 }
 
+// Esc con un <dialog> modale aperto: come il browser, se nessuno ha già gestito il tasto,
+// evento `cancel` sul dialog in cima; se nessuno lo annulla, il dialog si chiude.
+window.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || e.defaultPrevented) return;
+  const open = [...document.querySelectorAll("dialog[open]")];
+  const top = open[open.length - 1] as HTMLDialogElement | undefined;
+  if (!top) return;
+  const cancel = new Event("cancel", { cancelable: true });
+  if (top.dispatchEvent(cancel)) top.close();
+});
+
 if (!("ResizeObserver" in globalThis)) {
   globalThis.ResizeObserver = class {
     observe() {}

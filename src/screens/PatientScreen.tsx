@@ -1,32 +1,22 @@
-import { useEffect, useMemo, useState } from "react";
-import { errorMessage } from "../api/client";
+import { useEffect, useState } from "react";
 import { pickFiles } from "../api/dialogs";
-import { DownloadIcon, TagBadge, TagPicker, ToothIcon, TrashIcon } from "../components/DocTag";
 import { CopyValue } from "../components/CopyValue";
 import { AllergyBanner, AnamnesisPanel } from "../components/Anamnesis";
 import { ClinicalDiary } from "../components/ClinicalDiary";
 import { Odontogram } from "../components/Odontogram";
 import { FormSheet, PatientSheet, PrintArea } from "../components/Print";
 import { PrivacyPanel } from "../components/PrivacyPanel";
-import { TeethField } from "../components/TeethField";
-import { formatTeeth } from "../teeth";
-import {
-  CATEGORY_TAGS,
-  type CategoryTag,
-  type DocumentInfo,
-  type Patient,
-  type PatientTab,
-  type UploadReport,
-} from "../api/types";
+import type { DocumentInfo, Patient, PatientTab, UploadReport } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { DocumentViewer } from "../components/DocumentViewer";
 import { UploadDialog } from "../components/UploadDialog";
 import { useFileDrop } from "../components/useFileDrop";
 import { ClinicalSummaryLine, toTreatOf } from "../components/ClinicalSummaryLine";
-import { formatAge, formatBytes, formatDate, formatDateTime } from "../format";
+import { formatAge, formatDate, formatDateTime } from "../format";
 import { savedPatientTab, savePatientTab, useStudioName } from "../preferences";
 import { PrintMenu } from "../components/PrintMenu";
 import { confirmDiscard, hasUnsavedChanges } from "../unsaved";
+import { DocumentsTab, type DocFilter } from "./patient/DocumentsTab";
 import { pendingKey, usePatientActions } from "./patient/usePatientActions";
 
 const TABS: { id: PatientTab; label: string }[] = [
@@ -35,56 +25,6 @@ const TABS: { id: PatientTab; label: string }[] = [
   { id: "diary", label: "Diario clinico" },
   { id: "documents", label: "Documenti" },
 ];
-
-type DocSort = "newest" | "oldest" | "name" | "category" | "largest";
-const DOC_SORT_KEY = "mednagement.documentSort";
-const DOC_SORTS: { id: DocSort; label: string }[] = [
-  { id: "newest", label: "Più recenti" },
-  { id: "oldest", label: "Meno recenti" },
-  { id: "name", label: "Nome (A-Z)" },
-  { id: "category", label: "Categoria" },
-  { id: "largest", label: "Più grandi" },
-];
-
-function loadDocSort(): DocSort {
-  try {
-    const v = localStorage.getItem(DOC_SORT_KEY);
-    if (DOC_SORTS.some((s) => s.id === v)) return v as DocSort;
-  } catch {
-    // archiviazione del browser non disponibile: si usa l'ordine di serie
-  }
-  return "newest";
-}
-
-const byName = new Intl.Collator("it", { sensitivity: "base", numeric: true });
-const newestFirst = (a: DocumentInfo, b: DocumentInfo) => b.createdAt.localeCompare(a.createdAt);
-
-/** Documenti nell'ordine scelto; a parità, i più recenti prima. */
-function sortDocuments(docs: DocumentInfo[], sort: DocSort): DocumentInfo[] {
-  const out = [...docs];
-  switch (sort) {
-    case "newest":
-      return out.sort(newestFirst);
-    case "oldest":
-      return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-    case "name":
-      return out.sort((a, b) => byName.compare(a.originalFilename, b.originalFilename) || newestFirst(a, b));
-    case "category":
-      return out.sort(
-        (a, b) => CATEGORY_TAGS.indexOf(a.categoryTag) - CATEGORY_TAGS.indexOf(b.categoryTag) || newestFirst(a, b),
-      );
-    case "largest":
-      return out.sort((a, b) => b.sizeBytes - a.sizeBytes || newestFirst(a, b));
-  }
-}
-
-function kindOf(mime: string): string {
-  if (mime.startsWith("image/")) return "Immagine";
-  if (mime === "application/pdf") return "PDF";
-  if (mime === "application/dicom") return "Immagine DICOM";
-  if (mime.startsWith("model/")) return "Modello 3D";
-  return "File";
-}
 
 /**
  * Scheda del paziente: intestazione fissa (nome, azioni, allergie) e quattro tab: Panoramica
@@ -100,14 +40,12 @@ export function PatientScreen(props: {
   const studio = useStudioName();
   const p = usePatientActions(props.id, { studio, onDeleted: props.onBack });
   const { patient, docs, feedback, setFeedback, isPending } = p;
-  const [filter, setFilter] = useState<CategoryTag | "Tutti">("Tutti");
-  const [docSort, setDocSort] = useState<DocSort>(loadDocSort);
+  const [filter, setFilter] = useState<DocFilter>("Tutti");
   const [confirmDelete, setConfirmDelete] = useState(false);
   /** Documenti aperti nel visualizzatore, per id: i dati arrivano sempre da `docs` aggiornati. */
   const [viewer, setViewer] = useState<{ ids: string[]; index: number } | null>(null);
   const [tab, setTab] = useState<PatientTab>(savedPatientTab);
   const [pendingPaths, setPendingPaths] = useState<string[] | null>(null);
-  const [teethEdit, setTeethEdit] = useState<{ id: string; teeth: number[] | null } | null>(null);
   const overlayOpen = confirmDelete || viewer !== null || pendingPaths !== null || p.saveDialog !== null;
   const { hovering } = useFileDrop(patient !== null && !patient.inTrash && !overlayOpen, setPendingPaths);
   const viewerDocs = viewer ? viewer.ids.map((id) => docs.find((d) => d.id === id)).filter((d): d is DocumentInfo => !!d) : [];
@@ -125,29 +63,6 @@ export function PatientScreen(props: {
     return () => window.removeEventListener("keydown", onKey);
   }, [overlayOpen, props]);
 
-  const counts = useMemo(() => {
-    const m = new Map<CategoryTag, number>();
-    docs.forEach((d) => m.set(d.categoryTag, (m.get(d.categoryTag) ?? 0) + 1));
-    return m;
-  }, [docs]);
-  // categoria rimasta vuota (documento spostato nel cestino): si torna a "Tutti"
-  useEffect(() => {
-    if (filter !== "Tutti" && !counts.has(filter)) setFilter("Tutti");
-  }, [counts, filter]);
-  const shown = useMemo(
-    () => sortDocuments(filter === "Tutti" ? docs : docs.filter((d) => d.categoryTag === filter), docSort),
-    [docs, filter, docSort],
-  );
-
-  function changeDocSort(s: DocSort) {
-    setDocSort(s);
-    try {
-      localStorage.setItem(DOC_SORT_KEY, s);
-    } catch {
-      // non essenziale
-    }
-  }
-
   /** Cambiare tab smonta quella attuale: con una bozza (visita, anamnesi) si chiede prima. */
   async function chooseTab(t: PatientTab): Promise<boolean> {
     if (t === tab) return true;
@@ -164,17 +79,6 @@ export function PatientScreen(props: {
     e.preventDefault();
     const t = TABS[(next + TABS.length) % TABS.length].id;
     if (await chooseTab(t)) document.getElementById(`tab-${t}`)?.focus();
-  }
-
-  async function saveDocTeeth() {
-    if (!teethEdit || teethEdit.teeth === null) return;
-    const d = docs.find((x) => x.id === teethEdit.id);
-    if (!d) return;
-    try {
-      if (await p.saveDocumentTeeth(d, teethEdit.teeth)) setTeethEdit(null);
-    } catch (e) {
-      setFeedback({ tone: "danger", text: errorMessage(e) });
-    }
   }
 
   async function chooseFiles() {
@@ -407,141 +311,17 @@ export function PatientScreen(props: {
       )}
 
       {tab === "documents" && (
-      <div className="tab-panel" role="tabpanel" id="panel-documents" aria-labelledby="tab-documents">
-      <section className="documents" aria-labelledby="docs-title">
-        <div className="docs-head">
-          <h2 id="docs-title" className="visually-hidden">
-            Documenti
-          </h2>
-          {!patient.inTrash && (
-            <button type="button" className="button primary" onClick={chooseFiles}>
-              Aggiungi documenti
-            </button>
-          )}
+        <div className="tab-panel" role="tabpanel" id="panel-documents" aria-labelledby="tab-documents">
+          <DocumentsTab
+            docs={docs}
+            readOnly={patient.inTrash}
+            filter={filter}
+            onFilterChange={setFilter}
+            onAdd={() => void chooseFiles()}
+            onOpen={openViewer}
+            actions={p}
+          />
         </div>
-        {!patient.inTrash && (
-          <p className="hint">Puoi anche trascinare file o cartelle in questa finestra.</p>
-        )}
-        {docs.length === 0 ? (
-          <p className="empty">Nessun documento in questa scheda.</p>
-        ) : (
-          <>
-            <div className="docs-tools">
-            <div className="filters" role="radiogroup" aria-label="Categoria">
-              {(["Tutti", ...CATEGORY_TAGS] as const)
-                .filter((t) => t === "Tutti" || counts.has(t))
-                .map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    role="radio"
-                    aria-checked={filter === t}
-                    className={filter === t ? "chip on" : "chip"}
-                    onClick={() => setFilter(t)}
-                  >
-                    {t} <span className="count">{t === "Tutti" ? docs.length : counts.get(t)}</span>
-                  </button>
-                ))}
-            </div>
-            {docs.length > 1 && (
-              <label className="sort-select">
-                <span>Ordina per</span>
-                <select value={docSort} onChange={(e) => changeDocSort(e.target.value as DocSort)}>
-                  {DOC_SORTS.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            </div>
-            <ul className="doc-list">
-              {shown.map((d, i) => (
-                <li key={d.id} className="doc">
-                  <button
-                    type="button"
-                    className="doc-open"
-                    onClick={() => openViewer(shown, i)}
-                    aria-label={`Apri ${d.originalFilename}`}
-                  >
-                    <span className="doc-name">{d.originalFilename}</span>
-                    <span className="doc-meta">
-                      {kindOf(d.mimeType)}, {formatBytes(d.sizeBytes)}, aggiunto il {formatDate(d.createdAt)}
-                      {d.teeth.length > 0 && <>, denti {formatTeeth(d.teeth)}</>}
-                    </span>
-                  </button>
-                  {patient.inTrash && (
-                    <div className="doc-actions">
-                      <TagBadge tag={d.categoryTag} />
-                    </div>
-                  )}
-                  {!patient.inTrash && (
-                    <div className="doc-actions">
-                      <TagPicker
-                        tag={d.categoryTag}
-                        label={`Categoria di ${d.originalFilename}`}
-                        onChange={(t) => void p.changeCategory(d, t)}
-                        disabled={isPending(pendingKey.category(d.id))}
-                      />
-                      <button
-                        type="button"
-                        className={d.teeth.length > 0 ? "icon-button has-value" : "icon-button"}
-                        onClick={() => setTeethEdit(teethEdit?.id === d.id ? null : { id: d.id, teeth: d.teeth })}
-                        aria-expanded={teethEdit?.id === d.id}
-                        aria-label={`Denti di ${d.originalFilename}${d.teeth.length > 0 ? `: ${formatTeeth(d.teeth)}` : ""}`}
-                        title={d.teeth.length > 0 ? `Denti: ${formatTeeth(d.teeth)}` : "Indica i denti a cui si riferisce"}
-                      >
-                        <ToothIcon />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-button"
-                        onClick={() => void p.downloadDocument(d)}
-                        disabled={isPending(pendingKey.download(d.id))}
-                        aria-label={`Scarica ${d.originalFilename}`}
-                        title="Scarica il file"
-                      >
-                        <DownloadIcon />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-button danger"
-                        onClick={() => void p.trashDocument(d)}
-                        disabled={isPending(pendingKey.trash(d.id))}
-                        aria-label={`Sposta nel cestino ${d.originalFilename}`}
-                        title="Sposta nel cestino"
-                      >
-                        <TrashIcon />
-                      </button>
-                    </div>
-                  )}
-                  {teethEdit?.id === d.id && (
-                    <form
-                      className="doc-teeth"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        void saveDocTeeth();
-                      }}
-                    >
-                      <TeethField id={`doc-teeth-${d.id}`} value={d.teeth} onChange={(t) => setTeethEdit({ id: d.id, teeth: t })} />
-                      <span className="row">
-                        <button type="submit" className="button primary small" disabled={teethEdit.teeth === null || isPending(pendingKey.teeth(d.id))}>
-                          Salva
-                        </button>
-                        <button type="button" className="button quiet small" onClick={() => setTeethEdit(null)}>
-                          Annulla
-                        </button>
-                      </span>
-                    </form>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
-      </section>
-      </div>
       )}
 
       {hovering && (

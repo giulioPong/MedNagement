@@ -95,3 +95,39 @@ describe("regressioni dello Sprint 1", () => {
     expect(screen.getByRole("tablist", { name: "Sezioni della scheda" })).toBeTruthy();
   });
 });
+
+describe("tab Documenti e visualizzatore", () => {
+  it("frecce scorrono, Esc chiude solo il visualizzatore, il secondo Esc torna alla ricerca", async () => {
+    const user = await openArchive();
+    await openPatient(user, /^Rossi Mario/);
+    await user.click(screen.getByRole("tab", { name: /Documenti/ }));
+    const open = await screen.findAllByRole("button", { name: /^Apri / });
+    await user.click(open[0]);
+
+    expect(await screen.findByText("1 di 6")).toBeTruthy();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByText("2 di 6")).toBeTruthy();
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByText("2 di 6")).toBeNull());
+    expect(screen.getByRole("tablist", { name: "Sezioni della scheda" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /Documenti/ }).getAttribute("aria-selected")).toBe("true");
+
+    await user.keyboard("{Escape}");
+    await screen.findByRole("combobox", { name: "Cerca un paziente" });
+  });
+
+  it("categoria cambiata dal menu del documento: filtro e conteggi seguono", async () => {
+    const user = await openArchive();
+    await openPatient(user, /^Rossi Mario/);
+    await user.click(screen.getByRole("tab", { name: /Documenti/ }));
+    const filters = await screen.findByRole("radiogroup", { name: "Categoria" });
+    expect(within(filters).getByRole("radio", { name: /Tutti/ }).textContent).toContain("6");
+    expect(within(filters).queryByRole("radio", { name: /Altro/ })).toBeNull();
+
+    const [first] = screen.getAllByRole("button", { name: /^Categoria di / });
+    await user.click(first);
+    await user.click(screen.getByRole("menuitemradio", { name: "Altro" }));
+    await waitFor(() => expect(within(filters).getByRole("radio", { name: /Altro/ })).toBeTruthy());
+  });
+});
