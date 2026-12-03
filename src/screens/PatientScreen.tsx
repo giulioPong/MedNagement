@@ -1,8 +1,6 @@
+import { useEffect, useMemo, useState } from "react";
 import { errorMessage } from "../api/client";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { api } from "../api/commands";
 import { pickFiles } from "../api/dialogs";
-import { useSafeSavePath } from "../components/useSafeSavePath";
 import { DownloadIcon, TagBadge, TagPicker, ToothIcon, TrashIcon } from "../components/DocTag";
 import { CopyValue } from "../components/CopyValue";
 import { AllergyBanner, AnamnesisPanel } from "../components/Anamnesis";
@@ -11,15 +9,12 @@ import { Odontogram } from "../components/Odontogram";
 import { FormSheet, PatientSheet, PrintArea } from "../components/Print";
 import { PrivacyPanel } from "../components/PrivacyPanel";
 import { TeethField } from "../components/TeethField";
-import { todayIso } from "../dates";
-import { DEFAULT_CONSENT, DEFAULT_PRIVACY, fillTemplate } from "../printTemplates";
 import { formatTeeth } from "../teeth";
 import {
   CATEGORY_TAGS,
   type CategoryTag,
   type DocumentInfo,
   type Patient,
-  type PatientNote,
   type PatientTab,
   type UploadReport,
 } from "../api/types";
@@ -27,11 +22,12 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { DocumentViewer } from "../components/DocumentViewer";
 import { UploadDialog } from "../components/UploadDialog";
 import { useFileDrop } from "../components/useFileDrop";
-import { ClinicalSummaryLine, lastVisitOf, toTreatOf } from "../components/ClinicalSummaryLine";
+import { ClinicalSummaryLine, toTreatOf } from "../components/ClinicalSummaryLine";
 import { formatAge, formatBytes, formatDate, formatDateTime } from "../format";
 import { savedPatientTab, savePatientTab, useStudioName } from "../preferences";
-import { PrintMenu, type PrintKind } from "../components/PrintMenu";
+import { PrintMenu } from "../components/PrintMenu";
 import { confirmDiscard, hasUnsavedChanges } from "../unsaved";
+import { pendingKey, usePatientActions } from "./patient/usePatientActions";
 
 const TABS: { id: PatientTab; label: string }[] = [
   { id: "overview", label: "Panoramica" },
@@ -90,20 +86,6 @@ function kindOf(mime: string): string {
   return "File";
 }
 
-type Feedback = {
-  tone: "info" | "warning" | "danger";
-  text: string;
-  items?: string[];
-  undo?: () => void;
-  /** Pulsante in più (es. "Carica il modulo firmato" dopo la stampa). */
-  action?: { label: string; run: () => void };
-};
-
-/** Cosa si sta stampando. */
-type Printing =
-  | { kind: "sheet"; notes: PatientNote[] | null }
-  | { kind: "consent" | "privacy"; text: string };
-
 /**
  * Scheda del paziente: intestazione fissa (nome, azioni, allergie) e quattro tab: Panoramica
  * (dati, anamnesi, informativa privacy), Odontogramma, Diario clinico (visite) e Documenti.
@@ -115,39 +97,21 @@ export function PatientScreen(props: {
   onBack: () => void;
   onEdit: (p: Patient) => void;
 }) {
-  const [patient, setPatient] = useState<Patient | null>(null);
-  const [docs, setDocs] = useState<DocumentInfo[]>([]);
+  const studio = useStudioName();
+  const p = usePatientActions(props.id, { studio, onDeleted: props.onBack });
+  const { patient, docs, feedback, setFeedback, isPending } = p;
   const [filter, setFilter] = useState<CategoryTag | "Tutti">("Tutti");
   const [docSort, setDocSort] = useState<DocSort>(loadDocSort);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [busy, setBusy] = useState<"export" | "delete" | "restore" | null>(null);
-  const [viewer, setViewer] = useState<{ docs: DocumentInfo[]; index: number } | null>(null);
+  /** Documenti aperti nel visualizzatore, per id: i dati arrivano sempre da `docs` aggiornati. */
+  const [viewer, setViewer] = useState<{ ids: string[]; index: number } | null>(null);
   const [tab, setTab] = useState<PatientTab>(savedPatientTab);
   const [pendingPaths, setPendingPaths] = useState<string[] | null>(null);
-  const [printing, setPrinting] = useState<Printing | null>(null);
-  const [printJob, setPrintJob] = useState(0);
   const [teethEdit, setTeethEdit] = useState<{ id: string; teeth: number[] | null } | null>(null);
-  const studio = useStudioName();
-  const savePath = useSafeSavePath();
-  const overlayOpen = confirmDelete || viewer !== null || pendingPaths !== null || savePath.dialog !== null;
+  const overlayOpen = confirmDelete || viewer !== null || pendingPaths !== null || p.saveDialog !== null;
   const { hovering } = useFileDrop(patient !== null && !patient.inTrash && !overlayOpen, setPendingPaths);
-
-  const load = useCallback(async () => {
-    try {
-      const [p, d] = await Promise.all([api.getPatient(props.id), api.listDocuments(props.id)]);
-      setPatient(p);
-      setDocs(d);
-      setLoadError(null);
-    } catch (e) {
-      setLoadError(errorMessage(e));
-    }
-  }, [props.id]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const viewerDocs = viewer ? viewer.ids.map((id) => docs.find((d) => d.id === id)).filter((d): d is DocumentInfo => !!d) : [];
+  const openViewer = (list: DocumentInfo[], index: number) => setViewer({ ids: list.map((d) => d.id), index });
 
   // Esc torna alla ricerca, se non si sta scrivendo e non c'è una finestra aperta
   useEffect(() => {
@@ -202,97 +166,14 @@ export function PatientScreen(props: {
     if (await chooseTab(t)) document.getElementById(`tab-${t}`)?.focus();
   }
 
-  // ultima visita e richiamo nell'intestazione seguono le modifiche del diario
-  const onNotesChange = useCallback(
-    (notes: PatientNote[]) => setPatient((p) => (p ? { ...p, summary: { ...p.summary, ...lastVisitOf(notes) } } : p)),
-    [],
-  );
-
-  async function startPrint(kind: PrintKind) {
-    if (!patient) return;
-    setFeedback(null);
-    try {
-      if (kind === "sheet" || kind === "sheet-diary") {
-        setPrinting({ kind: "sheet", notes: kind === "sheet-diary" ? await api.listNotes(patient.id) : null });
-      } else {
-        const t = await api.getPrintTemplates();
-        const template = (kind === "consent" ? t.consent : t.privacy) ?? (kind === "consent" ? DEFAULT_CONSENT : DEFAULT_PRIVACY);
-        setPrinting({ kind, text: fillTemplate(template, patient, studio) });
-        const what = kind === "consent" ? "il consenso informato" : "l'informativa privacy";
-        setFeedback({
-          tone: "info",
-          text: `Quando ${what} è firmato, scansionalo (o fotografalo) e caricalo nella scheda.`,
-          action: { label: "Carica il modulo firmato", run: () => void uploadSigned(kind) },
-        });
-      }
-      setPrintJob((j) => j + 1);
-    } catch (e) {
-      setFeedback({ tone: "danger", text: errorMessage(e) });
-    }
-  }
-
-  /** Scansione del modulo firmato: va tra i documenti (categoria Consenso); l'informativa si registra. */
-  async function uploadSigned(kind: "consent" | "privacy") {
-    if (!patient) return;
-    const paths = await pickFiles();
-    if (paths.length === 0) return;
-    setFeedback(null);
-    try {
-      const r = await api.uploadDocuments(patient.id, paths.map((path) => ({ path, category: "Consenso" as const })));
-      if (r.uploaded.length === 0) {
-        setFeedback({ tone: "danger", text: "Il modulo non è stato caricato.", items: r.failed.map((f) => `${f.name}: ${f.message}`) });
-        return;
-      }
-      if (kind === "privacy") {
-        const privacy = await api.setPrivacy(patient.id, todayIso(), r.uploaded[0].id);
-        setPatient((p) => (p ? { ...p, privacy } : p));
-      }
-      setDocs(await api.listDocuments(patient.id));
-      setFeedback({
-        tone: "info",
-        text:
-          kind === "privacy"
-            ? `Informativa firmata caricata e registrata con la data di oggi (${formatDate(todayIso())}).`
-            : "Consenso firmato caricato tra i documenti (categoria Consenso).",
-      });
-    } catch (e) {
-      setFeedback({ tone: "danger", text: errorMessage(e) });
-    }
-  }
-
   async function saveDocTeeth() {
     if (!teethEdit || teethEdit.teeth === null) return;
+    const d = docs.find((x) => x.id === teethEdit.id);
+    if (!d) return;
     try {
-      const teeth = await api.setDocumentTeeth(teethEdit.id, teethEdit.teeth);
-      setDocs((x) => x.map((d) => (d.id === teethEdit.id ? { ...d, teeth } : d)));
-      setTeethEdit(null);
+      if (await p.saveDocumentTeeth(d, teethEdit.teeth)) setTeethEdit(null);
     } catch (e) {
       setFeedback({ tone: "danger", text: errorMessage(e) });
-    }
-  }
-
-  async function exportZip() {
-    if (!patient) return;
-    const dest = await savePath.pick(`${patient.lastName}_${patient.firstName}.zip`.replace(/\s+/g, "_"), "zip", "archivio ZIP");
-    if (!dest) return;
-    setBusy("export");
-    setFeedback(null);
-    try {
-      const r = await api.exportPatientZip(patient.id, dest);
-      setFeedback({
-        tone: "warning",
-        text: `Esportata in ${dest} la scheda completa (anagrafica, anamnesi e diario clinico, file 00_Scheda_paziente) ${
-          r.documents === 0
-            ? "senza documenti"
-            : r.documents === 1
-              ? `con 1 documento (${formatBytes(r.plainBytes)})`
-              : `con ${r.documents} documenti (${formatBytes(r.plainBytes)})`
-        }. Il file ZIP non è protetto da password: conservalo con cura e cancellalo quando non serve più.`,
-      });
-    } catch (e) {
-      setFeedback({ tone: "danger", text: errorMessage(e) });
-    } finally {
-      setBusy(null);
     }
   }
 
@@ -303,117 +184,22 @@ export function PatientScreen(props: {
 
   async function uploaded(r: UploadReport) {
     setPendingPaths(null);
-    await load();
+    await p.afterUpload(r);
     if (!hasUnsavedChanges()) setTab("documents"); // una bozza aperta in un'altra tab resta lì
-    const ok = r.uploaded.length;
-    const text =
-      r.failed.length === 0
-        ? `${ok === 1 ? "Aggiunto 1 documento" : `Aggiunti ${ok} documenti`}.`
-        : `${ok === 1 ? "Aggiunto 1 documento" : `Aggiunti ${ok} documenti`}; ${r.failed.length} non ${r.failed.length === 1 ? "è stato aggiunto" : "sono stati aggiunti"}:`;
-    setFeedback({
-      tone: r.failed.length === 0 ? "info" : "warning",
-      text,
-      items: r.failed.map((f) => `${f.name}: ${f.message}`),
-    });
-  }
-
-  async function changeCategory(d: DocumentInfo, category: CategoryTag) {
-    if (category === d.categoryTag) return;
-    try {
-      await api.updateDocumentCategory(d.id, category);
-      setDocs((x) => x.map((y) => (y.id === d.id ? { ...y, categoryTag: category } : y)));
-    } catch (e) {
-      setFeedback({ tone: "danger", text: errorMessage(e) });
-    }
-  }
-
-  /** Salva il file in chiaro dove si sceglie; restituisce l'esito da mostrare (anche nel visualizzatore). */
-  async function downloadDocument(d: DocumentInfo): Promise<string | null> {
-    const dot = d.originalFilename.lastIndexOf(".");
-    const ext = dot > 0 ? d.originalFilename.slice(dot + 1).toLowerCase() : "";
-    const dest = await savePath.pick(d.originalFilename, ext, ext ? `file ${ext.toUpperCase()}` : "file");
-    if (!dest) return null;
-    setBusy("export");
-    setFeedback(null);
-    try {
-      await api.exportDocument(d.id, dest);
-      const text = `“${d.originalFilename}” salvato in ${dest}. Il file non è cifrato: conservalo con cura e cancellalo quando non serve più.`;
-      setFeedback({ tone: "warning", text });
-      return text;
-    } catch (e) {
-      const text = errorMessage(e);
-      setFeedback({ tone: "danger", text });
-      return text;
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  /** Denti di un documento dal visualizzatore: aggiorna l'elenco e il visualizzatore aperto. */
-  async function saveTeethOf(d: DocumentInfo, teeth: number[]) {
-    const saved = await api.setDocumentTeeth(d.id, teeth);
-    const upd = (x: DocumentInfo) => (x.id === d.id ? { ...x, teeth: saved } : x);
-    setDocs((list) => list.map(upd));
-    setViewer((v) => (v ? { ...v, docs: v.docs.map(upd) } : v));
-  }
-
-  async function trashDocument(d: DocumentInfo) {
-    try {
-      await api.deleteDocument(d.id);
-      setDocs((x) => x.filter((y) => y.id !== d.id));
-      setFeedback({
-        tone: "info",
-        text: `“${d.originalFilename}” spostato nel cestino.`,
-        undo: async () => {
-          try {
-            await api.restoreDocument(d.id);
-            setFeedback(null);
-            await load();
-          } catch (e) {
-            setFeedback({ tone: "danger", text: errorMessage(e) });
-          }
-        },
-      });
-    } catch (e) {
-      setFeedback({ tone: "danger", text: errorMessage(e) });
-    }
   }
 
   async function deletePatient() {
-    if (!patient) return;
-    setBusy("delete");
-    try {
-      await api.deletePatient(patient.id);
-      props.onBack();
-    } catch (e) {
-      setConfirmDelete(false);
-      setFeedback({ tone: "danger", text: errorMessage(e) });
-    } finally {
-      setBusy(null);
-    }
+    if (!(await p.deletePatient())) setConfirmDelete(false);
   }
 
-  async function restorePatient() {
-    if (!patient) return;
-    setBusy("restore");
-    try {
-      await api.restorePatient(patient.id);
-      await load();
-    } catch (e) {
-      setFeedback({ tone: "danger", text: errorMessage(e) });
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  if (loadError) {
+  if (p.loadError) {
     return (
       <section className="patient">
         <button type="button" className="button quiet back" onClick={props.onBack}>
           Torna alla ricerca
         </button>
         <p className="callout danger" role="alert">
-          {loadError}
+          {p.loadError}
         </p>
       </section>
     );
@@ -429,7 +215,7 @@ export function PatientScreen(props: {
       {patient.inTrash && (
         <div className="callout warning">
           <span>Questa scheda è nel cestino insieme ai suoi documenti. Ripristinala per consultarli.</span>
-          <button type="button" className="button small" onClick={restorePatient} disabled={busy !== null}>
+          <button type="button" className="button small" onClick={() => void p.restorePatient()} disabled={isPending(pendingKey.restorePatient)}>
             Ripristina la scheda
           </button>
         </div>
@@ -451,15 +237,15 @@ export function PatientScreen(props: {
             <button type="button" className="button" onClick={() => props.onEdit(patient)}>
               Modifica dati
             </button>
-            <PrintMenu onPrint={(kind) => void startPrint(kind)} />
+            <PrintMenu onPrint={(kind) => void p.startPrint(kind)} />
             <button
               type="button"
               className="button"
-              onClick={exportZip}
-              disabled={busy !== null}
+              onClick={() => void p.exportZip()}
+              disabled={isPending(pendingKey.exportZip)}
               title="Scheda completa (anagrafica, anamnesi, diario clinico) e documenti: per le richieste di accesso o portabilità dei dati"
             >
-              {busy === "export" && <span className="spinner" aria-hidden="true" />}
+              {isPending(pendingKey.exportZip) && <span className="spinner" aria-hidden="true" />}
               Esporta in ZIP
             </button>
             <button type="button" className="button quiet danger-text" onClick={() => setConfirmDelete(true)}>
@@ -579,16 +365,16 @@ export function PatientScreen(props: {
             patientId={patient.id}
             value={patient.anamnesis}
             readOnly={patient.inTrash}
-            onSaved={(a) => setPatient((p) => (p ? { ...p, anamnesis: a } : p))}
+            onSaved={(a) => p.setPatient((x) => (x ? { ...x, anamnesis: a } : x))}
           />
           <PrivacyPanel
             patient={patient}
             docs={docs}
             readOnly={patient.inTrash}
-            onChanged={(privacy) => setPatient((p) => (p ? { ...p, privacy } : p))}
-            onPrint={() => void startPrint("privacy")}
-            onUploadSigned={() => void uploadSigned("privacy")}
-            onOpenDocument={(d) => setViewer({ docs: [d], index: 0 })}
+            onChanged={(privacy) => p.setPatient((x) => (x ? { ...x, privacy } : x))}
+            onPrint={() => void p.startPrint("privacy")}
+            onUploadSigned={() => void p.uploadSigned("privacy")}
+            onOpenDocument={(d) => openViewer([d], 0)}
           />
         </div>
       )}
@@ -601,8 +387,8 @@ export function PatientScreen(props: {
             chart={patient.chart}
             readOnly={patient.inTrash}
             docs={docs}
-            onChartChange={(chart) => setPatient((p) => (p ? { ...p, chart } : p))}
-            onOpenDocuments={(list, index) => setViewer({ docs: list, index })}
+            onChartChange={(chart) => p.setPatient((x) => (x ? { ...x, chart } : x))}
+            onOpenDocuments={openViewer}
           />
         </div>
       )}
@@ -614,8 +400,8 @@ export function PatientScreen(props: {
             patientId={patient.id}
             readOnly={patient.inTrash}
             docs={docs}
-            onOpenDocuments={(list, index) => setViewer({ docs: list, index })}
-            onNotesChange={onNotesChange}
+            onOpenDocuments={openViewer}
+            onNotesChange={p.onNotesChange}
           />
         </div>
       )}
@@ -676,7 +462,7 @@ export function PatientScreen(props: {
                   <button
                     type="button"
                     className="doc-open"
-                    onClick={() => setViewer({ docs: shown, index: i })}
+                    onClick={() => openViewer(shown, i)}
                     aria-label={`Apri ${d.originalFilename}`}
                   >
                     <span className="doc-name">{d.originalFilename}</span>
@@ -695,7 +481,8 @@ export function PatientScreen(props: {
                       <TagPicker
                         tag={d.categoryTag}
                         label={`Categoria di ${d.originalFilename}`}
-                        onChange={(t) => changeCategory(d, t)}
+                        onChange={(t) => void p.changeCategory(d, t)}
+                        disabled={isPending(pendingKey.category(d.id))}
                       />
                       <button
                         type="button"
@@ -710,8 +497,8 @@ export function PatientScreen(props: {
                       <button
                         type="button"
                         className="icon-button"
-                        onClick={() => void downloadDocument(d)}
-                        disabled={busy !== null}
+                        onClick={() => void p.downloadDocument(d)}
+                        disabled={isPending(pendingKey.download(d.id))}
                         aria-label={`Scarica ${d.originalFilename}`}
                         title="Scarica il file"
                       >
@@ -720,7 +507,8 @@ export function PatientScreen(props: {
                       <button
                         type="button"
                         className="icon-button danger"
-                        onClick={() => trashDocument(d)}
+                        onClick={() => void p.trashDocument(d)}
+                        disabled={isPending(pendingKey.trash(d.id))}
                         aria-label={`Sposta nel cestino ${d.originalFilename}`}
                         title="Sposta nel cestino"
                       >
@@ -738,7 +526,7 @@ export function PatientScreen(props: {
                     >
                       <TeethField id={`doc-teeth-${d.id}`} value={d.teeth} onChange={(t) => setTeethEdit({ id: d.id, teeth: t })} />
                       <span className="row">
-                        <button type="submit" className="button primary small" disabled={teethEdit.teeth === null}>
+                        <button type="submit" className="button primary small" disabled={teethEdit.teeth === null || isPending(pendingKey.teeth(d.id))}>
                           Salva
                         </button>
                         <button type="button" className="button quiet small" onClick={() => setTeethEdit(null)}>
@@ -775,24 +563,30 @@ export function PatientScreen(props: {
         />
       )}
 
-      {printing && (
-        <PrintArea job={printJob}>
-          {printing.kind === "sheet" ? (
-            <PatientSheet studio={studio} patient={patient} notes={printing.notes} docs={docs} />
+      {p.printing && (
+        <PrintArea job={p.printJob}>
+          {p.printing.kind === "sheet" ? (
+            <PatientSheet studio={studio} patient={patient} notes={p.printing.notes} docs={docs} />
           ) : (
-            <FormSheet studio={studio} title={printing.kind === "consent" ? "Consenso informato" : "Informativa privacy"} text={printing.text} />
+            <FormSheet studio={studio} title={p.printing.kind === "consent" ? "Consenso informato" : "Informativa privacy"} text={p.printing.text} />
           )}
         </PrintArea>
       )}
 
-      {viewer && viewer.docs[viewer.index] && (
+      {viewer && viewerDocs[viewer.index] && (
         <DocumentViewer
-          docs={viewer.docs}
+          docs={viewerDocs}
           index={viewer.index}
           onIndex={(index) => setViewer((v) => (v ? { ...v, index } : v))}
           onClose={() => setViewer(null)}
-          onDownload={patient.inTrash ? undefined : downloadDocument}
-          onSaveTeeth={patient.inTrash ? undefined : saveTeethOf}
+          onDownload={patient.inTrash ? undefined : p.downloadDocument}
+          onSaveTeeth={
+            patient.inTrash
+              ? undefined
+              : async (d, teeth) => {
+                  await p.saveDocumentTeeth(d, teeth);
+                }
+          }
         />
       )}
 
@@ -801,7 +595,7 @@ export function PatientScreen(props: {
           title={`Spostare nel cestino la scheda di ${patient.lastName} ${patient.firstName}?`}
           confirmLabel="Sposta nel cestino"
           tone="danger"
-          busy={busy === "delete"}
+          busy={isPending(pendingKey.deletePatient)}
           onConfirm={deletePatient}
           onCancel={() => setConfirmDelete(false)}
         >
@@ -815,7 +609,7 @@ export function PatientScreen(props: {
           </p>
         </ConfirmDialog>
       )}
-      {savePath.dialog}
+      {p.saveDialog}
     </section>
   );
 }
