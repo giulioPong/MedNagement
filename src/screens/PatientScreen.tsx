@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { pickFiles } from "../api/dialogs";
-import { CopyValue } from "../components/CopyValue";
 import { AllergyBanner, AnamnesisPanel } from "../components/Anamnesis";
 import { ClinicalDiary } from "../components/ClinicalDiary";
 import { Odontogram } from "../components/Odontogram";
@@ -12,11 +11,12 @@ import { DocumentViewer } from "../components/DocumentViewer";
 import { UploadDialog } from "../components/UploadDialog";
 import { useFileDrop } from "../components/useFileDrop";
 import { ClinicalSummaryLine, toTreatOf } from "../components/ClinicalSummaryLine";
-import { formatAge, formatDate, formatDateTime } from "../format";
+import { formatAge } from "../format";
 import { savedPatientTab, savePatientTab, useStudioName } from "../preferences";
 import { PrintMenu } from "../components/PrintMenu";
 import { confirmDiscard, hasUnsavedChanges } from "../unsaved";
 import { DocumentsTab, type DocFilter } from "./patient/DocumentsTab";
+import { FeedbackCallout, PersonalData } from "./patient/PatientParts";
 import { pendingKey, usePatientActions } from "./patient/usePatientActions";
 
 const TABS: { id: PatientTab; label: string }[] = [
@@ -161,35 +161,7 @@ export function PatientScreen(props: {
 
       <AllergyBanner allergies={patient.anamnesis.allergies} />
 
-      {feedback && (
-        <div className={`callout ${feedback.tone}`} role="status">
-          <div>
-            <span>{feedback.text}</span>
-            {feedback.items && feedback.items.length > 0 && (
-              <ul className="feedback-items">
-                {feedback.items.map((it, i) => (
-                  <li key={i}>{it}</li>
-                ))}
-              </ul>
-            )}
-          </div>
-          <span className="row">
-            {feedback.undo && (
-              <button type="button" className="button small" onClick={feedback.undo}>
-                Annulla
-              </button>
-            )}
-            {feedback.action && (
-              <button type="button" className="button small primary" onClick={feedback.action.run}>
-                {feedback.action.label}
-              </button>
-            )}
-            <button type="button" className="button quiet small" onClick={() => setFeedback(null)}>
-              Chiudi
-            </button>
-          </span>
-        </div>
-      )}
+      {feedback && <FeedbackCallout feedback={feedback} onClose={() => setFeedback(null)} />}
 
       <div className="patient-tabs" role="tablist" aria-label="Sezioni della scheda" onKeyDown={tabKeys}>
         {TABS.map((t) => (
@@ -212,59 +184,7 @@ export function PatientScreen(props: {
 
       {tab === "overview" && (
         <div className="tab-panel" role="tabpanel" id="panel-overview" aria-labelledby="tab-overview">
-          <section className="personal" aria-labelledby="personal-title">
-            <h2 id="personal-title">Dati anagrafici</h2>
-            <dl className="facts">
-              <div>
-                <dt>Nascita</dt>
-                <dd>
-                  {formatDate(patient.birthDate)}, {formatAge(patient.birthDate)}
-                </dd>
-              </div>
-              <div>
-                <dt>Luogo di nascita</dt>
-                <dd className={patient.birthPlace || patient.birthPlaceCode ? undefined : "unset"}>
-                  {patient.birthPlace ?? (patient.birthPlaceCode ? `codice ${patient.birthPlaceCode}` : "non indicato")}
-                </dd>
-              </div>
-              <div>
-                <dt>Sesso</dt>
-                <dd className={patient.sex ? undefined : "unset"}>
-                  {patient.sex === "M" ? "maschio" : patient.sex === "F" ? "femmina" : "non indicato"}
-                </dd>
-              </div>
-              <div>
-                <dt>Codice fiscale</dt>
-                <dd className={patient.fiscalCode ? "mono-ish" : "unset"}>
-                  {patient.fiscalCode ? <CopyValue value={patient.fiscalCode} label="Codice fiscale" /> : "non indicato"}
-                </dd>
-              </div>
-              <div>
-                <dt>Cellulare</dt>
-                <dd className={patient.phone ? undefined : "unset"}>
-                  {patient.phone ? <CopyValue value={patient.phone} label="Cellulare" /> : "non indicato"}
-                </dd>
-              </div>
-              <div>
-                <dt>Email</dt>
-                <dd className={patient.email ? undefined : "unset"}>
-                  {patient.email ? <CopyValue value={patient.email} label="Email" /> : "non indicata"}
-                </dd>
-              </div>
-              <div className="fact-wide">
-                <dt>Indirizzo</dt>
-                <dd className={patient.address ? undefined : "unset"}>
-                  {patient.address ? <CopyValue value={patient.address} label="Indirizzo" /> : "non indicato"}
-                </dd>
-              </div>
-            </dl>
-            <p className="record-dates">
-              Scheda creata il {formatDateTime(Date.parse(patient.createdAt))}
-              {patient.updatedAt && patient.updatedAt !== patient.createdAt && (
-                <> · ultima modifica il {formatDateTime(Date.parse(patient.updatedAt))}</>
-              )}
-            </p>
-          </section>
+          <PersonalData patient={patient} />
           <AnamnesisPanel
             patientId={patient.id}
             value={patient.anamnesis}
