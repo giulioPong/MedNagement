@@ -59,6 +59,7 @@ mod backup_config;
 mod restore;
 mod dental;
 mod trash_settings;
+mod ts_types;
 
 pub use dto::*;
 pub use error::*;

@@ -1,0 +1,5 @@
+# Tipi TypeScript generati da ts-rs (`npm run gen:types`): in src/api/generated, con gli
+# interi a 64 bit come `number` (millisecondi e byte restano ben sotto 2^53).
+[env]
+TS_RS_EXPORT_DIR = { value = "../src/api/generated", relative = true }
+TS_RS_LARGE_INT = "number"

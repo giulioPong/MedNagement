@@ -5,7 +5,8 @@ use crate::backup::{LastBackup, DB_FILE};
 use crate::storage::IntegrityProblem;
 
 /// Stato dei backup, per il riquadro in Impostazioni.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "BackupStatus")]
 #[serde(rename_all = "camelCase")]
 pub struct BackupStatusDto {
     /// Ultimo snapshot cifrato scritto dall'app (al blocco o ogni 30 minuti), in ms dal 1970.
@@ -15,7 +16,8 @@ pub struct BackupStatusDto {
 }
 
 /// Esito dell'ultima verifica della catena del registro degli accessi.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "AuditStatus")]
 #[serde(rename_all = "camelCase")]
 pub struct AuditStatusDto {
     pub ok: bool,
@@ -29,7 +31,8 @@ pub struct AuditStatusDto {
     pub full_check_at_ms: Option<u64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "SystemInfo")]
 #[serde(rename_all = "camelCase")]
 pub struct SystemInfoDto {
     pub app_version: String,
@@ -206,7 +209,8 @@ impl AppCore {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "IntegrityProblem")]
 #[serde(rename_all = "camelCase")]
 pub struct IntegrityProblemDto {
     pub document_id: String,
@@ -215,10 +219,12 @@ pub struct IntegrityProblemDto {
     pub filename: String,
     pub in_trash: bool,
     /// `missing`, `corrupted` o `mismatch`.
+    #[ts(as = "crate::commands::ts_types::IntegrityProblemKind")]
     pub problem: &'static str,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "IntegrityReport")]
 #[serde(rename_all = "camelCase")]
 pub struct IntegrityReportDto {
     pub checked: u32,
@@ -229,7 +235,8 @@ pub struct IntegrityReportDto {
     pub quarantined: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "QuarantinedFile")]
 #[serde(rename_all = "camelCase")]
 pub struct QuarantinedDto {
     pub name: String,

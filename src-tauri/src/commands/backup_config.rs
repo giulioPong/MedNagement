@@ -30,7 +30,8 @@ struct BackupConfig {
     enabled: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "BackupConfig")]
 #[serde(rename_all = "camelCase")]
 pub struct BackupConfigDto {
     /// Backup notturno attivo.

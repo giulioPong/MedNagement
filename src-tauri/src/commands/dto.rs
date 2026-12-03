@@ -2,7 +2,8 @@
 
 use super::*;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
     pub initialized: bool,
@@ -11,7 +12,8 @@ pub struct Status {
     pub has_recovery: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export)]
 #[serde(rename_all = "camelCase")]
 pub struct UnlockInfo {
     /// `false` se il registro degli accessi non coincide con l'ultimo checkpoint salvato.
@@ -21,6 +23,7 @@ pub struct UnlockInfo {
     pub audit_row_id: Option<i64>,
     /// Solo alla creazione dell'archivio: la chiave di recupero da stampare, mostrata una volta.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
     pub recovery_key: Option<String>,
 }
 
@@ -33,7 +36,8 @@ impl UnlockInfo {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "AuditExportResult")]
 #[serde(rename_all = "camelCase")]
 pub struct AuditExportDto {
     pub rows: u32,
@@ -42,7 +46,8 @@ pub struct AuditExportDto {
     pub audit_message: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "PatientHit")]
 #[serde(rename_all = "camelCase")]
 pub struct PatientHitDto {
     pub id: String,
@@ -52,7 +57,8 @@ pub struct PatientHitDto {
     pub summary: ClinicalSummaryDto,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "PatientNote")]
 #[serde(rename_all = "camelCase")]
 pub struct PatientNoteDto {
     pub id: String,
@@ -84,7 +90,8 @@ impl From<crate::db::PatientNote> for PatientNoteDto {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "Anamnesis")]
 #[serde(rename_all = "camelCase")]
 pub struct AnamnesisDto {
     pub allergies: String,
@@ -106,7 +113,8 @@ impl From<crate::db::Anamnesis> for AnamnesisDto {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "Recall")]
 #[serde(rename_all = "camelCase")]
 pub struct RecallDto {
     pub patient_id: String,
@@ -117,7 +125,8 @@ pub struct RecallDto {
     pub reason: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "PatientListItem")]
 #[serde(rename_all = "camelCase")]
 pub struct PatientListItemDto {
     pub id: String,
@@ -131,7 +140,8 @@ pub struct PatientListItemDto {
 }
 
 /// Riassunto clinico (vedi `db::ClinicalSummary`).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "ClinicalSummary")]
 #[serde(rename_all = "camelCase")]
 pub struct ClinicalSummaryDto {
     pub allergies: Option<String>,
@@ -154,7 +164,8 @@ impl From<crate::db::ClinicalSummary> for ClinicalSummaryDto {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "PatientList")]
 #[serde(rename_all = "camelCase")]
 pub struct PatientListDto {
     pub items: Vec<PatientListItemDto>,
@@ -162,7 +173,8 @@ pub struct PatientListDto {
     pub total: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "Patient")]
 #[serde(rename_all = "camelCase")]
 pub struct PatientDto {
     pub id: String,
@@ -178,6 +190,7 @@ pub struct PatientDto {
     pub email: Option<String>,
     pub address: Option<String>,
     /// `"M"` o `"F"`.
+    #[ts(as = "Option<crate::commands::ts_types::Sex>")]
     pub sex: Option<String>,
     pub birth_place: Option<String>,
     /// Codice catastale del luogo di nascita (`H501`).
@@ -190,13 +203,15 @@ pub struct PatientDto {
     pub summary: ClinicalSummaryDto,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "DocumentInfo")]
 #[serde(rename_all = "camelCase")]
 pub struct DocumentDto {
     pub id: String,
     pub patient_id: String,
     pub original_filename: String,
     pub mime_type: String,
+    #[ts(as = "crate::commands::ts_types::CategoryTag")]
     pub category_tag: String,
     pub size_bytes: u64,
     pub created_at: String,
@@ -204,7 +219,8 @@ pub struct DocumentDto {
     pub teeth: Vec<u8>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "TrashedPatient")]
 #[serde(rename_all = "camelCase")]
 pub struct TrashedPatientDto {
     pub id: String,
@@ -216,7 +232,8 @@ pub struct TrashedPatientDto {
     pub documents: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "Trash")]
 #[serde(rename_all = "camelCase")]
 pub struct TrashDto {
     pub patients: Vec<TrashedPatientDto>,
@@ -224,7 +241,8 @@ pub struct TrashDto {
 }
 
 /// Documento nel cestino: i campi del documento più il nome del paziente.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "TrashedDocument")]
 #[serde(rename_all = "camelCase")]
 pub struct TrashedDocumentDto {
     #[serde(flatten)]
@@ -233,7 +251,8 @@ pub struct TrashedDocumentDto {
     pub patient_last_name: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "UploadedFile")]
 #[serde(rename_all = "camelCase")]
 pub struct UploadedDto {
     pub id: String,
@@ -241,14 +260,17 @@ pub struct UploadedDto {
 }
 
 /// Un elemento da caricare (file o cartella, con tutto il contenuto) e la sua categoria.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[ts(export)]
 #[serde(rename_all = "camelCase")]
 pub struct UploadItem {
     pub path: String,
+    #[ts(as = "crate::commands::ts_types::CategoryTag")]
     pub category: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export)]
 #[serde(rename_all = "camelCase")]
 pub struct UploadFailure {
     pub name: String,
@@ -256,14 +278,16 @@ pub struct UploadFailure {
     pub message: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[ts(export)]
 #[serde(rename_all = "camelCase")]
 pub struct UploadReport {
     pub uploaded: Vec<UploadedDto>,
     pub failed: Vec<UploadFailure>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "ExportResult")]
 #[serde(rename_all = "camelCase")]
 pub struct ExportDto {
     pub documents: u32,
@@ -271,7 +295,8 @@ pub struct ExportDto {
 }
 
 /// Esito di `purge_trash`.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[ts(export, rename = "PurgeResult")]
 #[serde(rename_all = "camelCase")]
 pub struct PurgeResultDto {
     pub documents: u32,
@@ -284,7 +309,8 @@ pub struct PurgeResultDto {
     pub skipped: u32,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[ts(export)]
 #[serde(rename_all = "camelCase")]
 pub struct MaintenanceReport {
     /// File senza riga nel database spostati in quarantena.
@@ -311,7 +337,8 @@ impl From<DocumentRecord> for DocumentDto {
 
 /// Problema su una cartella o su un file dell'import. `file` è il percorso relativo alla
 /// cartella del paziente (assente se il problema riguarda la cartella).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "ImportIssue")]
 #[serde(rename_all = "camelCase")]
 pub struct ImportIssueDto {
     pub folder: String,
@@ -320,7 +347,8 @@ pub struct ImportIssueDto {
     pub message: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "ImportPatient")]
 #[serde(rename_all = "camelCase")]
 pub struct ImportPatientDto {
     pub folder: String,
@@ -335,7 +363,8 @@ pub struct ImportPatientDto {
 }
 
 /// Anteprima: cosa farebbe l'import, senza scrivere nulla.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[ts(export, rename = "ImportPreview")]
 #[serde(rename_all = "camelCase")]
 pub struct ImportPreviewDto {
     pub patients: Vec<ImportPatientDto>,
@@ -344,7 +373,8 @@ pub struct ImportPreviewDto {
     pub total_bytes: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[ts(export, rename = "ImportReport")]
 #[serde(rename_all = "camelCase")]
 pub struct ImportReportDto {
     pub patients_created: u32,

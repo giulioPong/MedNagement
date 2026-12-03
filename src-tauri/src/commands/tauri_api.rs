@@ -64,7 +64,8 @@ fn emit_backup_error(app: &AppHandle, e: &CommandError) {
     let _ = app.emit("backup-error", BackupErrorPayload { message: e.message.clone() });
 }
 
-#[derive(Clone, Serialize)]
+#[derive(ts_rs::TS, Clone, Serialize)]
+#[ts(export, rename = "Progress")]
 struct ProgressPayload {
     done: usize,
     total: usize,
@@ -383,7 +384,8 @@ pub async fn list_notes(core: Core<'_>, patient_id: String) -> Res<Vec<PatientNo
 }
 
 /// Annotazione del diario clinico come arriva dal frontend.
-#[derive(Debug, Deserialize)]
+#[derive(ts_rs::TS, Debug, Deserialize)]
+#[ts(export)]
 #[serde(rename_all = "camelCase")]
 pub struct NoteInput {
     visit_date: String,
@@ -430,7 +432,8 @@ pub async fn list_recalls(core: Core<'_>) -> Res<Vec<RecallDto>> {
     blocking("list_recalls", move || core.list_recalls()).await
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(ts_rs::TS, Debug, Deserialize)]
+#[ts(export)]
 #[serde(rename_all = "camelCase")]
 pub struct AnamnesisInput {
     #[serde(default)]
@@ -522,7 +525,8 @@ pub async fn export_audit_csv(
 /// Oltre questo tempo il controllo rinuncia: offline o GitHub lento non devono pesare.
 const UPDATE_TIMEOUT: Duration = Duration::from_secs(8);
 
-#[derive(Clone, Serialize)]
+#[derive(ts_rs::TS, Clone, Serialize)]
+#[ts(export, rename = "UpdateInfo")]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateInfoDto {
     pub version: String,

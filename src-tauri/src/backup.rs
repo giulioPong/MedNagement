@@ -71,7 +71,8 @@ Non modificare e non spostare i file qui dentro.\r\n";
 pub const LAST_BACKUP_FILE: &str = "backup-last.json";
 
 /// Contenuto di `backup-last.json`.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[ts(export)]
 #[serde(rename_all = "camelCase")]
 pub struct LastBackup {
     /// Millisecondi dal 1970 (UTC).
