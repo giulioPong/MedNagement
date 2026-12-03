@@ -221,13 +221,28 @@ pub fn unlock_vault(meta_bytes: &[u8], password: &str) -> Result<Keys> {
     Ok(Keys::derive(&master))
 }
 
-/// Verifica la vecchia password e ri-cifra la master key con la nuova
-/// (nuovo salt, stessi parametri Argon2 del file esistente).
+/// Verifica la vecchia password e ri-cifra la master key con la nuova (nuovo salt, stessi
+/// parametri Argon2 del file esistente). Solo test: l'app usa `change_password_with_params`.
+#[cfg(test)]
 pub fn change_password(meta_bytes: &[u8], old_password: &str, new_password: &str) -> Result<Vec<u8>> {
-    check_password(new_password)?;
     let params = parse_vault_meta(meta_bytes)?.params;
+    change_password_with_params(meta_bytes, old_password, new_password, params)
+}
+
+/// Verifica la vecchia password (con i parametri Argon2 scritti nel file) e ri-cifra la master
+/// key con la nuova usando `params`: è il momento, a costo zero, per portare i parametri a
+/// quelli attuali dell'app se nel frattempo sono stati alzati.
+pub fn change_password_with_params(meta_bytes: &[u8], old_password: &str, new_password: &str, params: KdfParams) -> Result<Vec<u8>> {
+    check_password(new_password)?;
+    params.validate()?;
     let master = open_master(meta_bytes, old_password)?;
     seal_master(&master, new_password, params)
+}
+
+/// Parametri Argon2 scritti in un `vault.meta` (o `vault.recovery`), senza aprirlo.
+#[cfg(test)]
+pub fn vault_meta_params(meta_bytes: &[u8]) -> Result<KdfParams> {
+    Ok(parse_vault_meta(meta_bytes)?.params)
 }
 
 fn vault_header(params: &KdfParams, salt: &[u8; SALT_LEN]) -> [u8; VM_HEADER_LEN] {

@@ -203,13 +203,14 @@ impl Storage {
     /// Sequenza a prova di crash: scrive la nuova versione in `.tmp` (fsync), salva la
     /// vecchia in `.bak`, `rename`, verifica che la nuova password apra davvero il file
     /// e solo allora cancella il `.bak` (altrimenti ripristina la vecchia).
-    pub fn change_password(&self, old_password: &str, new_password: &str) -> Result<()> {
+    /// La nuova password si sigilla con `params` (i parametri Argon2 attuali dell'app).
+    pub fn change_password(&self, old_password: &str, new_password: &str, params: KdfParams) -> Result<()> {
         let current = match fs::read(self.meta_path()) {
             Ok(b) => b,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(StorageError::VaultMissing),
             Err(e) => return Err(e.into()),
         };
-        let new_bytes = crypto::change_password(&current, old_password, new_password)?;
+        let new_bytes = crypto::change_password_with_params(&current, old_password, new_password, params)?;
         write_new_synced(&self.meta_tmp(), &new_bytes)?;
         write_new_synced(&self.meta_bak(), &current)?;
         fs::rename(self.meta_tmp(), self.meta_path())?;

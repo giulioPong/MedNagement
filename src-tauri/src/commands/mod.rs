@@ -273,7 +273,7 @@ impl AppCore {
         }
         self.lock_throttle().check()?;
         let key = crate::crypto::RecoveryKey::parse(recovery_key)?; // errori di battitura: non contano come tentativi
-        let keys = match self.storage.recover(&key, new_password) {
+        let keys = match self.storage.recover(&key, new_password, self.kdf) {
             Ok(k) => k,
             Err(StorageError::Crypto(CryptoError::WrongPasswordOrCorrupted)) => {
                 self.lock_throttle().fail();
@@ -580,7 +580,7 @@ impl AppCore {
         self.auth()?;
         let _serial = self.serialize_auth();
         self.lock_throttle().check()?;
-        match self.storage.change_password(old_password, new_password) {
+        match self.storage.change_password(old_password, new_password, self.kdf) {
             Ok(()) => {
                 self.lock_throttle().reset();
                 // la master key non cambia: la sessione in corso resta valida. L'audit si può

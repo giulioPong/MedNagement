@@ -84,15 +84,15 @@ fn cambio_password_atomico_senza_residui_e_file_ancora_leggibili() {
     let pid = db.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let id = up(&st, &db, &keys, &pid, "rx.jpg", "Panoramica", &data(5000));
 
-    st.change_password(PW, PW2).unwrap();
+    st.change_password(PW, PW2, tp()).unwrap();
     assert!(!st.meta_bak().exists() && !st.meta_tmp().exists());
     assert!(matches!(st.unlock(PW), Err(StorageError::Crypto(CryptoError::WrongPasswordOrCorrupted))));
     let k2 = st.unlock(PW2).unwrap();
     let (_, plain) = st.open_document(&db, &k2, &id, 1 << 20).unwrap();
     assert_eq!(&plain[..], &data(5000)[..]);
 
-    assert!(matches!(st.change_password("sbagliata sbagliata", PW2), Err(StorageError::Crypto(_))));
-    assert!(matches!(st.change_password(PW2, "corta"), Err(StorageError::Crypto(CryptoError::PasswordTooShort))));
+    assert!(matches!(st.change_password("sbagliata sbagliata", PW2, tp()), Err(StorageError::Crypto(_))));
+    assert!(matches!(st.change_password(PW2, "corta", tp()), Err(StorageError::Crypto(CryptoError::PasswordTooShort))));
     assert!(st.unlock(PW2).is_ok()); // i tentativi falliti non hanno toccato il file
     fs::remove_dir_all(dir).ok();
 }
@@ -679,12 +679,12 @@ fn recupero_anche_con_vault_meta_perso_e_pulizia_dei_residui() {
 
     // vault.meta perso: la chiave di recupero lo ricrea, con le stesse chiavi
     fs::remove_file(st.meta_path()).unwrap();
-    let k2 = st.recover(&key, PW2).unwrap();
+    let k2 = st.recover(&key, PW2, tp()).unwrap();
     assert_eq!(k2.files_key(), keys.files_key());
     assert_eq!(st.unlock(PW2).unwrap().files_key(), keys.files_key());
     // vault.meta rovinato: idem
     fs::write(st.meta_path(), b"rovinato").unwrap();
-    st.recover(&key, PW).unwrap();
+    st.recover(&key, PW, tp()).unwrap();
     assert!(st.unlock(PW).is_ok());
 
     // crash durante una rigenerazione: il .bak con la chiave vecchia sparisce allo sblocco
