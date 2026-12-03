@@ -10,7 +10,7 @@
 //! Se qualcosa va storto a metà, l'archivio attuale torna al suo posto.
 
 use super::*;
-use crate::backup::{BACKUP_FOLDER, CHECKPOINT_FILE, DB_FILE, STAGING_DIR, VAULT_DIR};
+use crate::backup::{BACKUP_FOLDER, CHECKPOINT_FILE, DB_FILE, QUARANTINE_DIR, STAGING_DIR, VAULT_DIR};
 use std::io::Read;
 
 const WORK_DIR: &str = "ripristino-in-corso";
@@ -39,24 +39,38 @@ fn io(msg: &str) -> CommandError {
     CommandError::new(ErrorCode::IoError, msg)
 }
 
-/// Solo i file che servono: `gestionale.db` e i file diretti di `vault/` (chiavi, checkpoint,
-/// documenti). Niente sottocartelle, niente altro.
+/// Solo i file che servono: `gestionale.db`, i file diretti di `vault/` (chiavi, checkpoint,
+/// documenti) e quelli di `vault/quarantine/` (documenti senza riga, a volte gli unici
+/// originali). Nessun'altra sottocartella, niente altro.
 fn wanted(rel: &Path) -> bool {
     let parts: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
     match parts.as_slice() {
         [f] => f == DB_FILE,
         [d, f] => d == VAULT_DIR && !f.is_empty(),
+        [d, q, f] => d == VAULT_DIR && q == QUARANTINE_DIR && f.ends_with(".enc"),
         _ => false,
     }
 }
 
-fn copy_folder(src: &Path, work: &Path) -> Res<()> {
-    fs::copy(src.join(DB_FILE), work.join(DB_FILE)).map_err(|_| io("Database della copia non leggibile."))?;
-    let rd = fs::read_dir(src.join(VAULT_DIR)).map_err(|_| invalid_copy())?;
+/// I file diretti di `from` in `to` (che esiste già).
+fn copy_files(from: &Path, to: &Path) -> Res<()> {
+    let rd = fs::read_dir(from).map_err(|_| invalid_copy())?;
     for e in rd.flatten() {
         if e.file_type().is_ok_and(|t| t.is_file()) {
-            fs::copy(e.path(), work.join(VAULT_DIR).join(e.file_name())).map_err(|_| io("Un file della copia non è leggibile."))?;
+            fs::copy(e.path(), to.join(e.file_name())).map_err(|_| io("Un file della copia non è leggibile."))?;
         }
+    }
+    Ok(())
+}
+
+fn copy_folder(src: &Path, work: &Path) -> Res<()> {
+    fs::copy(src.join(DB_FILE), work.join(DB_FILE)).map_err(|_| io("Database della copia non leggibile."))?;
+    copy_files(&src.join(VAULT_DIR), &work.join(VAULT_DIR))?;
+    let quarantine = src.join(VAULT_DIR).join(QUARANTINE_DIR);
+    if quarantine.is_dir() {
+        let dest = work.join(VAULT_DIR).join(QUARANTINE_DIR);
+        fs::create_dir_all(&dest).map_err(|_| io("Cartella di lavoro non scrivibile."))?;
+        copy_files(&quarantine, &dest)?;
     }
     Ok(())
 }
@@ -72,6 +86,9 @@ fn extract_zip(src: &Path, work: &Path) -> Res<()> {
             continue;
         }
         let dest = work.join(&rel);
+        if let Some(parent) = dest.parent() {
+            fs::create_dir_all(parent).map_err(|_| io("Cartella di lavoro non scrivibile."))?;
+        }
         let mut out = File::create(&dest).map_err(|_| io("Cartella di lavoro non scrivibile."))?;
         let mut buf = vec![0u8; 1 << 20];
         loop {

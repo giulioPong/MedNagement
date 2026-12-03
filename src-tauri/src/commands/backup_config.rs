@@ -174,7 +174,7 @@ impl AppCore {
         let result = bk::backup_full(self.data_dir(), Path::new(&cfg.folder));
         let ms = started.elapsed().as_millis();
         let (ok, line) = match &result {
-            Ok(o) => (true, o.summary(ms)),
+            Ok(o) => (o.ok(), o.summary(ms)),
             Err(e) => (false, format!("ERRORE {e} (dopo {ms} ms)")),
         };
         bk::record_last_backup(self.data_dir(), ok, &line);

@@ -50,6 +50,12 @@ pub const HISTORY_KEEP: usize = 7;
 /// Dentro la cartella del giorno: i documenti tolti dall'archivio quel giorno (eliminati
 /// definitivamente o messi in quarantena). Spariscono con la cartella dopo `HISTORY_KEEP` giorni.
 pub const REMOVED_DIR: &str = "eliminati";
+/// Nel backup completo, fuori da `storico/` (quindi senza rotazione): le copie precedenti dei
+/// documenti che risultano cambiati nell'archivio, in `sostituiti/<AAAA-MM-GG>/`. Un `.enc`
+/// non cambia mai: se cambia, quella vecchia è con ogni probabilità la copia buona.
+pub const REPLACED_DIR: &str = "sostituiti";
+/// Cartella della quarantena dentro `vault/` (`.enc` senza riga nel database).
+pub const QUARANTINE_DIR: &str = "quarantine";
 /// In `vault/`: identificativo dell'archivio (vedi `Keys::archive_id`), scritto dall'app a ogni
 /// sblocco. Il backup non presidiato non ha la chiave e lo legge da qui.
 pub const ARCHIVE_ID_FILE: &str = "archive.id";
@@ -352,13 +358,33 @@ pub struct FullBackupOutcome {
     pub total_files: u32,
     /// Documenti non più nell'archivio, spostati questa volta in `storico/<giorno>/eliminati`.
     pub removed_files: u32,
+    /// Documenti già nel backup ma cambiati nell'archivio (un `.enc` non cambia mai: disco
+    /// guasto, file troncato, ransomware). La copia precedente è stata conservata in
+    /// `sostituiti/<giorno>/`, che non ruota mai.
+    pub replaced_files: u32,
+    /// File in `vault/quarantine/` presenti nel backup.
+    pub quarantine_files: u32,
     /// Byte copiati questa volta (database compreso).
     pub copied_bytes: u64,
 }
 
 impl FullBackupOutcome {
+    /// Backup senza anomalie da segnalare. Con documenti cambiati il backup è stato fatto,
+    /// ma l'esito si mostra come problema: qualcosa ha alterato i file dell'archivio.
+    pub fn ok(&self) -> bool {
+        self.replaced_files == 0
+    }
+
     /// Riga di esito per il registro del backup e per le Impostazioni, senza percorsi.
     pub fn summary(&self, ms: u128) -> String {
+        if self.replaced_files > 0 {
+            return format!(
+                "ATTENZIONE: {} documenti risultano cambiati nell'archivio, cosa che non dovrebbe mai succedere \
+                 (disco danneggiato o file alterati). Le copie precedenti sono conservate nel backup, nella \
+                 cartella {REPLACED_DIR}. Backup completato: {} documenti, {} byte copiati in {ms} ms",
+                self.replaced_files, self.total_files, self.copied_bytes
+            );
+        }
         let how = match self.db.source {
             BackupSource::LiveDatabase => "app chiusa".to_string(),
             BackupSource::AppSnapshot => match self.db.snapshot_age {
@@ -417,26 +443,47 @@ pub fn backup_full(data_dir: &Path, dest_root: &Path) -> Result<FullBackupOutcom
     let today = &humantime_utc(SystemTime::now())[..10];
     let day = dest.join(HISTORY_DIR).join(today);
 
-    // 3. documenti: un .enc non cambia mai (il nome è l'id), quindi si copiano solo i nuovi
-    let (mut new_files, mut total_files, mut removed_files) = (0u32, 0u32, 0u32);
+    // 3. documenti: un .enc non cambia mai (il nome è l'id), quindi si copiano solo i nuovi.
+    // Uno già nel backup ma diverso nell'archivio non si sovrascrive alla cieca: la copia del
+    // backup è con ogni probabilità quella buona e va conservata (vedi `sync_enc`).
+    let replaced = dest.join(REPLACED_DIR).join(today);
+    let (mut new_files, mut total_files, mut removed_files, mut replaced_files) = (0u32, 0u32, 0u32, 0u32);
     let mut present = std::collections::HashSet::new();
-    let entries = fs::read_dir(&vault_src).map_err(|e| format!("cartella dei documenti non leggibile: {e}"))?;
-    for e in entries {
-        let e = e.map_err(|e| format!("cartella dei documenti non leggibile: {e}"))?;
-        let name = e.file_name();
-        let is_enc = name.to_str().is_some_and(|n| n.ends_with(".enc"));
-        if !is_enc || !e.file_type().is_ok_and(|t| t.is_file()) {
-            continue;
-        }
+    for (name, src) in enc_files(&vault_src)? {
         present.insert(name.clone());
         total_files += 1;
-        let src_len = e.metadata().map(|m| m.len()).unwrap_or(0);
-        let dst = vault_dst.join(&name);
-        if fs::metadata(&dst).map(|m| m.len()).ok() == Some(src_len) {
-            continue;
+        let s = sync_enc(&src, &vault_dst.join(&name), &replaced)?;
+        copied_bytes += s.bytes;
+        new_files += u32::from(s.copied && !s.replaced);
+        replaced_files += u32::from(s.replaced);
+    }
+
+    // 3b. quarantena: `.enc` senza riga nel database, a volte gli unici originali (dopo il
+    // ripristino di un database più vecchio). Si copiano con le stesse regole e non si tolgono
+    // mai dal backup: niente rotazione, a differenza di `eliminati`.
+    let quarantine_src = vault_src.join(QUARANTINE_DIR);
+    let quarantine_dst = vault_dst.join(QUARANTINE_DIR);
+    let mut quarantine_files = 0u32;
+    if quarantine_src.is_dir() {
+        let files = enc_files(&quarantine_src)?;
+        if !files.is_empty() {
+            fs::create_dir_all(&quarantine_dst).map_err(|e| format!("cartella del backup non scrivibile: {e}"))?;
         }
-        copied_bytes += copy_atomic(&e.path(), &dst)?;
-        new_files += 1;
+        for (name, src) in files {
+            let s = sync_enc(&src, &quarantine_dst.join(&name), &replaced.join(QUARANTINE_DIR))?;
+            copied_bytes += s.bytes;
+            replaced_files += u32::from(s.replaced);
+        }
+    }
+    if let Ok(rd) = fs::read_dir(&quarantine_dst) {
+        for e in rd.flatten() {
+            let n = e.file_name();
+            if n.to_str().is_some_and(|n| n.ends_with(".tmp")) {
+                let _ = fs::remove_file(e.path());
+            } else if n.to_str().is_some_and(|n| n.ends_with(".enc")) {
+                quarantine_files += 1;
+            }
+        }
     }
     // documenti non più nell'archivio (eliminati definitivamente, in quarantena): non restano
     // nel backup per sempre, vanno nello storico di oggi e spariscono con lui. Intanto un
@@ -467,7 +514,60 @@ pub fn backup_full(data_dir: &Path, dest_root: &Path) -> Result<FullBackupOutcom
     prune_history(&dest.join(HISTORY_DIR));
 
     let _ = write_atomic(&dest.join(BACKUP_README), BACKUP_README_TEXT.as_bytes());
-    Ok(FullBackupOutcome { db, new_files, total_files, removed_files, copied_bytes })
+    Ok(FullBackupOutcome { db, new_files, total_files, removed_files, replaced_files, quarantine_files, copied_bytes })
+}
+
+/// File `.enc` (file normali, non cartelle) direttamente in `dir`: nome e percorso.
+fn enc_files(dir: &Path) -> Result<Vec<(std::ffi::OsString, PathBuf)>, String> {
+    let rd = fs::read_dir(dir).map_err(|e| format!("cartella dei documenti non leggibile: {e}"))?;
+    let mut out = Vec::new();
+    for e in rd {
+        let e = e.map_err(|e| format!("cartella dei documenti non leggibile: {e}"))?;
+        let name = e.file_name();
+        if name.to_str().is_some_and(|n| n.ends_with(".enc")) && e.file_type().is_ok_and(|t| t.is_file()) {
+            out.push((name, e.path()));
+        }
+    }
+    Ok(out)
+}
+
+struct EncSync {
+    copied: bool,
+    /// Nel backup c'era già una versione diversa, messa da parte prima di copiare.
+    replaced: bool,
+    bytes: u64,
+}
+
+/// Porta `src` in `dst` senza mai perdere una copia già nel backup. Un `.enc` non cambia mai
+/// (il nome è l'id del documento): stessa lunghezza → niente da fare (confrontare il contenuto
+/// vorrebbe dire rileggere ogni notte tutti i documenti dal disco esterno); lunghezza diversa →
+/// la copia del backup va in `replaced_dir` (con un suffisso se il nome c'è già) e poi si copia
+/// la nuova, così il backup resta lo specchio dell'archivio ma la versione buona non si perde.
+fn sync_enc(src: &Path, dst: &Path, replaced_dir: &Path) -> Result<EncSync, String> {
+    let src_len = fs::metadata(src).map_err(|e| format!("documento non leggibile: {e}"))?.len();
+    let dst_len = match fs::metadata(dst) {
+        Ok(m) => Some(m.len()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("copia nel backup non leggibile: {e}")),
+    };
+    if dst_len == Some(src_len) {
+        return Ok(EncSync { copied: false, replaced: false, bytes: 0 });
+    }
+    let replaced = dst_len.is_some();
+    if replaced {
+        fs::create_dir_all(replaced_dir).map_err(|e| format!("cartella {REPLACED_DIR} del backup non scrivibile: {e}"))?;
+        let name = dst.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let mut target = replaced_dir.join(&name);
+        let mut n = 2;
+        while target.exists() {
+            target = replaced_dir.join(format!("{name}.{n}"));
+            n += 1;
+        }
+        // stesso volume: rename atomico. Se non riesce non si tocca nulla e il backup si ferma.
+        fs::rename(dst, &target).map_err(|e| format!("copia precedente di un documento non conservata: {e}"))?;
+    }
+    let bytes = copy_atomic(src, dst)?;
+    Ok(EncSync { copied: true, replaced, bytes })
 }
 
 /// Tiene solo le ultime `HISTORY_KEEP` cartelle giornaliere (nomi `AAAA-MM-GG`).
@@ -610,7 +710,8 @@ fn cli_backup_full(args: &[String], pos: usize) -> i32 {
     let result = backup_full(&data_dir, &dest);
     let ms = started.elapsed().as_millis();
     let (ok, line) = match &result {
-        Ok(o) => (true, o.summary(ms)),
+        // con documenti cambiati il backup è fatto (codice OK), ma l'esito va mostrato come problema
+        Ok(o) => (o.ok(), o.summary(ms)),
         Err(e) => (false, format!("ERRORE {e} (dopo {ms} ms)")),
     };
     // il registro sta nel backup se il disco c'è; l'esito sempre nella cartella dei dati
@@ -621,7 +722,7 @@ fn cli_backup_full(args: &[String], pos: usize) -> i32 {
         eprintln!("{line}");
     }
     record_last_backup(&data_dir, ok, &line);
-    if ok { exit::OK } else { exit::FAILED }
+    if result.is_ok() { exit::OK } else { exit::FAILED }
 }
 
 #[cfg(test)]
