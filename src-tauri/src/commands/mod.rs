@@ -121,6 +121,15 @@ pub struct AppCore {
     epoch: AtomicU64,
     /// Una sola manutenzione alla volta (quella automatica allo sblocco e `run_maintenance`).
     maintenance_lock: Mutex<()>,
+    /// Una sola operazione alla volta tra quelle che verificano la password (o la chiave di
+    /// recupero) o che scrivono `vault.meta` / `vault.recovery`: creazione, sblocco, recupero,
+    /// cambio password, nuova chiave di recupero, conferme con password, verifica e ripristino
+    /// di una copia. Così il limite ai tentativi non si aggira con richieste in parallelo (il
+    /// controllo, Argon2 e il conteggio dell'errore diventano un passo unico), due sblocchi non
+    /// si sostituiscono la sessione e i file delle chiavi non si scrivono in due alla volta.
+    /// Il blocco (`lock`, inattività, Win+L) NON passa di qui: non deve mai aspettare.
+    /// Ordine dei lock: questo prima di quello della sessione, mai il contrario.
+    auth_serial: Mutex<()>,
     kdf: KdfParams,
     viewer_limit: usize,
     view_audit_interval: Duration,
@@ -157,6 +166,7 @@ impl AppCore {
             ops_done: Condvar::new(),
             epoch: AtomicU64::new(0),
             maintenance_lock: Mutex::new(()),
+            auth_serial: Mutex::new(()),
             kdf: KdfParams::DEFAULT,
             viewer_limit: MAX_VIEWER_BYTES,
             view_audit_interval: VIEW_AUDIT_INTERVAL,
@@ -192,6 +202,10 @@ impl AppCore {
     fn lock_throttle(&self) -> MutexGuard<'_, Throttle> {
         self.throttle.lock().unwrap_or_else(|e| e.into_inner())
     }
+    /// Vedi `auth_serial`. Da tenere per tutta l'operazione, prima del controllo dei tentativi.
+    fn serialize_auth(&self) -> MutexGuard<'_, ()> {
+        self.auth_serial.lock().unwrap_or_else(|e| e.into_inner())
+    }
     fn meta_path(&self) -> PathBuf {
         self.vault_dir.join("vault.meta")
     }
@@ -215,6 +229,7 @@ impl AppCore {
     /// rifiuta se esistono già `.enc`). La chiave di recupero torna una volta sola, in
     /// `UnlockInfo::recovery_key`: va stampata o trascritta subito.
     pub fn setup_vault(&self, password: &str) -> Res<UnlockInfo> {
+        let _serial = self.serialize_auth();
         if self.meta_path().exists() {
             return Err(CommandError::new(ErrorCode::AlreadyInitialized, "L'archivio è già stato creato."));
         }
@@ -252,6 +267,7 @@ impl AppCore {
     /// sessione. Solo ad archivio bloccato; i tentativi errati contano come quelli della
     /// password. La master key non cambia: DB e documenti restano come sono.
     pub fn recover_vault(&self, recovery_key: &str, new_password: &str) -> Res<UnlockInfo> {
+        let _serial = self.serialize_auth();
         if self.keystore.is_unlocked() {
             return Err(CommandError::new(ErrorCode::InvalidState, "L'archivio è già aperto: cambia la password dalle Impostazioni."));
         }
@@ -281,6 +297,7 @@ impl AppCore {
     pub fn regenerate_recovery_key(&self, password: &str) -> Res<String> {
         let _op = self.begin_op(); // la chiusura dell'app aspetta la scrittura di vault.recovery
         self.auth()?;
+        let _serial = self.serialize_auth();
         self.lock_throttle().check()?;
         let key = match self.storage.create_recovery(password) {
             Ok(k) => k,
@@ -296,7 +313,9 @@ impl AppCore {
     }
 
     pub fn unlock(&self, password: &str) -> Res<UnlockInfo> {
-        // una seconda sessione sostituirebbe la prima senza checkpoint né snapshot
+        // controllo e apertura in un passo solo: una seconda sessione aperta in parallelo
+        // sostituirebbe la prima senza checkpoint né snapshot
+        let _serial = self.serialize_auth();
         if self.keystore.is_unlocked() {
             return Err(CommandError::new(ErrorCode::InvalidState, "L'archivio è già aperto."));
         }
@@ -559,6 +578,7 @@ impl AppCore {
     pub fn change_password(&self, old_password: &str, new_password: &str) -> Res<()> {
         let _op = self.begin_op(); // la chiusura dell'app aspetta la scrittura di vault.meta
         self.auth()?;
+        let _serial = self.serialize_auth();
         self.lock_throttle().check()?;
         match self.storage.change_password(old_password, new_password) {
             Ok(()) => {

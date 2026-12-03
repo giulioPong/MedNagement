@@ -46,6 +46,7 @@ Conserva questo file con cura: e' l'intera documentazione clinica dello studio.\
 impl AppCore {
     /// Password dell'archivio, con lo stesso limite ai tentativi dello sblocco.
     pub(super) fn check_password(&self, password: &str) -> Res<()> {
+        let _serial = self.serialize_auth();
         self.lock_throttle().check()?;
         match self.storage.verify_password(password) {
             Ok(()) => {

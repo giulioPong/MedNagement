@@ -198,6 +198,7 @@ impl AppCore {
     /// Controlla che una copia si riapra davvero, senza toccare l'archivio in uso.
     pub fn verify_backup(&self, source: &Path, password: &str) -> Res<RestoreReportDto> {
         let _op = self.begin_op();
+        let _serial = self.serialize_auth(); // tentativi di password contati come quelli dello sblocco
         let (work, report) = self.prepare_copy(source, password)?;
         let _ = fs::remove_dir_all(work);
         tracing::info!(patients = report.patients, documents = report.documents, "copia verificata");
@@ -207,6 +208,8 @@ impl AppCore {
     /// Sostituisce l'archivio con la copia (l'attuale finisce da parte). Solo ad archivio
     /// bloccato: si fa dalla schermata della password. Poi si sblocca con la password della copia.
     pub fn restore_backup(&self, source: &Path, password: &str) -> Res<RestoreReportDto> {
+        // per tutta la sostituzione: uno sblocco nel mezzo aprirebbe un archivio a metà
+        let _serial = self.serialize_auth();
         if self.keystore.is_unlocked() {
             return Err(CommandError::new(ErrorCode::InvalidState, "Blocca l'archivio prima di ripristinare una copia."));
         }
