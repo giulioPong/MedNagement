@@ -16,11 +16,13 @@ export function DateField(props: {
   optional?: boolean;
   /** Mostra l'errore anche senza aver lasciato il campo (es. dopo un invio). */
   showError?: boolean;
+  /** Errore deciso dal modulo (es. data obbligatoria mancante), se il campo non ne ha uno suo. */
+  error?: string | null;
 }) {
   const [text, setText] = useState(() => isoToItalian(props.value));
   const [touched, setTouched] = useState(false);
   const check = text.trim() === "" ? null : parseItalianDate(text, { allowFuture: props.allowFuture });
-  const error = check && !check.ok && (touched || props.showError) ? check.error : null;
+  const error = (check && !check.ok && (touched || props.showError) ? check.error : null) ?? props.error ?? null;
   const errorId = `${props.id}-error`;
 
   function change(next: string) {

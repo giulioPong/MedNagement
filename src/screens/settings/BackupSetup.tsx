@@ -4,6 +4,7 @@ import { api } from "../../api/commands";
 import { pickFolder } from "../../api/dialogs";
 import type { BackupConfig, RestoreReport } from "../../api/types";
 import { RestoreSummary } from "../../components/RestoreDialog";
+import { ErrorCallout } from "../../components/ErrorCallout";
 
 /**
  * Backup notturno: si attiva da solo alla prima apertura dell'archivio, nella cartella
@@ -24,6 +25,10 @@ export function BackupSetup({ onBackupDone }: { onBackupDone: () => void }) {
   const [verified, setVerified] = useState<RestoreReport | null>(null);
 
   const load = () => api.backupConfig().then(setCfg, (e: unknown) => setError(errorMessage(e)));
+  const retry = () => {
+    setError(null);
+    void load();
+  };
   useEffect(() => {
     void load();
   }, []);
@@ -81,7 +86,8 @@ export function BackupSetup({ onBackupDone }: { onBackupDone: () => void }) {
     }
   }
 
-  if (!cfg) return null;
+  // configurazione non letta: l'errore con "Riprova", non un riquadro vuoto
+  if (!cfg) return error ? <ErrorCallout message={error} onRetry={retry} /> : null;
   return (
     <div className="backup-setup">
       {!editing && !cfg.enabled && (

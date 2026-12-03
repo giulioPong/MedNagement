@@ -2,6 +2,7 @@ import { errorMessage } from "../../api/client";
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../../api/commands";
 import type { TrashSettings } from "../../api/types";
+import { ErrorCallout } from "../../components/ErrorCallout";
 
 /** Come `TRASH_RETENTION_CHOICES` in Rust. */
 const RETENTION_CHOICES = [30, 60, 90, 180, 365] as const;
@@ -22,7 +23,7 @@ export function TrashSettingsBlock() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = () =>
     api.getTrashSettings().then(
       (s) => {
         setSaved(s);
@@ -31,6 +32,12 @@ export function TrashSettingsBlock() {
       },
       (e: unknown) => setError(errorMessage(e)),
     );
+  const retry = () => {
+    setError(null);
+    void load();
+  };
+  useEffect(() => {
+    void load();
   }, []);
 
   const changed = saved !== null && (saved.retentionDays !== retention || saved.requirePassword !== requirePassword);
@@ -121,11 +128,7 @@ export function TrashSettingsBlock() {
         )}
         <div aria-live="polite">
           {message && <p className="callout info">{message}</p>}
-          {error && (
-            <p className="callout danger" role="alert">
-              {error}
-            </p>
-          )}
+          {error && <ErrorCallout message={error} onRetry={!saved ? retry : undefined} />}
         </div>
       </form>
     </section>

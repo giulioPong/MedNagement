@@ -4,6 +4,7 @@ import { api } from "../../api/commands";
 import { IDLE_TIMEOUT_CHOICES, type FontScale, type Preferences, type Theme } from "../../api/types";
 import { applyFontScale, applyTheme, preferencesChanged } from "../../preferences";
 import { useUnsavedChanges } from "../../unsaved";
+import { ErrorCallout } from "../../components/ErrorCallout";
 
 /** Scelte del blocco: dopo N minuti (e sempre con Win+L e sospensione), oppure mai per
  * inattività, con o senza blocco a Win+L e sospensione. */
@@ -24,8 +25,13 @@ export function PreferencesBlock() {
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
 
+  const load = () => api.getPreferences().then(setPrefs, (e: unknown) => setError(errorMessage(e)));
+  const retry = () => {
+    setError(null);
+    void load();
+  };
   useEffect(() => {
-    api.getPreferences().then(setPrefs, (e: unknown) => setError(errorMessage(e)));
+    void load();
   }, []);
 
   function apply(p: Preferences) {
@@ -139,11 +145,7 @@ export function PreferencesBlock() {
         </div>
       )}
       <div aria-live="polite">
-        {error && (
-          <p className="callout danger" role="alert">
-            {error}
-          </p>
-        )}
+        {error && <ErrorCallout message={error} onRetry={!prefs ? retry : undefined} />}
         {saved && <p className="saved-note">Salvato: {saved}</p>}
       </div>
     </section>
@@ -159,7 +161,7 @@ export function StudioBlock() {
   const [saved, setSaved] = useState(false);
   useUnsavedChanges(prefs !== null && name !== prefs.studioName && !busy);
 
-  useEffect(() => {
+  const load = () =>
     api.getPreferences().then(
       (p) => {
         setPrefs(p);
@@ -167,6 +169,12 @@ export function StudioBlock() {
       },
       (e: unknown) => setError(errorMessage(e)),
     );
+  const retry = () => {
+    setError(null);
+    void load();
+  };
+  useEffect(() => {
+    void load();
   }, []);
 
   async function save(e: React.FormEvent) {
@@ -211,11 +219,7 @@ export function StudioBlock() {
           />
         </div>
         <div aria-live="polite">
-          {error && (
-            <p className="callout danger" role="alert">
-              {error}
-            </p>
-          )}
+          {error && <ErrorCallout message={error} onRetry={!prefs ? retry : undefined} />}
           {saved && <p className="saved-note">Salvato.</p>}
         </div>
         <div>

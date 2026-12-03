@@ -2,6 +2,7 @@ import { errorMessage } from "../api/client";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { api } from "../api/commands";
 import type { PatientHit, PatientListItem, PatientSort } from "../api/types";
+import { ErrorCallout } from "../components/ErrorCallout";
 import { Recalls } from "../components/Recalls";
 import { ClinicalSummaryLine } from "../components/ClinicalSummaryLine";
 import { formatAge, formatDate } from "../format";
@@ -79,6 +80,8 @@ export function Home(props: {
   const [loadingMore, setLoadingMore] = useState(false);
   const [active, setActive] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  /** Cresce a ogni "Riprova": rifà elenco e ricerca. */
+  const [attempt, setAttempt] = useState(0);
   const [searched, setSearched] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
@@ -107,7 +110,7 @@ export function Home(props: {
     return () => {
       current = false;
     };
-  }, [browsing, sort]);
+  }, [browsing, sort, attempt]);
 
   useEffect(() => {
     const q = query.trim();
@@ -133,7 +136,7 @@ export function Home(props: {
       current = false;
       clearTimeout(t);
     };
-  }, [query]);
+  }, [query, attempt]);
 
   async function loadMore() {
     setLoadingMore(true);
@@ -213,9 +216,13 @@ export function Home(props: {
       </p>
 
       {error && (
-        <p className="callout danger" role="alert">
-          {error}
-        </p>
+        <ErrorCallout
+          message={error}
+          onRetry={() => {
+            setError(null);
+            setAttempt((n) => n + 1);
+          }}
+        />
       )}
       {showEmpty && (
         <div className="empty">

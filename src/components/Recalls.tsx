@@ -1,30 +1,45 @@
 import { useEffect, useState } from "react";
+import { errorMessage } from "../api/client";
 import { api } from "../api/commands";
 import type { Recall } from "../api/types";
 import { todayIso } from "../dates";
 import { formatAge, formatDate } from "../format";
 import { recallWhen } from "./ClinicalDiary";
+import { ErrorCallout } from "./ErrorCallout";
 
 /**
  * Richiami in scadenza nella pagina iniziale: dal diario clinico, quelli scaduti da poco o in
  * arrivo entro un mese. Niente calendario: un elenco da scorrere, un clic apre la scheda.
- * Se non ce ne sono (o non si riesce a leggerli) non mostra nulla.
+ * Se non ce ne sono non mostra nulla; se non si riesce a leggerli lo dice, con "Riprova".
  */
 export function Recalls(props: { onOpen: (patientId: string) => void }) {
   const [recalls, setRecalls] = useState<Recall[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const today = todayIso();
 
   useEffect(() => {
     let current = true;
     api.listRecalls().then(
-      (r) => current && setRecalls(r),
-      () => current && setRecalls([]),
+      (r) => {
+        if (!current) return;
+        setRecalls(r);
+        setError(null);
+      },
+      (e: unknown) => current && setError(errorMessage(e)),
     );
     return () => {
       current = false;
     };
-  }, []);
+  }, [attempt]);
 
+  if (error)
+    return (
+      <section className="recalls" aria-labelledby="recalls-title">
+        <h2 id="recalls-title">Richiami</h2>
+        <ErrorCallout message={`Richiami non disponibili: ${error}`} onRetry={() => setAttempt((n) => n + 1)} />
+      </section>
+    );
   if (recalls.length === 0) return null;
   const overdue = recalls.filter((r) => r.nextVisitDate < today).length;
   return (

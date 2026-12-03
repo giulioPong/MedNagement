@@ -4,6 +4,7 @@ import { api } from "../../api/commands";
 import type { PrintTemplates } from "../../api/types";
 import { DEFAULT_CONSENT, DEFAULT_PRIVACY, PLACEHOLDERS } from "../../printTemplates";
 import { useUnsavedChanges } from "../../unsaved";
+import { ErrorCallout } from "../../components/ErrorCallout";
 
 const FORMS: { key: keyof PrintTemplates; title: string; fallback: string }[] = [
   { key: "consent", title: "Consenso informato", fallback: DEFAULT_CONSENT },
@@ -24,7 +25,7 @@ export function TemplatesBlock() {
     saved !== null && (differs(draft.consent, saved.consent, DEFAULT_CONSENT) || differs(draft.privacy, saved.privacy, DEFAULT_PRIVACY));
   useUnsavedChanges(dirty && !busy);
 
-  useEffect(() => {
+  const load = () =>
     api.getPrintTemplates().then(
       (t) => {
         setSaved(t);
@@ -32,6 +33,12 @@ export function TemplatesBlock() {
       },
       (e: unknown) => setError(errorMessage(e)),
     );
+  const retry = () => {
+    setError(null);
+    void load();
+  };
+  useEffect(() => {
+    void load();
   }, []);
 
   async function save() {
@@ -94,11 +101,7 @@ export function TemplatesBlock() {
       ))}
       <div aria-live="polite">
         {message && <p className="callout info">{message}</p>}
-        {error && (
-          <p className="callout danger" role="alert">
-            {error}
-          </p>
-        )}
+        {error && <ErrorCallout message={error} onRetry={!saved ? retry : undefined} />}
       </div>
       <button type="button" className="button primary" onClick={save} disabled={busy}>
         Salva i modelli

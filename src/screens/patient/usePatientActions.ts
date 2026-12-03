@@ -95,6 +95,12 @@ export function usePatientActions(id: string, opts: { studio: string; onDeleted:
     void load();
   }, [load]);
 
+  /** "Riprova" dopo un caricamento non riuscito: di nuovo lo stato di caricamento, poi i dati. */
+  const retryLoad = useCallback(() => {
+    setLoadError(null);
+    void load();
+  }, [load]);
+
   // ultima visita e richiamo nell'intestazione seguono le modifiche del diario
   const onNotesChange = useCallback(
     (notes: PatientNote[]) => setPatient((p) => (p ? { ...p, summary: { ...p.summary, ...lastVisitOf(notes) } } : p)),
@@ -286,6 +292,7 @@ export function usePatientActions(id: string, opts: { studio: string; onDeleted:
     setPatient,
     docs,
     loadError,
+    retryLoad,
     feedback,
     setFeedback,
     printing,
