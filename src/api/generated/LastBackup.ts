@@ -7,7 +7,16 @@ export type LastBackup = {
 /**
  * Millisecondi dal 1970 (UTC).
  */
-atMs: number, ok: boolean, 
+atMs: number, 
+/**
+ * Backup eseguito.
+ */
+ok: boolean, 
+/**
+ * Backup eseguito ma da controllare: documenti risultati cambiati nell'archivio, le cui
+ * copie precedenti sono in `sostituiti/`. Assente nei file scritti dalle versioni prima.
+ */
+warning: boolean, 
 /**
  * Riga di esito, senza percorsi.
  */

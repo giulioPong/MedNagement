@@ -173,12 +173,12 @@ impl AppCore {
         let started = Instant::now();
         let result = bk::backup_full(self.data_dir(), Path::new(&cfg.folder));
         let ms = started.elapsed().as_millis();
-        let (ok, line) = match &result {
-            Ok(o) => (o.ok(), o.summary(ms)),
-            Err(e) => (false, format!("ERRORE {e} (dopo {ms} ms)")),
+        let (ok, warning, line) = match &result {
+            Ok(o) => (true, o.needs_attention(), o.summary(ms)),
+            Err(e) => (false, false, format!("ERRORE {e} (dopo {ms} ms)")),
         };
-        bk::record_last_backup(self.data_dir(), ok, &line);
-        tracing::info!(ok, "backup eseguito dall'app");
+        bk::record_last_backup(self.data_dir(), ok, warning, &line);
+        tracing::info!(ok, warning, "backup eseguito dall'app");
         match result {
             Ok(_) => LastBackup::read(self.data_dir()).ok_or_else(|| CommandError::new(ErrorCode::IoError, "Esito del backup non salvato.")),
             Err(e) => Err(CommandError::new(ErrorCode::IoError, &format!("Backup non riuscito: {e}."))),

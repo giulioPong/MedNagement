@@ -581,7 +581,7 @@ fn un_documento_alterato_non_cancella_la_copia_buona_del_backup() {
     let data = tmpdir();
     archive_with_document(&data, b"radiografia integra, contenuto noto");
     let disk = tmpdir();
-    assert!(backup_full(&data, &disk).unwrap().ok());
+    assert!(!backup_full(&data, &disk).unwrap().needs_attention());
     let b = disk.join(BACKUP_FOLDER);
     let (name, src) = only_enc(&data.join(VAULT_DIR));
     let good = fs::read(b.join(VAULT_DIR).join(&name)).unwrap();
@@ -593,7 +593,7 @@ fn un_documento_alterato_non_cancella_la_copia_buona_del_backup() {
 
     let o = backup_full(&data, &disk).unwrap();
     assert_eq!((o.total_files, o.new_files, o.replaced_files), (1, 0, 1));
-    assert!(!o.ok());
+    assert!(o.needs_attention());
     assert!(o.summary(1).starts_with("ATTENZIONE: 1 documenti"), "{}", o.summary(1));
     let today = &humantime_utc(SystemTime::now())[..10];
     let kept = b.join(REPLACED_DIR).join(today).join(&name);
@@ -611,15 +611,18 @@ fn un_documento_alterato_non_cancella_la_copia_buona_del_backup() {
         fs::create_dir_all(b.join(HISTORY_DIR).join(format!("2020-01-0{d}"))).unwrap();
     }
     let o = backup_full(&data, &disk).unwrap();
-    assert!(o.ok() && o.replaced_files == 0, "nessun nuovo cambio");
+    assert!(!o.needs_attention() && o.replaced_files == 0, "nessun nuovo cambio");
     assert!(kept.is_file());
 
-    // a riga di comando: backup fatto (codice OK), esito mostrato come problema
+    // a riga di comando: backup fatto (codice OK), esito con l'avviso
     fs::write(&src, b"terzo contenuto").unwrap();
     let args: Vec<String> = ["app", "--backup", &disk.to_string_lossy(), "--data-dir", &data.to_string_lossy()].iter().map(|s| s.to_string()).collect();
     assert_eq!(cli_main(&args), Some(exit::OK));
     let last = LastBackup::read(&data).unwrap();
-    assert!(!last.ok && last.message.starts_with("ATTENZIONE"), "{last:?}");
+    assert!(last.ok && last.warning && last.message.starts_with("ATTENZIONE"), "{last:?}");
+    // un file scritto da una versione precedente (senza `warning`) si legge ancora
+    fs::write(data.join(LAST_BACKUP_FILE), br#"{"atMs":1,"ok":true,"message":"OK"}"#).unwrap();
+    assert!(!LastBackup::read(&data).unwrap().warning);
     fs::remove_dir_all(data).ok();
     fs::remove_dir_all(disk).ok();
 }
@@ -669,4 +672,44 @@ fn la_quarantena_entra_nel_backup_e_torna_col_ripristino() {
     for d in [data, disk, fresh, out, other] {
         fs::remove_dir_all(d).ok();
     }
+}
+
+#[test]
+fn con_l_app_aperta_un_documento_eliminato_lascia_il_backup_un_giro_dopo() {
+    let data = tmpdir();
+    let pid = archive_with_document(&data, b"radiografia eliminata ad app aperta");
+    let disk = tmpdir();
+    backup_full(&data, &disk).unwrap();
+    let b = disk.join(BACKUP_FOLDER);
+    let (name, _) = only_enc(&data.join(VAULT_DIR));
+
+    // app aperta (lock tenuto): eliminazione definitiva, che riscrive subito lo snapshot
+    let _app = InstanceLock::try_acquire(&data).unwrap().unwrap();
+    let c = app_core(&data);
+    c.unlock(PW).unwrap();
+    c.snapshot_db().unwrap();
+    let snap = data.join(STAGING_DIR).join(DB_FILE);
+    let before = fs::read(&snap).unwrap();
+    let id = c.list_documents(&pid, None).unwrap()[0].id.clone();
+    c.delete_document(&id).unwrap();
+    c.purge_trash(Some(PW), &[id.clone()], &[]).unwrap();
+    assert_ne!(fs::read(&snap).unwrap(), before, "snapshot riscritto dopo l'eliminazione definitiva");
+
+    // primo giro ad app aperta: il file resta nel backup, annotato per il giro dopo
+    let o = backup_full(&data, &disk).unwrap();
+    assert_eq!((o.db.source, o.total_files, o.removed_files, o.pending_files), (BackupSource::AppSnapshot, 0, 0, 1));
+    assert!(b.join(VAULT_DIR).join(&name).is_file());
+    assert_eq!(fs::read_to_string(b.join(PENDING_REMOVAL_FILE)).unwrap().trim(), name);
+
+    // secondo giro, ancora ad app aperta: manca ancora, quindi va nello storico
+    let o = backup_full(&data, &disk).unwrap();
+    assert_eq!((o.removed_files, o.pending_files), (1, 0));
+    assert!(!b.join(VAULT_DIR).join(&name).exists());
+    let today = &humantime_utc(SystemTime::now())[..10];
+    assert!(b.join(HISTORY_DIR).join(today).join(REMOVED_DIR).join(&name).is_file());
+    assert!(!b.join(PENDING_REMOVAL_FILE).exists());
+    c.lock().unwrap();
+    drop(_app);
+    fs::remove_dir_all(data).ok();
+    fs::remove_dir_all(disk).ok();
 }

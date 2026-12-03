@@ -319,12 +319,26 @@ impl AppCore {
             let scope = db.expired_trash(days)?;
             if !scope.documents.is_empty() || !scope.patients.is_empty() {
                 let r = self.storage.purge_checked(&db, &scope, &proceed)?;
+                self.snapshot_after_purge(r.documents + r.patients);
                 report.auto_purged = r.documents + r.patients;
                 report.interrupted = r.interrupted;
                 tracing::info!(documents = r.documents, patients = r.patients, days, "svuotamento automatico del cestino");
             }
         }
         Ok(report)
+    }
+
+    /// Dopo un'eliminazione definitiva lo snapshot per il backup si riscrive subito: il backup
+    /// notturno con l'app aperta copia quello, e uno snapshot di prima citerebbe documenti i cui
+    /// file non ci sono più. Best effort: se non riesce, ci pensa il giro successivo del
+    /// backup (vedi `backup::backup_full`) a non togliere quei file troppo presto.
+    fn snapshot_after_purge(&self, purged: u32) {
+        if purged == 0 || self.snapshot_dir.is_none() {
+            return;
+        }
+        if let Err(e) = self.snapshot_db() {
+            tracing::warn!(code = ?e.code, "snapshot dopo l'eliminazione definitiva non scritto");
+        }
     }
 
     /// Eliminazione definitiva, scelta dall'utente, di documenti e schede nel cestino. Di serie
@@ -351,6 +365,7 @@ impl AppCore {
         let db = self.heavy_db(&keys)?;
         let scope = PurgeScope { documents: document_ids.to_vec(), patients: patient_ids.to_vec(), auto: false };
         let r = self.storage.purge_checked(&db, &scope, &|| self.still_current(epoch))?;
+        self.snapshot_after_purge(r.documents + r.patients);
         if r.interrupted {
             return Err(CommandError::locked());
         }

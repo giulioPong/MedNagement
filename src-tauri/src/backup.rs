@@ -54,6 +54,9 @@ pub const REMOVED_DIR: &str = "eliminati";
 /// documenti che risultano cambiati nell'archivio, in `sostituiti/<AAAA-MM-GG>/`. Un `.enc`
 /// non cambia mai: se cambia, quella vecchia è con ogni probabilità la copia buona.
 pub const REPLACED_DIR: &str = "sostituiti";
+/// Nel backup completo: documenti già spariti dall'archivio ma visti per la prima volta con
+/// l'app aperta, da togliere al giro successivo se mancano ancora (vedi `backup_full`).
+const PENDING_REMOVAL_FILE: &str = "da-togliere.txt";
 /// Cartella della quarantena dentro `vault/` (`.enc` senza riga nel database).
 pub const QUARANTINE_DIR: &str = "quarantine";
 /// In `vault/`: identificativo dell'archivio (vedi `Keys::archive_id`), scritto dall'app a ogni
@@ -83,7 +86,12 @@ pub const LAST_BACKUP_FILE: &str = "backup-last.json";
 pub struct LastBackup {
     /// Millisecondi dal 1970 (UTC).
     pub at_ms: u64,
+    /// Backup eseguito.
     pub ok: bool,
+    /// Backup eseguito ma da controllare: documenti risultati cambiati nell'archivio, le cui
+    /// copie precedenti sono in `sostituiti/`. Assente nei file scritti dalle versioni prima.
+    #[serde(default)]
+    pub warning: bool,
     /// Riga di esito, senza percorsi.
     pub message: String,
 }
@@ -94,9 +102,9 @@ impl LastBackup {
     }
 }
 
-pub(crate) fn record_last_backup(data_dir: &Path, ok: bool, message: &str) {
+pub(crate) fn record_last_backup(data_dir: &Path, ok: bool, warning: bool, message: &str) {
     let at_ms = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
-    let last = LastBackup { at_ms, ok, message: message.to_string() };
+    let last = LastBackup { at_ms, ok, warning, message: message.to_string() };
     if let Ok(json) = serde_json::to_vec(&last) {
         // best effort: il backup vero è già fatto (o fallito) e registrato nel log
         let _ = write_atomic(&data_dir.join(LAST_BACKUP_FILE), &json);
@@ -364,15 +372,17 @@ pub struct FullBackupOutcome {
     pub replaced_files: u32,
     /// File in `vault/quarantine/` presenti nel backup.
     pub quarantine_files: u32,
+    /// Documenti spariti dall'archivio con l'app aperta: restano nel backup fino al giro dopo.
+    pub pending_files: u32,
     /// Byte copiati questa volta (database compreso).
     pub copied_bytes: u64,
 }
 
 impl FullBackupOutcome {
-    /// Backup senza anomalie da segnalare. Con documenti cambiati il backup è stato fatto,
-    /// ma l'esito si mostra come problema: qualcosa ha alterato i file dell'archivio.
-    pub fn ok(&self) -> bool {
-        self.replaced_files == 0
+    /// Backup fatto, ma da controllare: qualcosa ha alterato documenti dell'archivio (vedi
+    /// `replaced_files`). Nelle Impostazioni è un avviso, non un errore.
+    pub fn needs_attention(&self) -> bool {
+        self.replaced_files > 0
     }
 
     /// Riga di esito per il registro del backup e per le Impostazioni, senza percorsi.
@@ -488,6 +498,20 @@ pub fn backup_full(data_dir: &Path, dest_root: &Path) -> Result<FullBackupOutcom
     // documenti non più nell'archivio (eliminati definitivamente, in quarantena): non restano
     // nel backup per sempre, vanno nello storico di oggi e spariscono con lui. Intanto un
     // database dello storico che li cita li ritrova lì. Via anche i resti di copie interrotte.
+    //
+    // Con l'app aperta il database del backup è il suo snapshot, che può essere di poco più
+    // vecchio dell'elenco dei file appena letto: un documento eliminato definitivamente nel
+    // frattempo è ancora citato dal database. Allora si toglie solo se mancava già al backup
+    // precedente (elenco in `PENDING_REMOVAL_FILE`): un giro di ritardo, mai un database del
+    // backup che cita un file non più nel backup, e niente accumulo se l'app è sempre aperta.
+    let deferring = db.source == BackupSource::AppSnapshot;
+    let pending_path = dest.join(PENDING_REMOVAL_FILE);
+    let pending_before: std::collections::HashSet<String> = if deferring {
+        fs::read_to_string(&pending_path).unwrap_or_default().lines().map(str::to_string).collect()
+    } else {
+        Default::default()
+    };
+    let mut pending_now: Vec<String> = Vec::new();
     if let Ok(rd) = fs::read_dir(&vault_dst) {
         for e in rd.flatten() {
             let name = e.file_name();
@@ -498,6 +522,10 @@ pub fn backup_full(data_dir: &Path, dest_root: &Path) -> Result<FullBackupOutcom
             if n.ends_with(".tmp") {
                 let _ = fs::remove_file(e.path());
             } else if n.ends_with(".enc") && !present.contains(&name) {
+                if deferring && !pending_before.contains(n) {
+                    pending_now.push(n.to_string());
+                    continue;
+                }
                 let removed = day.join(REMOVED_DIR);
                 fs::create_dir_all(&removed).map_err(|e| format!("storico del backup non scrivibile: {e}"))?;
                 if fs::rename(e.path(), removed.join(&name)).is_ok() {
@@ -505,6 +533,13 @@ pub fn backup_full(data_dir: &Path, dest_root: &Path) -> Result<FullBackupOutcom
                 }
             }
         }
+    }
+    let pending_files = pending_now.len() as u32;
+    if pending_now.is_empty() {
+        let _ = fs::remove_file(&pending_path);
+    } else {
+        pending_now.sort();
+        write_atomic(&pending_path, (pending_now.join("\n") + "\n").as_bytes())?;
     }
 
     // 4. storico: la copia del database di oggi, tenendo le ultime HISTORY_KEEP
@@ -514,7 +549,7 @@ pub fn backup_full(data_dir: &Path, dest_root: &Path) -> Result<FullBackupOutcom
     prune_history(&dest.join(HISTORY_DIR));
 
     let _ = write_atomic(&dest.join(BACKUP_README), BACKUP_README_TEXT.as_bytes());
-    Ok(FullBackupOutcome { db, new_files, total_files, removed_files, replaced_files, quarantine_files, copied_bytes })
+    Ok(FullBackupOutcome { db, new_files, total_files, removed_files, replaced_files, quarantine_files, pending_files, copied_bytes })
 }
 
 /// File `.enc` (file normali, non cartelle) direttamente in `dir`: nome e percorso.
@@ -669,13 +704,13 @@ pub fn cli_main(args: &[String]) -> Option<i32> {
             };
             let line = format!("OK {} byte ({how}) in {ms} ms", o.bytes);
             log_line(&staging, &line);
-            record_last_backup(&data_dir, true, &line);
+            record_last_backup(&data_dir, true, false, &line);
             Some(exit::OK)
         }
         Err(e) => {
             let line = format!("ERRORE {e} (dopo {ms} ms)");
             log_line(&staging, &line);
-            record_last_backup(&data_dir, false, &line);
+            record_last_backup(&data_dir, false, false, &line);
             Some(exit::FAILED)
         }
     }
@@ -709,10 +744,10 @@ fn cli_backup_full(args: &[String], pos: usize) -> i32 {
     let started = Instant::now();
     let result = backup_full(&data_dir, &dest);
     let ms = started.elapsed().as_millis();
-    let (ok, line) = match &result {
-        // con documenti cambiati il backup è fatto (codice OK), ma l'esito va mostrato come problema
-        Ok(o) => (o.ok(), o.summary(ms)),
-        Err(e) => (false, format!("ERRORE {e} (dopo {ms} ms)")),
+    let (ok, warning, line) = match &result {
+        // con documenti cambiati il backup è fatto (codice OK) ma l'esito è un avviso
+        Ok(o) => (true, o.needs_attention(), o.summary(ms)),
+        Err(e) => (false, false, format!("ERRORE {e} (dopo {ms} ms)")),
     };
     // il registro sta nel backup se il disco c'è; l'esito sempre nella cartella dei dati
     let log_dir = dest.join(BACKUP_FOLDER);
@@ -721,8 +756,8 @@ fn cli_backup_full(args: &[String], pos: usize) -> i32 {
     } else {
         eprintln!("{line}");
     }
-    record_last_backup(&data_dir, ok, &line);
-    if result.is_ok() { exit::OK } else { exit::FAILED }
+    record_last_backup(&data_dir, ok, warning, &line);
+    if ok { exit::OK } else { exit::FAILED }
 }
 
 #[cfg(test)]
