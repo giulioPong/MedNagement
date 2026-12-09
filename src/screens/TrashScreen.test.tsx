@@ -61,3 +61,40 @@ describe("TrashScreen: eliminazione definitiva", () => {
     expect((await api.listTrash()).patients.map((p) => p.id).sort()).toEqual(["p8", "p9"]);
   });
 });
+
+describe("TrashScreen: ripristino con codice fiscale già usato", () => {
+  // De Luca Maria Grazia è nel cestino (p9) con lo stesso codice fiscale della scheda attiva p2
+  it("indica la scheda attiva che lo usa e permette di ripristinare senza", async () => {
+    const user = userEvent.setup();
+    const onOpenPatient = vi.fn();
+    render(<TrashScreen onOpenPatient={onOpenPatient} />);
+    const row = (await screen.findByText("De Luca Maria Grazia")).closest("li") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "Ripristina" }));
+
+    const conflict = (await screen.findByText(/ora è nella scheda attiva di/)).closest(".conflict") as HTMLElement;
+    expect(conflict.getAttribute("role")).toBe("alert");
+    expect(within(conflict).getByText("De Luca Maria Grazia")).toBeTruthy(); // il nome dell'altra scheda
+    expect((await api.listTrash()).patients.map((p) => p.id)).toContain("p9"); // nulla ripristinato
+
+    await user.click(within(conflict).getByRole("button", { name: "Apri la scheda attiva" }));
+    expect(onOpenPatient).toHaveBeenCalledWith("p2");
+
+    await user.click(within(conflict).getByRole("button", { name: "Ripristina senza codice fiscale" }));
+    expect(await screen.findByText(/ripristinata.*, senza codice fiscale\./)).toBeTruthy();
+    expect(screen.queryByText(/ora è nella scheda attiva di/)).toBeNull();
+    expect((await api.listTrash()).patients.map((p) => p.id)).toEqual(["p8"]);
+    expect((await api.getPatient("p9")).fiscalCode).toBeNull();
+    expect((await api.getPatient("p2")).fiscalCode).toBe("DLCMGR72S42F839K"); // l'altra scheda non si tocca
+  });
+
+  it("Annulla chiude l'avviso senza ripristinare", async () => {
+    const user = userEvent.setup();
+    render(<TrashScreen onOpenPatient={() => {}} />);
+    const row = (await screen.findByText("De Luca Maria Grazia")).closest("li") as HTMLElement;
+    await user.click(within(row).getByRole("button", { name: "Ripristina" }));
+    const conflict = (await screen.findByText(/ora è nella scheda attiva di/)).closest(".conflict") as HTMLElement;
+    await user.click(within(conflict).getByRole("button", { name: "Annulla" }));
+    expect(screen.queryByText(/ora è nella scheda attiva di/)).toBeNull();
+    expect((await api.listTrash()).patients.map((p) => p.id).sort()).toEqual(["p8", "p9"]);
+  });
+});

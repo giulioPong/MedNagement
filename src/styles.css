@@ -769,6 +769,12 @@ input.search {
   margin-bottom: 0;
 }
 
+.home-title {
+  margin: 0;
+  font: inherit;
+  letter-spacing: normal;
+}
+
 .empty {
   margin-top: 1.25rem;
 }

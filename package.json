@@ -12,7 +12,8 @@
     "tauri": "tauri",
     "gen:types": "node scripts/gen-types.mjs",
     "check:types": "node scripts/gen-types.mjs --check",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "decode-stack": "node scripts/decode-stack.mjs"
   },
   "dependencies": {
     "@fontsource/atkinson-hyperlegible": "^5.3.0",

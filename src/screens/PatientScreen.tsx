@@ -174,6 +174,8 @@ export function PatientScreen(props: {
             tabIndex={tab === t.id ? 0 : -1}
             className={tab === t.id ? "patient-tab on" : "patient-tab"}
             onClick={() => void chooseTab(t.id)}
+            // il contatore attaccato al nome si leggerebbe "Documenti0"
+            aria-label={t.id === "documents" ? `${t.label}, ${docs.length === 1 ? "1 documento" : `${docs.length} documenti`}` : undefined}
           >
             {t.label}
             {t.id === "documents" && <span className="count">{docs.length}</span>}
