@@ -274,10 +274,10 @@ impl AppCore {
     /// Scarica in CHIARO un solo documento nel percorso scelto (fuori dal vault, file nuovo).
     pub fn export_document(&self, id: &str, dest: &Path) -> Res<u64> {
         let _op = self.begin_op();
-        let (keys, _) = self.op_session()?;
+        let (keys, epoch) = self.op_session()?;
         check_plain_dest(self.data_dir(), dest)?;
         let db = self.heavy_db(&keys)?;
-        Ok(self.storage.export_document(&db, &keys, id, dest)?)
+        Ok(self.storage.export_document(&db, &keys, id, dest, &|| self.still_current(epoch))?)
     }
 
     /// Esporta in CHIARO. La destinazione deve essere un `.zip` in una cartella esistente e

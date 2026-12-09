@@ -31,7 +31,7 @@ hmac = "0.12"
 zeroize = "1"
 rand = "0.8"
 rusqlite = { version = "0.32", features = ["bundled-sqlcipher-vendored-openssl", "backup"] }
-zip = { version = "0.6", default-features = false, features = ["deflate"] }
+zip = { version = "9", default-features = false, features = ["deflate"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"
 tracing = "0.1"

@@ -1,0 +1,13 @@
+# Avvisi di `cargo audit` accettati consapevolmente: ognuno con il motivo e quando rivederlo.
+# `scripts/release.ps1` blocca la release su ogni altra vulnerabilità nota.
+
+[advisories]
+ignore = [
+    # RUSTSEC-2026-0459 (SQLite < 3.54: pagina di cache non inizializzata con un `-wal` di
+    # dimensione di pagina diversa). Nessuna correzione disponibile per noi: anche
+    # libsqlite3-sys 0.39 con `bundled-sqlcipher` incorpora SQLite 3.53.4. Serve che chi
+    # attacca scriva sia il database sia il suo `-wal` nella cartella dei dati: chi può farlo
+    # ha già il controllo della macchina. Il ripristino da backup prende solo il file del
+    # database, mai un `-wal`. Da rivedere quando sqlcipher-src incorporerà SQLite >= 3.54.
+    "RUSTSEC-2026-0459",
+]

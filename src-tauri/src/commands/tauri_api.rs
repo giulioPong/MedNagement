@@ -749,6 +749,11 @@ pub async fn export_archive_zip(core: Core<'_>, password: String, dest_path: Str
     blocking("export_archive_zip", move || core.export_archive_zip(&password, Path::new(&dest_path))).await
 }
 
+/// Variabile d'ambiente con il percorso del disinstallatore (vedi `uninstall_app`).
+const UNINSTALLER_ENV: &str = "MEDNAGEMENT_UNINSTALLER";
+/// Attende la chiusura dell'app, poi avvia il disinstallatore letto da `UNINSTALLER_ENV`.
+const UNINSTALL_SCRIPT: &str = "Start-Sleep -Seconds 2; Start-Process -FilePath $env:MEDNAGEMENT_UNINSTALLER";
+
 /// Chiude l'archivio come per un aggiornamento e avvia il disinstallatore di Windows, poi
 /// esce. Con `deleteData` (serve la password) il disinstallatore cancella anche la cartella
 /// dei dati; altrimenti la lascia dov'è.
@@ -776,9 +781,18 @@ pub async fn uninstall_app(app: AppHandle, core: Core<'_>, delete_data: bool, pa
         Err(e) => tracing::warn!(code = ?e.code, "chiusura per disinstallazione incompleta"),
     }
     // il disinstallatore parte un paio di secondi dopo, quando l'app è già chiusa (altrimenti
-    // chiederebbe di chiuderla)
-    let mut cmd = std::process::Command::new("cmd.exe");
-    cmd.arg("/C").arg(format!("ping -n 3 127.0.0.1 >NUL & start \"\" \"{}\"", uninstaller.display()));
+    // chiederebbe di chiuderla). Il percorso passa in una variabile d'ambiente, mai dentro il
+    // testo del comando: niente `cmd.exe`, che espanderebbe i `%…%` anche tra virgolette.
+    let system_root = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+    let mut cmd = std::process::Command::new(system_root.join(r"System32\WindowsPowerShell1.0\powershell.exe"));
+    cmd.env(UNINSTALLER_ENV, &uninstaller).args([
+        "-NoProfile",
+        "-NonInteractive",
+        "-WindowStyle",
+        "Hidden",
+        "-Command",
+        UNINSTALL_SCRIPT,
+    ]);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

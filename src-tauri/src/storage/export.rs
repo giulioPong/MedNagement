@@ -75,6 +75,8 @@ pub(super) fn compression_for(name: &str) -> CompressionMethod {
 }
 
 /// Scheda del paziente in testa allo ZIP: leggibile e strutturata.
+/// Ogni quanti byte in chiaro l'export di un singolo documento ricontrolla la sessione.
+const EXPORT_CHECK_EVERY: u64 = 8 * 1024 * 1024;
 const RECORD_TXT: &str = "00_Scheda_paziente.txt";
 const RECORD_JSON: &str = "00_Scheda_paziente.json";
 
@@ -348,7 +350,7 @@ impl Storage {
     /// Scrive in chiaro un solo documento in `dest` (che non deve esistere): decifra in
     /// streaming in `dest.part`, verifica dimensione e SHA-256 contro il DB, poi rinomina.
     /// Registra EXPORT_ZIP sul documento con `single_file=1`. Restituisce i byte scritti.
-    pub fn export_document(&self, db: &Db, keys: &Keys, doc_id: &str, dest: &Path) -> Result<u64> {
+    pub fn export_document(&self, db: &Db, keys: &Keys, doc_id: &str, dest: &Path, proceed: &dyn Fn() -> bool) -> Result<u64> {
         if dest.exists() {
             return Err(StorageError::DestinationExists);
         }
@@ -361,13 +363,28 @@ impl Storage {
         part_name.push(".part");
         let part = PathBuf::from(part_name);
 
-        struct Tee<W: Write> {
+        // ogni `EXPORT_CHECK_EVERY` byte si ricontrolla `proceed()`: un blocco dell'archivio
+        // ferma la decifratura e il file parziale si toglie
+        struct Tee<'a, W: Write> {
             out: W,
             hasher: Sha256,
             len: u64,
+            next_check: u64,
+            proceed: &'a dyn Fn() -> bool,
+            stopped: bool,
         }
-        impl<W: Write> Write for Tee<W> {
+        impl<W: Write> Write for Tee<'_, W> {
             fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+                if self.stopped {
+                    return Err(io::Error::other("archivio bloccato"));
+                }
+                if self.len >= self.next_check {
+                    self.next_check = self.len + EXPORT_CHECK_EVERY;
+                    if !(self.proceed)() {
+                        self.stopped = true;
+                        return Err(io::Error::other("archivio bloccato"));
+                    }
+                }
                 let n = self.out.write(data)?;
                 self.hasher.update(&data[..n]);
                 self.len += n as u64;
@@ -380,14 +397,21 @@ impl Storage {
 
         let result = (|| -> Result<u64> {
             let file = OpenOptions::new().write(true).create_new(true).open(&part)?;
-            let mut tee = Tee { out: BufWriter::new(file), hasher: Sha256::new(), len: 0 };
-            crypto::decrypt_stream(keys.files_key(), &rec.id, BufReader::new(File::open(self.enc_path(&rec.id))?), &mut tee)?;
+            let mut tee = Tee { out: BufWriter::new(file), hasher: Sha256::new(), len: 0, next_check: 0, proceed, stopped: false };
+            let r = crypto::decrypt_stream(keys.files_key(), &rec.id, BufReader::new(File::open(self.enc_path(&rec.id))?), &mut tee);
+            if tee.stopped {
+                return Err(StorageError::Cancelled);
+            }
+            r?;
             if tee.len != rec.size_bytes || hex(&tee.hasher.finalize()) != rec.sha256 {
                 return Err(StorageError::IntegrityMismatch(rec.id.clone()));
             }
             let file = tee.out.into_inner().map_err(|e| e.into_error())?;
             file.sync_all()?;
             drop(file);
+            if !proceed() {
+                return Err(StorageError::Cancelled);
+            }
             rename_no_clobber(&part, dest)?;
             Ok(rec.size_bytes)
         })();

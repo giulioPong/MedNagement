@@ -1,15 +1,21 @@
 // Eliminazione definitiva dal cestino: l'unica azione che distrugge documenti clinici.
 // Con l'API simulata (`api/mock.ts`): nel cestino ci sono le schede di De Luca e di Gallo.
+// Lo stato del mock vive nel modulo: ogni test reimporta API e schermata da zero, così
+// l'esito di un test non dipende da cosa ha eliminato (o non fatto in tempo) il precedente.
 
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeAll, describe, expect, it } from "vitest";
-import { api } from "../api/commands";
-import { TrashScreen } from "./TrashScreen";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const PASSWORD = "prova prova 123"; // password dell'archivio simulato
 
-beforeAll(async () => {
+let api: typeof import("../api/commands").api;
+let TrashScreen: typeof import("./TrashScreen").TrashScreen;
+
+beforeEach(async () => {
+  vi.resetModules();
+  ({ api } = await import("../api/commands"));
+  ({ TrashScreen } = await import("./TrashScreen"));
   await api.unlock(PASSWORD);
 });
 
@@ -33,7 +39,7 @@ describe("TrashScreen: eliminazione definitiva", () => {
     await user.click(confirm);
     expect((await within(dialog).findByRole("alert")).textContent).toBe("La password non è corretta.");
     expect(password.getAttribute("aria-invalid")).toBe("true");
-    expect((password as HTMLInputElement).value).toBe(""); // il campo si svuota
+    await waitFor(() => expect((password as HTMLInputElement).value).toBe("")); // il campo si svuota
     expect((await api.listTrash()).patients.map((p) => p.id)).toContain("p8");
 
     // password giusta: la scheda (e il suo documento) sparisce dal cestino
@@ -52,6 +58,6 @@ describe("TrashScreen: eliminazione definitiva", () => {
     await user.click(await screen.findByRole("button", { name: "Elimina definitivamente la scheda di De Luca Maria Grazia" }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Annulla" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect((await api.listTrash()).patients.map((p) => p.id)).toEqual(["p9"]);
+    expect((await api.listTrash()).patients.map((p) => p.id).sort()).toEqual(["p8", "p9"]);
   });
 });

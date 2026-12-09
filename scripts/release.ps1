@@ -4,13 +4,15 @@
 
 .DESCRIPTION
   1. Controlla che la versione coincida in tauri.conf.json, Cargo.toml e package.json.
-  2. Rigenera THIRD-PARTY-NOTICES.txt (incluso nell'installer).
-  3. Chiede la password della chiave privata (non viene salvata: vale solo per questo processo).
-  4. Esegue `npm run tauri build`, che firma l'installer con la chiave privata.
-  5. Scrive latest.json accanto all'installer, con la firma e l'indirizzo su GitHub Releases.
-  6. Raccoglie le source map del frontend (sourcemaps/, fuori dall'installer) in uno ZIP accanto
+  2. Controlla le dipendenze Rust con `cargo audit` (vulnerabilità note in Cargo.lock): se ce
+     n'è una la release si ferma. Serve `cargo install cargo-audit --locked`.
+  3. Rigenera THIRD-PARTY-NOTICES.txt (incluso nell'installer).
+  4. Chiede la password della chiave privata (non viene salvata: vale solo per questo processo).
+  5. Esegue `npm run tauri build`, che firma l'installer con la chiave privata.
+  6. Scrive latest.json accanto all'installer, con la firma e l'indirizzo su GitHub Releases.
+  7. Raccoglie le source map del frontend (sourcemaps/, fuori dall'installer) in uno ZIP accanto
      all'installer: servono a decodificare gli stack degli errori nei log esportati.
-  7. Solo con -Publish: crea la release vX.Y.Z su GitHub con installer, latest.json e source map.
+  8. Solo con -Publish: crea la release vX.Y.Z su GitHub con installer, latest.json e source map.
 
   Le note di rilascio finiscono in latest.json (pubblico): niente nomi di persone o dello studio.
 
@@ -44,6 +46,20 @@ if (git status --porcelain) {
   Write-Warning "Ci sono modifiche non committate: la release non corrisponderà a un commit preciso."
 }
 Write-Host "Release MedNagement $version" -ForegroundColor Cyan
+
+# ── vulnerabilità note nelle dipendenze Rust (SQLCipher, Tauri, crittografia...) ──
+# Obbligatorio: senza cargo-audit la release non parte. Un avviso da accettare consapevolmente
+# va in src-tauri\.cargoudit.toml ([advisories] ignore = ["RUSTSEC-..."]) con il motivo.
+if (-not (Get-Command cargo-audit -ErrorAction SilentlyContinue)) {
+  throw "cargo-audit non trovato: installalo con 'cargo install cargo-audit --locked'."
+}
+Push-Location "src-tauri"
+try {
+  cargo audit
+  if ($LASTEXITCODE -ne 0) { throw "cargo audit ha trovato vulnerabilità note nelle dipendenze: aggiornale (cargo update) prima della release." }
+} finally {
+  Pop-Location
+}
 
 # avvisi di terze parti aggiornati alle dipendenze di questa build (finiscono nell'installer)
 node scripts/third-party-notices.mjs

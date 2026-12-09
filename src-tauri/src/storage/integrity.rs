@@ -52,15 +52,20 @@ struct HashSink<'a> {
 
 impl Write for HashSink<'_> {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
-        self.hasher.update(data);
-        self.len += data.len() as u64;
+        // il controllo viene PRIMA di contare i byte, e l'errore non è `Interrupted`:
+        // `write_all` riproverebbe con gli stessi dati, contandoli due volte e ignorando lo stop
+        if self.stopped {
+            return Err(io::Error::other("archivio bloccato"));
+        }
         if self.len >= self.next_check {
             self.next_check = self.len + CHECK_EVERY;
             if !(self.proceed)() {
                 self.stopped = true;
-                return Err(io::Error::new(io::ErrorKind::Interrupted, "archivio bloccato"));
+                return Err(io::Error::other("archivio bloccato"));
             }
         }
+        self.hasher.update(data);
+        self.len += data.len() as u64;
         Ok(data.len())
     }
     fn flush(&mut self) -> io::Result<()> {
@@ -74,6 +79,7 @@ fn hash_encrypted(keys: &Keys, doc_id: &str, path: &Path, proceed: &dyn Fn() -> 
     let f = BufReader::new(File::open(path)?);
     let mut sink = HashSink { hasher: Sha256::new(), len: 0, next_check: CHECK_EVERY, proceed, stopped: false };
     match crypto::decrypt_stream(keys.files_key(), doc_id, f, &mut sink) {
+        Ok(_) if sink.stopped => Ok(None),
         Ok(_) => Ok(Some((sink.hasher.finalize().into(), sink.len))),
         Err(_) if sink.stopped => Ok(None),
         Err(e) => Err(e.into()),
@@ -202,7 +208,10 @@ impl Storage {
     /// Rimette nell'archivio un file in quarantena, come documento di `patient_id`. Il file
     /// si decifra per intero (deve essere autentico) per ricavare dimensione e SHA-256, poi
     /// torna nella cartella principale con il suo id e la riga si aggiunge al DB con audit
-    /// `UPLOAD_FILE` e `from_quarantine=1`. Restituisce l'id del documento.
+    /// `UPLOAD_FILE` e `from_quarantine=1`. Restituisce l'id del documento. Se `proceed()`
+    /// diventa falso (archivio bloccato) prima dello spostamento, il file resta in quarantena
+    /// e la risposta è `Cancelled`.
+    #[allow(clippy::too_many_arguments)]
     pub fn restore_quarantined(
         &self,
         db: &Db,
@@ -212,6 +221,7 @@ impl Storage {
         original_filename: &str,
         mime_type: &str,
         category_tag: &str,
+        proceed: &dyn Fn() -> bool,
     ) -> Result<String> {
         if !CATEGORY_TAGS.contains(&category_tag) {
             return Err(StorageError::InvalidInput("categoria non valida"));
@@ -223,8 +233,12 @@ impl Storage {
         if db.get_document(&id).is_ok() {
             return Err(StorageError::InvalidInput("esiste già un documento con questo identificativo"));
         }
-        let (sha256, size_bytes) = hash_encrypted(keys, &id, &path, &|| true)?.ok_or(StorageError::Cancelled)?;
+        let (sha256, size_bytes) = hash_encrypted(keys, &id, &path, proceed)?.ok_or(StorageError::Cancelled)?;
         let _guard = self.read_lock();
+        // archivio bloccato durante la decifratura (o subito dopo): non si tocca nulla
+        if !proceed() {
+            return Err(StorageError::Cancelled);
+        }
         let dest = self.enc_path(&id);
         rename_no_clobber(&path, &dest)?;
         sync_dir(&self.root)?;

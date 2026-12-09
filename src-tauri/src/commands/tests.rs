@@ -1978,7 +1978,7 @@ fn copia_completa_dell_archivio_e_segnale_di_disinstallazione() {
     let r = c.export_archive_zip(PW, &dest).unwrap();
     assert!(r.files >= 5 && r.bytes > 4000, "{r:?}");
     let mut z = zip::ZipArchive::new(File::open(&dest).unwrap()).unwrap();
-    let names: Vec<String> = (0..z.len()).map(|i| z.by_index(i).unwrap().name().to_string()).collect();
+    let names: Vec<String> = (0..z.len()).map(|i| z.by_index(i).unwrap().name().unwrap().to_string()).collect();
     for want in ["LEGGIMI.txt", "gestionale.db", "vault/vault.meta", "vault/vault.recovery"] {
         assert!(names.iter().any(|n| n == want), "manca {want}: {names:?}");
     }
@@ -1996,7 +1996,7 @@ fn copia_completa_dell_archivio_e_segnale_di_disinstallazione() {
     let restored = tmpdir();
     for i in 0..z.len() {
         let mut e = z.by_index(i).unwrap();
-        let target = restored.join(e.name());
+        let target = restored.join(e.name().unwrap().as_ref());
         fs::create_dir_all(target.parent().unwrap()).unwrap();
         let mut buf = Vec::new();
         e.read_to_end(&mut buf).unwrap();
