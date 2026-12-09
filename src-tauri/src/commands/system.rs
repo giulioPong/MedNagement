@@ -174,7 +174,7 @@ impl AppCore {
     /// estensione si aggiunge quella riconosciuta dal contenuto.
     pub fn restore_quarantined(&self, name: &str, patient_id: &str, filename: &str, category: &str) -> Res<String> {
         let _op = self.begin_op();
-        let (keys, _) = self.op_session()?;
+        let (keys, epoch) = self.op_session()?;
         let filename = filename.trim();
         if filename.is_empty() {
             return Err(CommandError::invalid("Scrivi un nome per il documento."));
@@ -188,7 +188,9 @@ impl AppCore {
         }
         let mime = mime_for(&filename);
         let db = self.heavy_db(&keys)?;
-        Ok(self.storage.restore_quarantined(&db, &keys, name, patient_id, &filename, mime, category)?)
+        Ok(self.storage.restore_quarantined(&db, &keys, name, patient_id, &filename, mime, category, &|| {
+            self.still_current(epoch)
+        })?)
     }
 
     /// ZIP dei log diagnostici (senza dati dei pazienti) per l'assistenza.

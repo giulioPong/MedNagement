@@ -35,7 +35,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{RwLock, RwLockReadGuard, TryLockError};
 use std::time::Duration;
 use zeroize::Zeroizing;
-use zip::{write::FileOptions, CompressionMethod, ZipWriter};
+use zip::{write::SimpleFileOptions as FileOptions, CompressionMethod, ZipWriter};
 
 mod error;
 mod fsutil;

@@ -233,7 +233,7 @@ fn read_zip(path: &Path) -> Vec<(String, Vec<u8>, CompressionMethod)> {
             let mut f = z.by_index(i).unwrap();
             let mut buf = Vec::new();
             f.read_to_end(&mut buf).unwrap();
-            (f.name().to_string(), buf, f.compression())
+            (f.name().unwrap().to_string(), buf, f.compression())
         })
         .collect()
 }
@@ -692,5 +692,71 @@ fn recupero_anche_con_vault_meta_perso_e_pulizia_dei_residui() {
     st.unlock(PW).unwrap();
     assert!(!st.recovery_bak().exists());
     assert!(files_in(st.root()).iter().all(|n| !n.ends_with(".tmp")));
+    fs::remove_dir_all(dir).ok();
+}
+
+/// `proceed()` che risponde sì le prime `n` volte, poi no (l'archivio si blocca a metà).
+fn proceed_for(n: u32) -> impl Fn() -> bool {
+    let calls = std::cell::Cell::new(0u32);
+    move || {
+        calls.set(calls.get() + 1);
+        calls.get() <= n
+    }
+}
+
+#[test]
+fn verifica_interrotta_a_meta_file_non_segnala_alterazioni() {
+    let (dir, st, db, keys) = setup();
+    let pid = db.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    up(&st, &db, &keys, &pid, "grande.bin", "Altro", &data(9 * 1024 * 1024));
+    // sì al controllo prima del file, no a quello a 8 MiB: bloccato a metà file
+    let rep = st.verify_all_checked(&db, &keys, &proceed_for(1), &mut |_, _| {}).unwrap();
+    assert!(rep.interrupted);
+    assert!(rep.problems.is_empty(), "un blocco non è un documento alterato: {:?}", rep.problems);
+    // senza blocco il file risulta integro
+    let rep = st.verify_all_checked(&db, &keys, &|| true, &mut |_, _| {}).unwrap();
+    assert!(!rep.interrupted && rep.problems.is_empty() && rep.checked == 1);
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn ripristino_dalla_quarantena_si_ferma_se_l_archivio_si_blocca() {
+    let (dir, st, db, keys) = setup();
+    let pid = db.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let id = new_uuid();
+    let name = format!("{id}.enc");
+    fs::create_dir_all(st.quarantine_dir()).unwrap();
+    let out = fs::File::create(st.quarantine_dir().join(&name)).unwrap();
+    crate::crypto::encrypt_stream(keys.files_key(), &id, Cursor::new(data(9 * 1024 * 1024)), out).unwrap();
+
+    for n in [0, 1] {
+        // la decifratura chiede a 8 MiB, poi c'è il controllo prima dello spostamento:
+        // n=0 bloccato durante la decifratura, n=1 subito prima dello spostamento
+        let r = st.restore_quarantined(&db, &keys, &name, &pid, "lastra.bin", "application/octet-stream", "Altro", &proceed_for(n));
+        assert!(matches!(r, Err(StorageError::Cancelled)), "n={n}: {r:?}");
+        assert!(st.quarantine_dir().join(&name).exists(), "il file resta in quarantena");
+        assert!(!st.enc_path(&id).exists());
+        assert!(db.get_document(&id).is_err());
+    }
+    assert_eq!(st.restore_quarantined(&db, &keys, &name, &pid, "lastra.bin", "application/octet-stream", "Altro", &|| true).unwrap(), id);
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn export_di_un_documento_si_ferma_se_l_archivio_si_blocca() {
+    let (dir, st, db, keys) = setup();
+    let pid = db.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let id = up(&st, &db, &keys, &pid, "grande.bin", "Altro", &data(9 * 1024 * 1024));
+    let out = dir.join("out");
+    fs::create_dir_all(&out).unwrap();
+    let dest = out.join("grande.bin");
+    for n in [1, 2] {
+        // controlli a 0 e 8 MiB, poi prima della consegna: n=1 bloccato a metà decifratura,
+        // n=2 a file completo ma non ancora consegnato
+        let r = st.export_document(&db, &keys, &id, &dest, &proceed_for(n));
+        assert!(matches!(r, Err(StorageError::Cancelled)), "n={n}: {r:?}");
+        assert!(files_in(&out).is_empty(), "nessun file in chiaro, nemmeno .part: {:?}", files_in(&out));
+    }
+    assert_eq!(st.export_document(&db, &keys, &id, &dest, &|| true).unwrap(), 9 * 1024 * 1024);
     fs::remove_dir_all(dir).ok();
 }
