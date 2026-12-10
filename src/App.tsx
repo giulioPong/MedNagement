@@ -25,11 +25,11 @@ type View =
   | { kind: "import" }
   | { kind: "settings" };
 
-type Section = "patients" | "stats" | "trash" | "settings";
+type Section = "patients" | "trash" | "stats" | "settings";
 const SECTIONS: { id: Section; label: string }[] = [
   { id: "patients", label: "Pazienti" },
-  { id: "stats", label: "Statistiche" },
   { id: "trash", label: "Cestino" },
+  { id: "stats", label: "Statistiche" },
   { id: "settings", label: "Impostazioni" },
 ];
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { errorMessage } from "../api/client";
 import { api } from "../api/commands";
 import type { MonthCount, StatsReport } from "../api/types";
@@ -82,57 +82,59 @@ function MonthlyBars({ id, title, series, unit }: { id: string; title: string; s
   );
 }
 
-/** Spazio dell'archivio rispetto allo spazio libero sul disco del backup. */
-function Space({ s }: { s: StatsReport }) {
-  const used = s.archiveBytes + s.trashBytes;
-  const archive = (
-    <>
-      L'archivio occupa <strong>{formatBytes(s.archiveBytes)}</strong>
-      {s.trashBytes > 0 && <> (più {formatBytes(s.trashBytes)} nel cestino)</>}
-    </>
-  );
-  if (!s.backupConfigured) {
-    return (
-      <p>
-        {archive}. Il backup notturno non è attivo: attivalo in Impostazioni per vedere quanto spazio resta sul disco del backup.
-      </p>
-    );
-  }
-  if (s.backupFreeBytes === null) {
-    return (
-      <p>
-        {archive}. Il disco del backup non è raggiungibile: collegalo per vedere quanto spazio resta.
-      </p>
-    );
-  }
-  const free = s.backupFreeBytes;
-  const share = used + free > 0 ? (used / (used + free)) * 100 : 0;
+/** Scheda numerica in alto: titolo e righe etichetta → valore. */
+function Card({ id, title, rows, children }: { id: string; title: string; rows: [string, string][]; children?: ReactNode }) {
   return (
-    <>
-      <p>
-        {archive}, sul disco del backup restano <strong>{formatBytes(free)}</strong>.
-      </p>
-      <div
-        className="space-meter"
-        role="img"
-        aria-label={`Archivio ${formatBytes(used)}, spazio libero sul disco del backup ${formatBytes(free)}`}
-      >
-        <span className="space-used" style={{ width: `${Math.max(share, used > 0 ? 1 : 0)}%` }} />
-      </div>
-      <p className="space-legend" aria-hidden="true">
-        <span>
-          <span className="swatch used" /> Archivio e cestino
-        </span>
-        <span>
-          <span className="swatch free" /> Libero sul disco del backup
-        </span>
-      </p>
-      {free < used && (
-        <p className="callout warning">
-          Sul disco del backup c'è meno spazio libero di quanto occupa l'archivio: valuta un disco più grande.
-        </p>
-      )}
-    </>
+    <section className="stats-card" aria-labelledby={id}>
+      <h2 id={id}>{title}</h2>
+      <dl className="stats-rows">
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>{value}</dd>
+          </div>
+        ))}
+      </dl>
+      {children}
+    </section>
+  );
+}
+
+/** "Spazio e backup": archivio e cestino rispetto allo spazio libero sul disco del backup. */
+function SpaceCard({ s }: { s: StatsReport }) {
+  const used = s.archiveBytes + s.trashBytes;
+  const free = s.backupFreeBytes;
+  const rows: [string, string][] = [
+    ["Archivio", formatBytes(s.archiveBytes)],
+    ["Cestino", formatBytes(s.trashBytes)],
+    ["Libero sul disco del backup", free === null ? "—" : formatBytes(free)],
+  ];
+  let note;
+  if (!s.backupConfigured) {
+    note = <p className="stats-detail">Il backup notturno non è attivo: attivalo in Impostazioni per vedere quanto spazio resta sul disco del backup.</p>;
+  } else if (free === null) {
+    note = <p className="stats-detail">Il disco del backup non è raggiungibile: collegalo per vedere quanto spazio resta.</p>;
+  } else {
+    const share = used + free > 0 ? (used / (used + free)) * 100 : 0;
+    note = (
+      <>
+        <div
+          className="space-meter"
+          role="img"
+          aria-label={`L'archivio occupa ${formatBytes(used)} con il cestino, sul disco del backup restano ${formatBytes(free)}`}
+        >
+          <span className="space-used" style={{ width: `${Math.max(share, used > 0 ? 1 : 0)}%` }} />
+        </div>
+        {free < used && (
+          <p className="callout warning">Sul disco del backup c'è meno spazio libero di quanto occupa l'archivio: valuta un disco più grande.</p>
+        )}
+      </>
+    );
+  }
+  return (
+    <Card id="stats-space" title="Spazio e backup" rows={rows}>
+      {note}
+    </Card>
   );
 }
 
@@ -172,35 +174,38 @@ export function StatsScreen() {
     );
   }
 
-  const totals: { label: string; value: number; detail?: string }[] = [
-    { label: "Pazienti", value: stats.activePatients, detail: stats.trashedPatients > 0 ? `${plural(stats.trashedPatients, "scheda", "schede")} nel cestino` : undefined },
-    { label: "Documenti", value: stats.activeDocuments, detail: stats.trashedDocuments > 0 ? `${plural(stats.trashedDocuments, "documento", "documenti")} nel cestino` : undefined },
-    { label: "Richiami da fare", value: stats.pendingRecalls, detail: "scaduti da poco o entro 30 giorni" },
-  ];
-
+  const n = (v: number) => numberFmt.format(v);
   return (
     <section className="stats">
       <h1>Statistiche</h1>
       <p className="lead">Conteggi dell'archivio, calcolati su questo computer.</p>
 
-      <dl className="stats-totals">
-        {totals.map((t) => (
-          <div key={t.label} className="stats-card">
-            <dt>{t.label}</dt>
-            <dd className="stats-number">{numberFmt.format(t.value)}</dd>
-            {t.detail && <dd className="stats-detail">{t.detail}</dd>}
-          </div>
-        ))}
-      </dl>
-
-      <section className="stats-space" aria-labelledby="stats-space-title">
-        <h2 id="stats-space-title">Spazio</h2>
-        <Space s={stats} />
-      </section>
+      <div className="stats-cards">
+        <SpaceCard s={stats} />
+        <Card
+          id="stats-patients"
+          title="Pazienti"
+          rows={[
+            ["Attivi", n(stats.activePatients)],
+            ["Nel cestino", n(stats.trashedPatients)],
+          ]}
+        />
+        <Card
+          id="stats-docs"
+          title="Documenti e richiami"
+          rows={[
+            ["Documenti attivi", n(stats.activeDocuments)],
+            ["Documenti nel cestino", n(stats.trashedDocuments)],
+            ["Richiami da fare", n(stats.pendingRecalls)],
+          ]}
+        >
+          <p className="stats-detail">Richiami scaduti da poco o in arrivo entro 30 giorni, come nella pagina iniziale.</p>
+        </Card>
+      </div>
 
       <div className="stats-charts">
-        <MonthlyBars id="stats-new" title="Pazienti nuovi" series={stats.newPatientsByMonth} unit={["scheda nuova", "schede nuove"]} />
-        <MonthlyBars id="stats-visits" title="Visite" series={stats.visitsByMonth} unit={["visita", "visite"]} />
+        <MonthlyBars id="stats-new" title="Nuovi pazienti al mese" series={stats.newPatientsByMonth} unit={["scheda nuova", "schede nuove"]} />
+        <MonthlyBars id="stats-visits" title="Visite al mese" series={stats.visitsByMonth} unit={["visita", "visite"]} />
       </div>
       <p className="stats-note">Le visite sono le annotazioni del diario con un motivo; telefonate e appunti senza motivo non contano.</p>
     </section>

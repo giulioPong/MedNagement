@@ -1048,7 +1048,7 @@ fn categorie_uguali_a_quelle_del_frontend_e_codici_stabili() {
     sorted.sort();
     sorted.dedup();
     assert_eq!(sorted.len(), CATEGORY_TAGS.len(), "codici ripetuti");
-    for (tag, code) in [("Panoramica", 0), ("Endorale", 1), ("Scan 3D", 2), ("Consenso", 3), ("Preventivo", 4), ("Altro", 5), ("Foto", 6), ("Documenti cartacei", 7)] {
+    for (tag, code) in [("Panoramica", 0), ("Endorale", 1), ("Scan 3D", 2), ("Consenso", 3), ("Preventivo", 4), ("Altro", 5), ("Foto", 6), ("Documenti cartacei", 7), ("Certificato", 8), ("Referto", 9)] {
         assert_eq!(category_code(tag), Some(code), "il codice di {tag} è già nel registro: non si cambia");
     }
     assert_eq!(category_code("Inventata"), None);

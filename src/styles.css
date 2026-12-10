@@ -1769,41 +1769,14 @@ dialog.import-running[open] {
 
 /* ───── statistiche ───── */
 
-.stats-totals {
+.stats-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
   gap: 1rem;
-  margin: 1.5rem 0;
+  margin: 1.5rem 0 1rem;
 }
 
-.stats-card {
-  padding: 1rem 1.25rem;
-  border: 1px solid var(--linea);
-  border-radius: var(--raggio);
-  background: var(--superficie);
-}
-
-.stats-card dt {
-  color: var(--inchiostro-tenue);
-  font-weight: 700;
-}
-
-.stats-card dd {
-  margin: 0;
-}
-
-.stats-number {
-  font-size: 2.25rem;
-  font-weight: 700;
-  line-height: 1.15;
-  font-variant-numeric: tabular-nums;
-}
-
-.stats-detail {
-  color: var(--inchiostro-tenue);
-}
-
-.stats-space,
+.stats-card,
 .stats-chart {
   padding: 1rem 1.25rem;
   border: 1px solid var(--linea);
@@ -1811,16 +1784,52 @@ dialog.import-running[open] {
   background: var(--superficie);
 }
 
-.stats-space {
-  margin-bottom: 1rem;
+.stats-card h2 {
+  font-size: 1.15rem;
+  margin-bottom: 0.6rem;
 }
 
-.stats-space > p:last-child {
+.stats-rows {
+  margin: 0 0 0.75rem;
+}
+
+.stats-rows > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 0.3rem 0;
+  border-bottom: 1px solid var(--linea);
+}
+
+.stats-rows > div:last-child {
+  border-bottom: 0;
+}
+
+.stats-rows dt {
+  color: var(--inchiostro-tenue);
+}
+
+.stats-rows dd {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.stats-detail {
+  color: var(--inchiostro-tenue);
+  font-size: 0.95rem;
+}
+
+.stats-card > :last-child {
   margin-bottom: 0;
 }
 
 .space-meter {
-  height: 18px;
+  height: 14px;
+  margin-bottom: 0.75rem;
   border-radius: 999px;
   background: var(--sala-velo);
   border: 1px solid var(--linea);
@@ -1831,32 +1840,6 @@ dialog.import-running[open] {
   display: block;
   height: 100%;
   background: var(--accent-primary);
-}
-
-.space-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.4rem 1.5rem;
-  margin: 0.5rem 0 1rem;
-  color: var(--inchiostro-tenue);
-}
-
-.swatch {
-  display: inline-block;
-  width: 0.9rem;
-  height: 0.9rem;
-  margin-right: 0.3rem;
-  vertical-align: -0.1rem;
-  border-radius: 3px;
-  border: 1px solid var(--linea);
-}
-
-.swatch.used {
-  background: var(--accent-primary);
-}
-
-.swatch.free {
-  background: var(--sala-velo);
 }
 
 .stats-charts {
@@ -1930,8 +1913,7 @@ dialog.import-running[open] {
 
 @media print {
   .bar,
-  .space-used,
-  .swatch.used {
+  .space-used {
     print-color-adjust: exact;
   }
 }
