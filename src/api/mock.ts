@@ -6,7 +6,7 @@
 // archivio da creare, `?audit` simula il registro alterato.
 
 import type { ArgsOf, Command, RetOf } from "./commandMap";
-import type { ClinicalSummary, CommandError, DocumentInfo, NoteInput, Patient, PatientNote, Preferences, PrintTemplates, RestoreReport, ToothCondition } from "./types";
+import type { ClinicalSummary, CommandError, DocumentInfo, Guardian, GuardianInput, NoteInput, Patient, PatientNote, Preferences, PrintTemplates, RestoreReport, ToothCondition } from "./types";
 import { isTooth } from "../teeth";
 import { lastVisitOf } from "../components/ClinicalSummaryLine";
 
@@ -20,11 +20,11 @@ const emptyAnamnesis = (): Patient["anamnesis"] => ({ allergies: "", conditions:
 /** Il riassunto si calcola a ogni lettura, come in Rust. */
 type MockPatient = Omit<Patient, "summary">;
 const patients: MockPatient[] = [
-  { id: "p1", firstName: "Mario", lastName: "Rossi", birthDate: "1958-03-14", fiscalCode: "RSSMRA58C14H501X", createdAt: now, updatedAt: now, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
-  { id: "p2", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", createdAt: now, updatedAt: now, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
-  { id: "p3", firstName: "Giovanni", lastName: "Esposito", birthDate: "1990-06-21", fiscalCode: null, createdAt: now, updatedAt: now, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
-  { id: "p4", firstName: "Francesca", lastName: "Romano", birthDate: "2011-01-30", fiscalCode: null, createdAt: now, updatedAt: now, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
-  { id: "p5", firstName: "Luca", lastName: "Rossini", birthDate: "1985-09-09", fiscalCode: null, createdAt: now, updatedAt: now, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
+  { id: "p1", firstName: "Mario", lastName: "Rossi", birthDate: "1958-03-14", fiscalCode: "RSSMRA58C14H501X", createdAt: now, updatedAt: now, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, guardian: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
+  { id: "p2", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", createdAt: now, updatedAt: now, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, guardian: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
+  { id: "p3", firstName: "Giovanni", lastName: "Esposito", birthDate: "1990-06-21", fiscalCode: null, createdAt: now, updatedAt: now, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, guardian: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
+  { id: "p4", firstName: "Francesca", lastName: "Romano", birthDate: "2011-01-30", fiscalCode: null, createdAt: now, updatedAt: now, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, guardian: { role: "genitore", name: "Romano Paola", fiscalCode: null, phone: "+39 347 765 4321", email: null }, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
+  { id: "p5", firstName: "Luca", lastName: "Rossini", birthDate: "1985-09-09", fiscalCode: null, createdAt: now, updatedAt: now, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, guardian: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
 ];
 
 const doc = (id: string, patientId: string, name: string, mime: string, tag: DocumentInfo["categoryTag"], size: number, date: string): DocumentInfo => ({
@@ -49,6 +49,21 @@ function birthFields(a: Record<string, unknown>): Pick<Patient, "sex" | "birthPl
   if (code && !/^[A-Z]\d{3}$/.test(code)) fail("INVALID_INPUT", "Codice catastale del luogo di nascita non valido (es. H501).");
   const place = String(a.birthPlace ?? "").replace(/\s+/g, " ").trim();
   return { sex: (sex || null) as Patient["sex"], birthPlace: place || null, birthPlaceCode: code || null };
+}
+
+/** Genitore o tutore come lo normalizza Rust (`normalize_guardian`). */
+function guardianOf(g: GuardianInput | null): Guardian | null {
+  if (!g) return null;
+  const name = g.name.replace(/\s+/g, " ").trim();
+  const fiscalCode = (g.fiscalCode ?? "").replace(/\s+/g, "").toUpperCase() || null;
+  const phone = g.phone?.trim() || null;
+  const email = g.email?.trim() || null;
+  if (!name) {
+    if (fiscalCode || phone || email) fail("INVALID_INPUT", "Dato non valido: indica cognome e nome del genitore o tutore.");
+    return null;
+  }
+  if (fiscalCode && !/^[A-Z0-9]{16}$/.test(fiscalCode)) fail("INVALID_INPUT", "Dato non valido: codice fiscale del genitore o tutore non valido.");
+  return { role: g.role, name, fiscalCode, phone, email };
 }
 
 // cestino simulato: quando è stata cestinata la scheda (e se i documenti erano andati con lei)
@@ -85,9 +100,9 @@ for (const [id, days] of [["p1", 400], ["p2", 120], ["p3", 30], ["p4", 5], ["p5"
 const trashedAt = new Map<string, string>();
 const withPatient = new Set<string>();
 // vecchia scheda di De Luca con lo stesso codice fiscale della scheda attiva p2: conflitto al ripristino
-patients.push({ id: "p9", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", createdAt: now, updatedAt: now, inTrash: true, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } });
+patients.push({ id: "p9", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", createdAt: now, updatedAt: now, inTrash: true, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, guardian: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } });
 trashedAt.set("p9", daysAgo(3));
-patients.push({ id: "p8", firstName: "Paolo", lastName: "Gallo", birthDate: "1949-07-07", fiscalCode: null, createdAt: now, updatedAt: now, inTrash: true, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } });
+patients.push({ id: "p8", firstName: "Paolo", lastName: "Gallo", birthDate: "1949-07-07", fiscalCode: null, createdAt: now, updatedAt: now, inTrash: true, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, guardian: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } });
 trashedAt.set("p8", daysAgo(12));
 documents.push(doc("d8", "p8", "Panoramica 2019.jpg", "image/jpeg", "Panoramica", 2_100_000, "2019-04-02T09:00:00Z"));
 documents[documents.length - 1].deletedAt = daysAgo(12);
@@ -158,7 +173,8 @@ function summaryOf(id: string): ClinicalSummary {
   const raw = (p?.anamnesis.allergies ?? "").replace(/\s+/g, " ").trim();
   const allergies = !raw ? null : raw.length > 60 ? `${raw.slice(0, 59).trimEnd()}…` : raw;
   const toTreat = (p?.chart ?? []).filter((t) => t.conditions.some((c) => c === "carie" || c === "da_estrarre")).map((t) => t.tooth);
-  return { allergies, toTreat: toTreat.sort((x, y) => x - y), ...lastVisitOf(notes.filter((n) => n.patientId === id)) };
+  const own = notes.filter((n) => n.patientId === id);
+  return { allergies, toTreat: toTreat.sort((x, y) => x - y), ...lastVisitOf(own), visits: own.length };
 }
 
 function findPatient(id: unknown) {
@@ -251,6 +267,7 @@ const handlers: MockHandlers = {
       phone: a.phone || null, email: a.email || null,
       address: a.address || null,
       ...birthFields(a),
+      guardian: guardianOf(a.guardian),
     };
     patients.push(p);
     return p.id;
@@ -263,6 +280,7 @@ const handlers: MockHandlers = {
       phone: a.phone || null, email: a.email || null,
       address: a.address || null,
       ...birthFields(a),
+      guardian: guardianOf(a.guardian),
     });
     return;
   },
@@ -466,7 +484,7 @@ const handlers: MockHandlers = {
     return { ...audit };
   },
   system_info: async (a) => {
-    return { appVersion: "0.3.1", schemaVersion: 10, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" };
+    return { appVersion: "0.3.1", schemaVersion: 11, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" };
   },
   verify_archive: async (a) => {
     const list = documents;

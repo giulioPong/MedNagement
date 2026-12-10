@@ -1489,6 +1489,7 @@ fn riassunto_clinico() {
     assert_eq!(s.to_treat, vec![38, 46], "solo carie e da estrarre, senza doppioni");
     assert_eq!(s.last_visit, Some(("2026-03-02".into(), "Otturazione 46".into())));
     assert_eq!(s.next_visit.as_deref(), Some("2026-09-01"));
+    assert_eq!(s.visits, 2);
     // una telefonata dopo la visita non toglie il richiamo; una visita a ridosso della data sì
     d.add_note(&p, &visit("2026-03-05", "", "Ha chiamato per spostare")).unwrap();
     let s = d.clinical_summary(&p).unwrap();
@@ -1535,4 +1536,35 @@ fn letture_coerenti_non_vedono_le_scritture_di_un_altra_connessione() {
     assert!(b.read_consistent(|b| b.log_audit("VIEW_PATIENT", Some(&pid), None)).is_err(), "niente scritture dentro");
     drop((a, b));
     std::fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn genitore_o_tutore() {
+    let d = db();
+    let base = PatientFields::new("Luca", "Bianchi", "2015-04-02", None);
+    let mamma = GuardianFields { role: "Genitore", name: "  Rossi   Anna ", fiscal_code: Some("rssnna80a41h501x"), phone: Some("333 1234567"), email: None };
+    let id = d.create_patient(&PatientFields { guardian: Some(mamma), ..base }).unwrap();
+    let g = d.get_patient(&id).unwrap().guardian.expect("salvato");
+    assert_eq!(
+        (g.role.as_str(), g.name.as_str(), g.fiscal_code.as_deref(), g.phone.as_deref(), g.email),
+        ("genitore", "Rossi Anna", Some("RSSNNA80A41H501X"), Some("333 1234567"), None)
+    );
+    // tutto vuoto = nessun referente; la modifica senza referente lo toglie
+    let vuoto = GuardianFields { role: "genitore", name: " ", ..Default::default() };
+    d.update_patient(&id, &PatientFields { guardian: Some(vuoto), ..base }).unwrap();
+    assert_eq!(d.get_patient(&id).unwrap().guardian, None);
+    d.update_patient(&id, &PatientFields { guardian: Some(mamma), ..base }).unwrap();
+    d.update_patient(&id, &base).unwrap();
+    assert_eq!(d.get_patient(&id).unwrap().guardian, None);
+    // errori: dati senza nome, ruolo sconosciuto, codice fiscale corto, telefono non valido
+    for bad in [
+        GuardianFields { role: "genitore", name: "", phone: Some("333 1234567"), ..Default::default() },
+        GuardianFields { role: "zio", name: "Rossi Anna", ..Default::default() },
+        GuardianFields { role: "tutore", name: "Rossi Anna", fiscal_code: Some("RSSNNA80"), ..Default::default() },
+        GuardianFields { role: "amministratore", name: "Rossi Anna", phone: Some("abc"), ..Default::default() },
+    ] {
+        let r = d.update_patient(&id, &PatientFields { guardian: Some(bad), ..base });
+        assert!(matches!(r, Err(DbError::InvalidInput(_))), "{bad:?}");
+    }
+    assert!(d.verify_audit_chain(None).is_ok());
 }

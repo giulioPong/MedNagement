@@ -1,8 +1,14 @@
 // Pezzi di sola visualizzazione della scheda del paziente.
 
-import type { Patient } from "../../api/types";
+import type { GuardianRole, Patient } from "../../api/types";
 import { CopyValue } from "../../components/CopyValue";
-import { formatAge, formatDate, formatDateTime } from "../../format";
+import { ageFrom, formatAge, formatDate, formatDateTime } from "../../format";
+
+export const GUARDIAN_ROLE_LABELS: Record<GuardianRole, string> = {
+  genitore: "Genitore",
+  tutore: "Tutore legale",
+  amministratore: "Amministratore di sostegno",
+};
 import type { Feedback } from "./usePatientActions";
 
 /** Esito dell'ultima azione (salvataggi, export, errori), con Annulla o un'azione in più. */
@@ -51,6 +57,31 @@ function Fact(props: { label: string; value: string | null; copy?: boolean; miss
   );
 }
 
+/**
+ * Genitore, tutore o amministratore di sostegno, sotto i dati anagrafici. Per un minore senza
+ * referente un promemoria discreto; per un adulto senza referente nulla.
+ */
+function GuardianData({ patient }: { patient: Patient }) {
+  const g = patient.guardian;
+  if (!g) {
+    const age = ageFrom(patient.birthDate);
+    return age !== null && age < 18 ? (
+      <p className="hint guardian-missing">Paziente minorenne: genitore o tutore non indicato (si aggiunge con "Modifica dati").</p>
+    ) : null;
+  }
+  return (
+    <div className="guardian-data">
+      <h3>{GUARDIAN_ROLE_LABELS[g.role]}</h3>
+      <dl className="facts">
+        <Fact label="Cognome e nome" value={g.name} copy />
+        <Fact label="Codice fiscale" value={g.fiscalCode} copy mono />
+        <Fact label="Cellulare" value={g.phone} copy />
+        <Fact label="Email" value={g.email} copy missing="non indicata" />
+      </dl>
+    </div>
+  );
+}
+
 /** Sezione "Dati anagrafici" della Panoramica. */
 export function PersonalData({ patient }: { patient: Patient }) {
   const birthPlace = patient.birthPlace ?? (patient.birthPlaceCode ? `codice ${patient.birthPlaceCode}` : null);
@@ -67,6 +98,7 @@ export function PersonalData({ patient }: { patient: Patient }) {
         <Fact label="Email" value={patient.email} copy missing="non indicata" />
         <Fact label="Indirizzo" value={patient.address} copy wide />
       </dl>
+      <GuardianData patient={patient} />
       <p className="record-dates">
         Scheda creata il {formatDateTime(Date.parse(patient.createdAt))}
         {patient.updatedAt && patient.updatedAt !== patient.createdAt && (

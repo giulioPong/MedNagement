@@ -3,6 +3,7 @@
 // (patientValidation.test.ts) e il modulo (screens/PatientForm.tsx) si occupa solo della UI.
 
 import type { ArgsOf } from "./api/commandMap";
+import type { Guardian, GuardianRole } from "./api/types";
 import type { BirthPlace, Sex } from "./components/BirthFields";
 import { computeFiscalCode, missingForFiscalCode, PLACE_CODE } from "./fiscalCode";
 
@@ -17,9 +18,39 @@ export interface PatientValues {
   address: string;
   sex: Sex;
   birthPlace: BirthPlace;
+  guardian: GuardianValues;
 }
 
-export type FieldKey = "lastName" | "firstName" | "birthDate" | "birthPlaceCode" | "fiscalCode" | "phone" | "email" | "address";
+/** Genitore, tutore legale o amministratore di sostegno nel modulo (tutto vuoto = nessuno). */
+export interface GuardianValues {
+  role: GuardianRole;
+  name: string;
+  fiscalCode: string;
+  phone: string;
+  email: string;
+}
+
+/** Valori del modulo per il referente salvato (o vuoti, con "genitore" proposto). */
+export function guardianValues(g: Guardian | null | undefined): GuardianValues {
+  return { role: g?.role ?? "genitore", name: g?.name ?? "", fiscalCode: g?.fiscalCode ?? "", phone: g?.phone ?? "", email: g?.email ?? "" };
+}
+
+/** Qualcosa del referente è compilato. */
+export const hasGuardian = (g: GuardianValues) => [g.name, g.fiscalCode, g.phone, g.email].some((x) => x.trim() !== "");
+
+export type FieldKey =
+  | "lastName"
+  | "firstName"
+  | "birthDate"
+  | "birthPlaceCode"
+  | "fiscalCode"
+  | "phone"
+  | "email"
+  | "address"
+  | "guardianName"
+  | "guardianFiscalCode"
+  | "guardianPhone"
+  | "guardianEmail";
 export type FieldErrors = Partial<Record<FieldKey, string>>;
 
 /** Campi nell'ordine in cui compaiono: il primo con un errore riceve il focus. */
@@ -32,6 +63,10 @@ export const FIELD_IDS: [FieldKey, string][] = [
   ["phone", "pf-phone"],
   ["email", "pf-email"],
   ["address", "pf-address"],
+  ["guardianName", "pf-g-name"],
+  ["guardianFiscalCode", "pf-g-cf"],
+  ["guardianPhone", "pf-g-phone"],
+  ["guardianEmail", "pf-g-email"],
 ];
 
 /** Dati per il calcolo del codice fiscale. */
@@ -90,6 +125,16 @@ export function validatePatient(v: PatientValues): FieldErrors {
   if (email) e.email = email;
   const address = collapse(v.address);
   if (address && address.length < 3) e.address = "L'indirizzo è troppo corto.";
+  const g = v.guardian;
+  if (hasGuardian(g)) {
+    if (!g.name.trim()) e.guardianName = "Scrivi cognome e nome del genitore o tutore.";
+    const gcf = normalizeFiscalCode(g.fiscalCode);
+    if (gcf && !/^[A-Z0-9]{16}$/.test(gcf)) e.guardianFiscalCode = "Il codice fiscale deve avere 16 lettere e cifre.";
+    const gp = phoneError(g.phone);
+    if (gp) e.guardianPhone = gp;
+    const ge = emailError(g.email);
+    if (ge) e.guardianEmail = ge;
+  }
   return e;
 }
 
@@ -109,6 +154,15 @@ export function toPatientInput(v: PatientValues): PatientInput | null {
     sex: v.sex || null,
     birthPlace: collapse(v.birthPlace.name) || null,
     birthPlaceCode: v.birthPlace.code.trim().toUpperCase() || null,
+    guardian: hasGuardian(v.guardian)
+      ? {
+          role: v.guardian.role,
+          name: collapse(v.guardian.name),
+          fiscalCode: normalizeFiscalCode(v.guardian.fiscalCode) || null,
+          phone: v.guardian.phone.trim() || null,
+          email: v.guardian.email.trim() || null,
+        }
+      : null,
   };
 }
 
@@ -119,6 +173,7 @@ export function toPatientInput(v: PatientValues): PatientInput | null {
 export function isPatientDirty(initial: PatientValues, v: PatientValues, computed: string | null): boolean {
   const plain = (["lastName", "firstName", "birthDate", "phone", "email", "address", "sex"] as const).some((k) => initial[k] !== v[k]);
   const place = initial.birthPlace.name !== v.birthPlace.name || initial.birthPlace.code !== v.birthPlace.code;
+  const g = (["role", "name", "fiscalCode", "phone", "email"] as const).some((k) => initial.guardian[k] !== v.guardian[k]);
   const cf = normalizeFiscalCode(v.fiscalCode);
-  return plain || place || (cf !== normalizeFiscalCode(initial.fiscalCode) && cf !== computed);
+  return plain || place || g || (cf !== normalizeFiscalCode(initial.fiscalCode) && cf !== computed);
 }

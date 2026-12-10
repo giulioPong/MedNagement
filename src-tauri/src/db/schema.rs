@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) const MIGRATIONS: &[&str] =
-    &[MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4, MIGRATION_V5, MIGRATION_V6, MIGRATION_V7, MIGRATION_V8, MIGRATION_V9, MIGRATION_V10];
+    &[MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4, MIGRATION_V5, MIGRATION_V6, MIGRATION_V7, MIGRATION_V8, MIGRATION_V9, MIGRATION_V10, MIGRATION_V11];
 
 /// MIGRATION_V1 è congelata: il test `migration_v1_congelata` fallisce se cambia. Un DB già
 /// creato non la rieseguirebbe, quindi ogni modifica allo schema va in una MIGRATION_V2.
@@ -365,4 +365,18 @@ ALTER TABLE patients ADD COLUMN birth_place_code TEXT CHECK (
 /// il registro (append-only, a catena) non cambia.
 pub(super) const MIGRATION_V10: &str = r#"
 CREATE INDEX audit_by_target ON audit_log(target_id, timestamp);
+"#;
+
+/// V11: genitore o tutore legale (per i minori) o amministratore di sostegno, facoltativo.
+/// Un solo referente per scheda: chi firma consensi e informativa per il paziente. Il nome c'è
+/// sempre se c'è il resto (lo controlla anche Rust). Solo colonne nuove.
+pub(super) const MIGRATION_V11: &str = r#"
+ALTER TABLE patients ADD COLUMN guardian_role TEXT CHECK (
+    guardian_role IS NULL OR guardian_role IN ('genitore', 'tutore', 'amministratore'));
+ALTER TABLE patients ADD COLUMN guardian_name TEXT CHECK (
+    guardian_name IS NULL OR length(guardian_name) BETWEEN 1 AND 200);
+ALTER TABLE patients ADD COLUMN guardian_fiscal_code TEXT CHECK (
+    guardian_fiscal_code IS NULL OR (length(guardian_fiscal_code) = 16 AND guardian_fiscal_code NOT GLOB '*[^0-9A-Z]*'));
+ALTER TABLE patients ADD COLUMN guardian_phone TEXT CHECK (guardian_phone IS NULL OR length(guardian_phone) <= 30);
+ALTER TABLE patients ADD COLUMN guardian_email TEXT CHECK (guardian_email IS NULL OR length(guardian_email) <= 254);
 "#;

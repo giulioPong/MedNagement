@@ -12,12 +12,14 @@ export const PLACEHOLDERS: [string, string][] = [
   ["{{luogo_nascita}}", "luogo di nascita"],
   ["{{codice_fiscale}}", "codice fiscale"],
   ["{{indirizzo}}", "indirizzo del paziente"],
+  ["{{genitore_tutore}}", "genitore, tutore o amministratore di sostegno (nome, ruolo e codice fiscale)"],
   ["{{data}}", "data di oggi"],
 ];
 
 export const DEFAULT_CONSENT = `CONSENSO INFORMATO AL TRATTAMENTO ODONTOIATRICO
 
 Paziente: {{paziente}}, nato/a a {{luogo_nascita}} il {{nascita}}, codice fiscale {{codice_fiscale}}
+Per il paziente minorenne o assistito: {{genitore_tutore}}
 
 Trattamento proposto: ____________________________________________________________
 
@@ -63,6 +65,19 @@ Data: {{data}}
 
 Firma: ______________________________`;
 
+const ROLE: Record<NonNullable<Patient["guardian"]>["role"], string> = {
+  genitore: "genitore",
+  tutore: "tutore legale",
+  amministratore: "amministratore di sostegno",
+};
+
+/** `Rossi Anna (genitore), codice fiscale RSSNNA…`, o `null` se non c'è un referente. */
+export function guardianText(p: Patient): string | null {
+  const g = p.guardian;
+  if (!g) return null;
+  return `${g.name} (${ROLE[g.role]})${g.fiscalCode ? `, codice fiscale ${g.fiscalCode}` : ""}`;
+}
+
 /** Inserisce i dati nel modello; i campi mancanti diventano una riga da compilare a mano. */
 export function fillTemplate(template: string, p: Patient, studio: string, today = new Date()): string {
   const blank = "______________";
@@ -73,6 +88,7 @@ export function fillTemplate(template: string, p: Patient, studio: string, today
     "{{luogo_nascita}}": p.birthPlace ?? blank,
     "{{codice_fiscale}}": p.fiscalCode ?? blank,
     "{{indirizzo}}": p.address ?? blank,
+    "{{genitore_tutore}}": guardianText(p) ?? blank,
     "{{data}}": today.toLocaleDateString("it-IT", { day: "numeric", month: "long", year: "numeric" }),
   };
   return template.replace(/\{\{[a-z_]+\}\}/g, (m) => values[m] ?? m);

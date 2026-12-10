@@ -9,39 +9,11 @@ const FIELD_MAX = 2000;
 const NOTES_MAX = 10_000;
 
 const FIELDS: { key: keyof AnamnesisInput; label: string; hint: string; max: number; rows: number }[] = [
-  { key: "allergies", label: "Allergie", hint: "Farmaci, lattice, anestetici… Compaiono in rosso in cima alla scheda.", max: FIELD_MAX, rows: 2 },
+  { key: "allergies", label: "Allergie", hint: "Farmaci, lattice, anestetici… Compaiono in rosso sotto il nome e nell'elenco dei pazienti.", max: FIELD_MAX, rows: 2 },
   { key: "conditions", label: "Patologie rilevanti", hint: "Diabete, cardiopatie, anticoagulanti, gravidanza…", max: FIELD_MAX, rows: 3 },
   { key: "medications", label: "Terapie / farmaci in corso", hint: "Nome del farmaco e dosaggio, se noti.", max: FIELD_MAX, rows: 3 },
   { key: "clinicalNotes", label: "Note cliniche", hint: "Tutto il resto: protesi, abitudini, preferenze del paziente.", max: NOTES_MAX, rows: 5 },
 ];
-
-function WarningIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
-      <path
-        d="M12 3.5 2.5 20h19L12 3.5zM12 10v4.5M12 17.2v.3"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-/** Allergie in evidenza nell'intestazione della scheda, visibili da ogni tab. */
-export function AllergyBanner({ allergies }: { allergies: string }) {
-  if (!allergies.trim()) return null;
-  return (
-    <div className="allergy-banner" role="note" aria-label="Allergie del paziente">
-      <WarningIcon />
-      <p>
-        <strong>Allergie:</strong> {allergies.trim()}
-      </p>
-    </div>
-  );
-}
 
 /**
  * Anamnesi: allergie, patologie, terapie, note cliniche. Si legge e, con "Modifica", si

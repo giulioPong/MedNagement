@@ -43,7 +43,7 @@ pub use anamnesis::{MAX_ANAMNESIS_FIELD_CHARS, MAX_CLINICAL_NOTES_CHARS};
 pub use notes::{MAX_NOTE_CHARS, MAX_NOTE_DOCUMENTS, MAX_REASON_CHARS};
 pub use settings::{SETTING_AUDIT_FULL_CHECK_AT, SETTING_TRASH_PURGE_PASSWORD, SETTING_TRASH_RETENTION_DAYS};
 
-pub use patients::PatientMatch;
+pub use patients::{PatientMatch, GUARDIAN_ROLES};
 
 // ───────── Utilità ─────────
 
@@ -120,6 +120,29 @@ pub struct PatientFields<'a> {
     pub birth_place: Option<&'a str>,
     /// Codice catastale del luogo di nascita, es. `H501` (V9).
     pub birth_place_code: Option<&'a str>,
+    /// Genitore, tutore o amministratore di sostegno (V11). In modifica `None` lo toglie.
+    pub guardian: Option<GuardianFields<'a>>,
+}
+
+/// Genitore o tutore come arriva dal modulo (vedi `normalize_guardian`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GuardianFields<'a> {
+    /// `genitore`, `tutore` o `amministratore`.
+    pub role: &'a str,
+    pub name: &'a str,
+    pub fiscal_code: Option<&'a str>,
+    pub phone: Option<&'a str>,
+    pub email: Option<&'a str>,
+}
+
+/// Genitore, tutore legale o amministratore di sostegno della scheda (V11).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Guardian {
+    pub role: String,
+    pub name: String,
+    pub fiscal_code: Option<String>,
+    pub phone: Option<String>,
+    pub email: Option<String>,
 }
 
 impl<'a> PatientFields<'a> {
@@ -171,6 +194,8 @@ pub struct ClinicalSummary {
     pub last_visit: Option<(String, String)>,
     /// Richiamo indicato nell'ultima visita.
     pub next_visit: Option<String>,
+    /// Annotazioni del diario clinico (visite, telefonate, controlli) in tutto.
+    pub visits: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -206,6 +231,8 @@ pub struct PatientRecord {
     pub sex: Option<String>,
     pub birth_place: Option<String>,
     pub birth_place_code: Option<String>,
+    /// Genitore o tutore, se indicato (V11).
+    pub guardian: Option<Guardian>,
 }
 
 /// Nota veloce di una scheda.

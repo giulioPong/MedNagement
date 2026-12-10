@@ -233,6 +233,7 @@ pub async fn create_patient(
     sex: Option<String>,
     birth_place: Option<String>,
     birth_place_code: Option<String>,
+    guardian: Option<GuardianInput>,
 ) -> Res<String> {
     let core = core.inner().clone();
     blocking("create_patient", move || {
@@ -243,6 +244,7 @@ pub async fn create_patient(
             sex: sex.as_deref(),
             birth_place: birth_place.as_deref(),
             birth_place_code: birth_place_code.as_deref(),
+            guardian: guardian.as_ref().map(GuardianInput::fields),
             ..PatientFields::new(&first_name, &last_name, &birth_date, fiscal_code.as_deref())
         })
     })
@@ -263,6 +265,7 @@ pub async fn update_patient(
     sex: Option<String>,
     birth_place: Option<String>,
     birth_place_code: Option<String>,
+    guardian: Option<GuardianInput>,
 ) -> Res<()> {
     let core = core.inner().clone();
     blocking("update_patient", move || {
@@ -275,6 +278,7 @@ pub async fn update_patient(
                 sex: sex.as_deref(),
                 birth_place: birth_place.as_deref(),
                 birth_place_code: birth_place_code.as_deref(),
+                guardian: guardian.as_ref().map(GuardianInput::fields),
                 ..PatientFields::new(&first_name, &last_name, &birth_date, fiscal_code.as_deref())
             },
         )
@@ -381,6 +385,31 @@ pub async fn open_document(core: Core<'_>, id: String) -> Res<Response> {
 pub async fn list_notes(core: Core<'_>, patient_id: String) -> Res<Vec<PatientNoteDto>> {
     let core = core.inner().clone();
     blocking("list_notes", move || core.list_notes(&patient_id)).await
+}
+
+/// Genitore o tutore come arriva dal modulo del paziente (`null` = nessuno).
+#[derive(ts_rs::TS, Debug, Deserialize)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct GuardianInput {
+    #[ts(as = "crate::commands::ts_types::GuardianRole")]
+    role: String,
+    name: String,
+    fiscal_code: Option<String>,
+    phone: Option<String>,
+    email: Option<String>,
+}
+
+impl GuardianInput {
+    fn fields(&self) -> crate::db::GuardianFields<'_> {
+        crate::db::GuardianFields {
+            role: &self.role,
+            name: &self.name,
+            fiscal_code: self.fiscal_code.as_deref(),
+            phone: self.phone.as_deref(),
+            email: self.email.as_deref(),
+        }
+    }
 }
 
 /// Annotazione del diario clinico come arriva dal frontend.

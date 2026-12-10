@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { DocumentInfo, Patient, PatientNote } from "../api/types";
 import { formatAge, formatDate } from "../format";
+import { guardianText } from "../printTemplates";
 import { printPage } from "../print";
 import { CONDITION_LABELS, formatTeeth } from "../teeth";
 
@@ -73,6 +74,7 @@ export function PatientSheet(props: { studio: string; patient: Patient; notes: P
           {row("Data di nascita", `${formatDate(p.birthDate)} (${formatAge(p.birthDate)})`)}
           {row("Luogo di nascita", p.birthPlace ?? p.birthPlaceCode)}
           {row("Sesso", p.sex === "M" ? "maschio" : p.sex === "F" ? "femmina" : null)}
+          {p.guardian && row("Genitore o tutore", [guardianText(p), p.guardian.phone, p.guardian.email].filter(Boolean).join(" · "))}
           {row("Codice fiscale", p.fiscalCode)}
           {row("Cellulare", p.phone)}
           {row("Email", p.email)}

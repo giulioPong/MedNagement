@@ -632,6 +632,10 @@ input.search {
   font-weight: 700;
 }
 
+.cs-count {
+  font-variant-numeric: tabular-nums;
+}
+
 .cs-recall.late {
   color: var(--avviso);
 }
@@ -661,6 +665,79 @@ input.search {
   width: auto;
   min-height: 44px;
   font-weight: 400;
+}
+
+/* genitore, tutore o amministratore di sostegno: nel modulo e sotto i dati anagrafici */
+.guardian-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  min-width: 0;
+  margin: 0;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--linea);
+  border-radius: var(--raggio);
+  background: var(--superficie);
+}
+
+.guardian-fields legend {
+  padding: 0 0.35rem;
+  font-weight: 700;
+}
+
+.guardian-fields .hint {
+  margin: 0;
+}
+
+.guardian-fields .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.guardian-fields .chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+
+.guardian-fields .chip input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.guardian-fields .chip:focus-within {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.guardian-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem 1.5rem;
+}
+
+.guardian-grid .field {
+  margin: 0;
+}
+
+.guardian-fields > .button {
+  align-self: flex-start;
+}
+
+.guardian-data {
+  margin-top: 1.25rem;
+}
+
+.guardian-data h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1.05rem;
+}
+
+.guardian-missing {
+  margin: 1rem 0 0;
 }
 
 .record-dates {
@@ -1985,6 +2062,9 @@ input[aria-invalid="true"] {
   .form-grid {
     grid-template-columns: 1fr;
   }
+  .guardian-grid {
+    grid-template-columns: 1fr;
+  }
   .home-head {
     flex-direction: column;
     align-items: flex-start;
@@ -2093,40 +2173,6 @@ input.recovery-input {
   .no-print {
     display: none;
   }
-}
-
-/* ───── allergie in evidenza (intestazione della scheda) ───── */
-
-.allergy-banner {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.75rem;
-  margin: 0 0 1rem;
-  padding: 0.8rem 1rem;
-  border: 2px solid var(--allarme);
-  border-left-width: 8px;
-  border-radius: var(--raggio-piccolo);
-  background: var(--allarme-velo);
-  color: var(--inchiostro);
-  font-size: 1.15rem;
-}
-
-.allergy-banner svg {
-  flex: none;
-  color: var(--allarme);
-  margin-top: 0.1rem;
-}
-
-.allergy-banner p {
-  margin: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.allergy-banner strong {
-  color: var(--allarme);
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
 }
 
 /* ───── tab della scheda ───── */

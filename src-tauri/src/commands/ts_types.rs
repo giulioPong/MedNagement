@@ -51,6 +51,11 @@ string_union! {
 }
 
 string_union! {
+    /// Ruolo del genitore o tutore della scheda (`db::GUARDIAN_ROLES`).
+    GuardianRole = crate::db::GUARDIAN_ROLES
+}
+
+string_union! {
     /// Problema trovato dalla verifica di integrità (vedi `system.rs`, `IntegrityProblem`).
     IntegrityProblemKind = ["missing", "corrupted", "mismatch"]
 }
