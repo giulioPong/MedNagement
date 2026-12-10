@@ -67,7 +67,8 @@ describe("RestoreDialog", () => {
     expect(within(dialog).getByText(/archivio-sostituito-/)).toBeTruthy();
     await user.click(within(dialog).getByRole("button", { name: "Apri l'archivio ripristinato" }));
     await waitFor(() => expect(onRestored).toHaveBeenCalledWith(PASSWORD));
-  });
+    // quattro aperture della copia simulata da 0,9 s l'una, più la digitazione: oltre i 5 s di serie
+  }, 20_000);
 
   it("Annulla chiude senza toccare nulla", async () => {
     const restore = vi.spyOn(api, "restoreBackup");
