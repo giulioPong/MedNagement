@@ -327,7 +327,8 @@ impl Db {
             )?
             .query_row(params![id], |r| r.get(0))
             .optional()?;
-        Ok(ClinicalSummary { allergies, to_treat, last_visit, next_visit })
+        let visits: i64 = self.conn.query_row("SELECT count(*) FROM patient_notes WHERE patient_id = ?1", params![id], |r| r.get(0))?;
+        Ok(ClinicalSummary { allergies, to_treat, last_visit, next_visit, visits: visits as u32 })
     }
 
     /// Legge un paziente (anche se nel cestino: `deleted_at` lo dice). Non scrive l'audit:

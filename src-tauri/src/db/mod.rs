@@ -194,6 +194,8 @@ pub struct ClinicalSummary {
     pub last_visit: Option<(String, String)>,
     /// Richiamo indicato nell'ultima visita.
     pub next_visit: Option<String>,
+    /// Annotazioni del diario clinico (visite, telefonate, controlli) in tutto.
+    pub visits: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

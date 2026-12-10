@@ -297,7 +297,7 @@ export function Home(props: {
                 {formatAge(p.birthDate)}
               </span>
               {detail && <span className="result-extra">{detail}</span>}
-              <ClinicalSummaryLine summary={p.summary} />
+              <ClinicalSummaryLine summary={p.summary} variant="list" />
             </li>
           );
         })}

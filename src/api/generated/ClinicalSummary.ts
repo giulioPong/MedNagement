@@ -15,4 +15,8 @@ lastVisitDate: string | null, lastVisitReason: string | null,
 /**
  * Richiamo indicato nell'ultima visita, `YYYY-MM-DD`.
  */
-nextVisit: string | null, };
+nextVisit: string | null, 
+/**
+ * Annotazioni del diario clinico in tutto.
+ */
+visits: number, };

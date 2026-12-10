@@ -173,7 +173,8 @@ function summaryOf(id: string): ClinicalSummary {
   const raw = (p?.anamnesis.allergies ?? "").replace(/\s+/g, " ").trim();
   const allergies = !raw ? null : raw.length > 60 ? `${raw.slice(0, 59).trimEnd()}…` : raw;
   const toTreat = (p?.chart ?? []).filter((t) => t.conditions.some((c) => c === "carie" || c === "da_estrarre")).map((t) => t.tooth);
-  return { allergies, toTreat: toTreat.sort((x, y) => x - y), ...lastVisitOf(notes.filter((n) => n.patientId === id)) };
+  const own = notes.filter((n) => n.patientId === id);
+  return { allergies, toTreat: toTreat.sort((x, y) => x - y), ...lastVisitOf(own), visits: own.length };
 }
 
 function findPatient(id: unknown) {

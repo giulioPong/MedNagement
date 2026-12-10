@@ -632,6 +632,10 @@ input.search {
   font-weight: 700;
 }
 
+.cs-count {
+  font-variant-numeric: tabular-nums;
+}
+
 .cs-recall.late {
   color: var(--avviso);
 }

@@ -152,6 +152,8 @@ pub struct ClinicalSummaryDto {
     pub last_visit_reason: Option<String>,
     /// Richiamo indicato nell'ultima visita, `YYYY-MM-DD`.
     pub next_visit: Option<String>,
+    /// Annotazioni del diario clinico in tutto.
+    pub visits: u32,
 }
 
 impl From<crate::db::ClinicalSummary> for ClinicalSummaryDto {
@@ -160,7 +162,7 @@ impl From<crate::db::ClinicalSummary> for ClinicalSummaryDto {
             Some((d, r)) => (Some(d), Some(r).filter(|r| !r.trim().is_empty())),
             None => (None, None),
         };
-        Self { allergies: s.allergies, to_treat: s.to_treat, last_visit_date, last_visit_reason, next_visit: s.next_visit }
+        Self { allergies: s.allergies, to_treat: s.to_treat, last_visit_date, last_visit_reason, next_visit: s.next_visit, visits: s.visits }
     }
 }
 

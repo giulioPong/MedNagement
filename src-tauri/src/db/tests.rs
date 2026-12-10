@@ -1489,6 +1489,7 @@ fn riassunto_clinico() {
     assert_eq!(s.to_treat, vec![38, 46], "solo carie e da estrarre, senza doppioni");
     assert_eq!(s.last_visit, Some(("2026-03-02".into(), "Otturazione 46".into())));
     assert_eq!(s.next_visit.as_deref(), Some("2026-09-01"));
+    assert_eq!(s.visits, 2);
     // una telefonata dopo la visita non toglie il richiamo; una visita a ridosso della data sì
     d.add_note(&p, &visit("2026-03-05", "", "Ha chiamato per spostare")).unwrap();
     let s = d.clinical_summary(&p).unwrap();

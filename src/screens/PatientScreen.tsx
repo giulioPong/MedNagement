@@ -140,6 +140,7 @@ export function PatientScreen(props: {
               allergies: patient.anamnesis.allergies.replace(/\s+/g, " ").trim() || null,
               toTreat: toTreatOf(patient.chart),
             }}
+            variant="record"
           />
         </div>
         {!patient.inTrash && (
