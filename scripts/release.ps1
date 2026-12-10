@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Build di release firmata di MedNagement: installer NSIS, firma per l'updater e latest.json.
 
@@ -64,7 +64,9 @@ try {
 # avvisi di terze parti aggiornati alle dipendenze di questa build (finiscono nell'installer)
 node scripts/third-party-notices.mjs
 if ($LASTEXITCODE -ne 0) { throw "Generazione degli avvisi di terze parti non riuscita." }
-if (git status --porcelain THIRD-PARTY-NOTICES.txt) {
+# solo il contenuto: il generatore scrive a capo LF e Git li riporta a CRLF, non è un cambiamento
+git diff --quiet --ignore-cr-at-eol -- THIRD-PARTY-NOTICES.txt
+if ($LASTEXITCODE -ne 0) {
   Write-Warning "THIRD-PARTY-NOTICES.txt è cambiato: committalo insieme alla release."
 }
 
