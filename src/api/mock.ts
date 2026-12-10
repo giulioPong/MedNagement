@@ -466,7 +466,7 @@ const handlers: MockHandlers = {
     return { ...audit };
   },
   system_info: async (a) => {
-    return { appVersion: "0.3.0", schemaVersion: 10, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" };
+    return { appVersion: "0.3.1", schemaVersion: 10, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" };
   },
   verify_archive: async (a) => {
     const list = documents;
@@ -513,7 +513,7 @@ const handlers: MockHandlers = {
       fail("IO_ERROR", "Non è stato possibile contattare il server degli aggiornamenti: il computer è offline o il server non risponde.");
     return (params.has("aggiornato")
       ? null
-      : { version: "0.3.1", currentVersion: "0.3.0", notes: "- Anteprima delle radiografie più veloce\n- Correzioni minori", date: "2026-12-05" });
+      : { version: "0.3.2", currentVersion: "0.3.1", notes: "- Anteprima delle radiografie più veloce\n- Correzioni minori", date: "2026-12-05" });
   },
   install_update: async (a) => {
     const total = 18_400_000;

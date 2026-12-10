@@ -184,9 +184,12 @@ export function Home(props: {
   return (
     <section className="home">
       <div className="home-head">
-        <label htmlFor="search" className="search-label">
-          Cerca un paziente
-        </label>
+        {/* il titolo della schermata è l'etichetta della ricerca: un solo testo, visto e letto */}
+        <h1 className="home-title">
+          <label htmlFor="search" className="search-label">
+            Cerca un paziente
+          </label>
+        </h1>
         <button type="button" className="button" onClick={props.onNew}>
           Nuovo paziente
         </button>

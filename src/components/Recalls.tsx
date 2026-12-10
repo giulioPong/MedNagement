@@ -46,6 +46,8 @@ export function Recalls(props: { onOpen: (patientId: string) => void }) {
     <section className="recalls" aria-labelledby="recalls-title">
       <h2 id="recalls-title">
         Richiami
+        {/* separatore per i lettori di schermo, che altrimenti leggono "Richiami1 scaduto" */}
+        <span className="visually-hidden">:</span>{" "}
         <span className="recalls-count">
           {overdue > 0 ? `${overdue} scadut${overdue === 1 ? "o" : "i"}, ` : ""}
           {recalls.length - overdue} in arrivo
