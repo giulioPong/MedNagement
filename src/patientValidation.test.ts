@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { computedFiscalCode, emailError, isPatientDirty, phoneError, toPatientInput, validatePatient, type PatientValues } from "./patientValidation";
+import { computedFiscalCode, emailError, guardianValues, isPatientDirty, phoneError, toPatientInput, validatePatient, type PatientValues } from "./patientValidation";
 
 const base: PatientValues = {
   lastName: "Rossi",
@@ -11,6 +11,7 @@ const base: PatientValues = {
   address: "",
   sex: "",
   birthPlace: { name: "", code: "" },
+  guardian: guardianValues(null),
 };
 const v = (over: Partial<PatientValues>): PatientValues => ({ ...base, ...over });
 
@@ -82,7 +83,27 @@ describe("toPatientInput", () => {
       sex: null,
       birthPlace: "San Marino",
       birthPlaceCode: "Z130",
+      guardian: null,
     });
+  });
+
+  it("genitore o tutore: ripulito, oppure null se vuoto", () => {
+    const g = { ...guardianValues(null), role: "tutore" as const, name: " Bianchi   Anna ", fiscalCode: "bnchnn70a41h501z", phone: " 347 1234567 " };
+    expect(toPatientInput(v({ guardian: g }))?.guardian).toEqual({
+      role: "tutore",
+      name: "Bianchi Anna",
+      fiscalCode: "BNCHNN70A41H501Z",
+      phone: "347 1234567",
+      email: null,
+    });
+    // il ruolo da solo non è un referente
+    expect(toPatientInput(v({ guardian: { ...guardianValues(null), role: "amministratore" } }))?.guardian).toBeNull();
+  });
+
+  it("genitore o tutore: serve il nome, e i recapiti come quelli del paziente", () => {
+    const e = validatePatient(v({ guardian: { ...guardianValues(null), phone: "abc", fiscalCode: "RSS" } }));
+    expect(Object.keys(e).sort()).toEqual(["guardianFiscalCode", "guardianName", "guardianPhone"]);
+    expect(isPatientDirty(base, v({ guardian: { ...guardianValues(null), name: "X" } }), null)).toBe(true);
   });
 
   it("niente dati da inviare se il modulo ha errori", () => {

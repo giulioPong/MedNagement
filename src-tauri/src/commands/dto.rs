@@ -201,6 +201,27 @@ pub struct PatientDto {
     pub chart: Vec<ToothDto>,
     pub privacy: PrivacyDto,
     pub summary: ClinicalSummaryDto,
+    /// Genitore, tutore legale o amministratore di sostegno, se indicato.
+    pub guardian: Option<GuardianDto>,
+}
+
+/// Referente della scheda: chi firma per il paziente (minore o con amministratore di sostegno).
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "Guardian")]
+#[serde(rename_all = "camelCase")]
+pub struct GuardianDto {
+    #[ts(as = "crate::commands::ts_types::GuardianRole")]
+    pub role: String,
+    pub name: String,
+    pub fiscal_code: Option<String>,
+    pub phone: Option<String>,
+    pub email: Option<String>,
+}
+
+impl From<crate::db::Guardian> for GuardianDto {
+    fn from(g: crate::db::Guardian) -> Self {
+        Self { role: g.role, name: g.name, fiscal_code: g.fiscal_code, phone: g.phone, email: g.email }
+    }
 }
 
 #[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]

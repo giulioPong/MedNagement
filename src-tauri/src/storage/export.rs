@@ -147,6 +147,19 @@ fn patient_record_txt(r: &Record) -> String {
         (None, None) => "non indicato".into(),
     };
     let _ = writeln!(t, "Luogo di nascita: {place}");
+    if let Some(g) = &p.guardian {
+        let role = match g.role.as_str() {
+            "genitore" => "Genitore",
+            "tutore" => "Tutore legale",
+            _ => "Amministratore di sostegno",
+        };
+        let extra: Vec<String> = [g.fiscal_code.as_ref().map(|c| format!("C.F. {c}")), g.phone.clone(), g.email.clone()]
+            .into_iter()
+            .flatten()
+            .collect();
+        let extra = if extra.is_empty() { String::new() } else { format!(" ({})", extra.join(", ")) };
+        let _ = writeln!(t, "{role}: {}{extra}", g.name);
+    }
     let _ = writeln!(t, "Codice fiscale:   {}", opt(&p.fiscal_code));
     let _ = writeln!(t, "Cellulare:        {}", opt(&p.phone));
     let _ = writeln!(t, "Email:            {}", opt(&p.email));
@@ -234,6 +247,9 @@ fn patient_record_json(r: &Record) -> String {
             "sex": p.sex,
             "birthPlace": p.birth_place,
             "birthPlaceCode": p.birth_place_code,
+            "guardian": p.guardian.as_ref().map(|g| serde_json::json!({
+                "role": g.role, "name": g.name, "fiscalCode": g.fiscal_code, "phone": g.phone, "email": g.email,
+            })),
             "fiscalCode": p.fiscal_code,
             "phone": p.phone,
             "email": p.email,

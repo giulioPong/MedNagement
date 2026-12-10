@@ -153,6 +153,7 @@ impl AppCore {
             birth_place_code: p.birth_place_code, anamnesis: anamnesis.into(),
             chart: chart.into_iter().map(Into::into).collect(), privacy: privacy.into(),
             summary,
+            guardian: p.guardian.map(Into::into),
         })
     }
 

@@ -18,6 +18,7 @@ import type {
   BackupStatus,
   CategoryTag,
   DocumentInfo,
+  GuardianInput,
   ExportResult,
   ImportPreview,
   ImportReport,
@@ -71,8 +72,8 @@ export interface CommandMap {
   // pazienti
   search_patients: Cmd<{ query: string; limit: number | null }, PatientHit[]>;
   list_patients: Cmd<{ sort: PatientSort; limit: number; offset: number }, PatientList>;
-  create_patient: Cmd<{ firstName: string; lastName: string; birthDate: string; fiscalCode: string | null; phone: string | null; email: string | null; address: string | null; sex: Sex | null; birthPlace: string | null; birthPlaceCode: string | null }, string>;
-  update_patient: Cmd<{ id: string; firstName: string; lastName: string; birthDate: string; fiscalCode: string | null; phone: string | null; email: string | null; address: string | null; sex: Sex | null; birthPlace: string | null; birthPlaceCode: string | null }, void>;
+  create_patient: Cmd<{ firstName: string; lastName: string; birthDate: string; fiscalCode: string | null; phone: string | null; email: string | null; address: string | null; sex: Sex | null; birthPlace: string | null; birthPlaceCode: string | null; guardian: GuardianInput | null }, string>;
+  update_patient: Cmd<{ id: string; firstName: string; lastName: string; birthDate: string; fiscalCode: string | null; phone: string | null; email: string | null; address: string | null; sex: Sex | null; birthPlace: string | null; birthPlaceCode: string | null; guardian: GuardianInput | null }, void>;
   get_patient: Cmd<{ id: string }, Patient>;
   delete_patient: Cmd<{ id: string }, void>;
   restore_patient: Cmd<{ id: string; clearFiscalCode: boolean | null }, void>;

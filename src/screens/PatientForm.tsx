@@ -5,8 +5,9 @@ import type { Patient, PatientHit } from "../api/types";
 import { DateField } from "../components/DateField";
 import { BirthFields } from "../components/BirthFields";
 import { missingForFiscalCode } from "../fiscalCode";
-import { formatDate } from "../format";
-import { computedFiscalCode, FIELD_IDS, fiscalCodeInput, isPatientDirty, normalizeFiscalCode, toPatientInput, validatePatient } from "../patientValidation";
+import { ageFrom, formatDate } from "../format";
+import type { GuardianRole } from "../api/types";
+import { computedFiscalCode, FIELD_IDS, guardianValues, hasGuardian, fiscalCodeInput, isPatientDirty, normalizeFiscalCode, toPatientInput, validatePatient } from "../patientValidation";
 import type { FieldKey, PatientValues as Values } from "../patientValidation";
 import { useUnsavedChanges } from "../unsaved";
 
@@ -38,7 +39,10 @@ export function PatientForm(props: {
     address: props.patient?.address ?? "",
     sex: props.patient?.sex ?? "",
     birthPlace: { name: props.patient?.birthPlace ?? "", code: props.patient?.birthPlaceCode ?? "" },
+    guardian: guardianValues(props.patient?.guardian),
   });
+  // genitore o tutore: sempre per i minori, per gli altri a richiesta (amministratore di sostegno)
+  const [guardianOpen, setGuardianOpen] = useState(() => hasGuardian(guardianValues(props.patient?.guardian)));
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState<CfConflict | null>(null);
   const [busy, setBusy] = useState(false);
@@ -68,7 +72,11 @@ export function PatientForm(props: {
   const dirty = isPatientDirty(initial, v, computed);
   useUnsavedChanges(dirty && !busy);
 
-  const set = (k: keyof Values) => (value: string) => setV((x) => ({ ...x, [k]: value }));
+  const set = (k: Exclude<keyof Values, "guardian">) => (value: string) => setV((x) => ({ ...x, [k]: value }));
+  const setG = (k: "name" | "fiscalCode" | "phone" | "email") => (value: string) => setV((x) => ({ ...x, guardian: { ...x.guardian, [k]: value } }));
+  const age = v.birthDate ? ageFrom(v.birthDate) : null;
+  const minor = age !== null && age < 18;
+  const showGuardian = minor || guardianOpen || hasGuardian(v.guardian);
   const errors = submitted ? validatePatient(v) : {};
   const errorCount = Object.keys(errors).length;
   /** Attributi di un campo con il suo errore; `hint` = id di un testo d'aiuto già presente. */
@@ -245,6 +253,85 @@ export function PatientForm(props: {
           />
           {fieldError("address", "pf-address")}
         </div>
+
+        {showGuardian ? (
+          <fieldset className="wide guardian-fields">
+            <legend>
+              {minor ? "Genitore o tutore legale" : "Genitore, tutore o amministratore di sostegno"}{" "}
+              <span className="optional">(facoltativo)</span>
+            </legend>
+            {minor && <p className="hint">Paziente minorenne: chi ne ha la responsabilità firma consenso e informativa.</p>}
+            <div className="chips" role="radiogroup" aria-label="Ruolo">
+              {(
+                [
+                  ["genitore", "Genitore"],
+                  ["tutore", "Tutore legale"],
+                  ["amministratore", "Amministratore di sostegno"],
+                ] as [GuardianRole, string][]
+              ).map(([role, label]) => (
+                <label key={role} className={v.guardian.role === role ? "chip on" : "chip"}>
+                  <input
+                    type="radio"
+                    name="pf-g-role"
+                    checked={v.guardian.role === role}
+                    onChange={() => setV((x) => ({ ...x, guardian: { ...x.guardian, role } }))}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+            <div className="guardian-grid">
+              <div className="field">
+                <label htmlFor="pf-g-name">Cognome e nome</label>
+                <input id="pf-g-name" type="text" value={v.guardian.name} onChange={(e) => setG("name")(e.target.value)} maxLength={200} autoComplete="off" {...invalid("guardianName", "pf-g-name")} />
+                {fieldError("guardianName", "pf-g-name")}
+              </div>
+              <div className="field">
+                <label htmlFor="pf-g-cf">Codice fiscale</label>
+                <input
+                  id="pf-g-cf"
+                  type="text"
+                  className="mono-ish"
+                  value={v.guardian.fiscalCode}
+                  onChange={(e) => setG("fiscalCode")(e.target.value.toUpperCase())}
+                  maxLength={20}
+                  spellCheck={false}
+                  autoComplete="off"
+                  {...invalid("guardianFiscalCode", "pf-g-cf")}
+                />
+                {fieldError("guardianFiscalCode", "pf-g-cf")}
+              </div>
+              <div className="field">
+                <label htmlFor="pf-g-phone">Cellulare</label>
+                <input id="pf-g-phone" type="tel" inputMode="tel" value={v.guardian.phone} onChange={(e) => setG("phone")(e.target.value)} maxLength={30} autoComplete="off" placeholder="333 123 4567" {...invalid("guardianPhone", "pf-g-phone")} />
+                {fieldError("guardianPhone", "pf-g-phone")}
+              </div>
+              <div className="field">
+                <label htmlFor="pf-g-email">Email</label>
+                <input id="pf-g-email" type="email" value={v.guardian.email} onChange={(e) => setG("email")(e.target.value)} maxLength={254} autoComplete="off" spellCheck={false} placeholder="nome@esempio.it" {...invalid("guardianEmail", "pf-g-email")} />
+                {fieldError("guardianEmail", "pf-g-email")}
+              </div>
+            </div>
+            {hasGuardian(v.guardian) && (
+              <button
+                type="button"
+                className="button quiet small danger-text"
+                onClick={() => {
+                  setV((x) => ({ ...x, guardian: guardianValues(null) }));
+                  setGuardianOpen(false);
+                }}
+              >
+                Togli il referente
+              </button>
+            )}
+          </fieldset>
+        ) : (
+          <div className="wide">
+            <button type="button" className="button quiet" onClick={() => setGuardianOpen(true)}>
+              + Aggiungi genitore, tutore o amministratore di sostegno
+            </button>
+          </div>
+        )}
 
         <div className="wide" aria-live="assertive">
           {errorCount > 0 && (

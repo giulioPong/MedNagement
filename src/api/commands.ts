@@ -16,6 +16,7 @@ import type {
   ImportPreview,
   ImportReport,
   MaintenanceReport,
+  GuardianInput,
   Patient,
   PatientHit,
   Privacy,
@@ -59,10 +60,10 @@ export const api = {
   // pazienti
   searchPatients: (query: string, limit = 20) => call("search_patients", { query, limit }),
   listPatients: (sort: PatientSort, limit: number, offset = 0) => call("list_patients", { sort, limit, offset }),
-  createPatient: (p: Pick<Patient, "firstName" | "lastName" | "birthDate" | "fiscalCode" | "phone" | "email" | "address" | "sex" | "birthPlace" | "birthPlaceCode">) =>
+  createPatient: (p: Pick<Patient, "firstName" | "lastName" | "birthDate" | "fiscalCode" | "phone" | "email" | "address" | "sex" | "birthPlace" | "birthPlaceCode"> & { guardian: GuardianInput | null }) =>
     call("create_patient", { ...p }),
   updatePatient: (
-    p: Pick<Patient, "id" | "firstName" | "lastName" | "birthDate" | "fiscalCode" | "phone" | "email" | "address" | "sex" | "birthPlace" | "birthPlaceCode">,
+    p: Pick<Patient, "id" | "firstName" | "lastName" | "birthDate" | "fiscalCode" | "phone" | "email" | "address" | "sex" | "birthPlace" | "birthPlaceCode"> & { guardian: GuardianInput | null },
   ) => call("update_patient", { ...p }),
   listNotes: (patientId: string) => call("list_notes", { patientId }),
   addNote: (patientId: string, note: NoteInput) => call("add_note", { patientId, note }),

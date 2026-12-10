@@ -20,6 +20,7 @@ impl Db {
         let (phone, email) = normalize_contacts(f.phone, f.email)?;
         let address = normalize_address(f.address)?;
         let (sex, place, place_code) = normalize_birth_place(f.sex, f.birth_place, f.birth_place_code)?;
+        let g = normalize_guardian(f.guardian)?;
         let (first, last) = (first.trim(), last.trim());
         if first.is_empty() || last.is_empty() {
             return Err(DbError::InvalidInput("nome e cognome obbligatori"));
@@ -40,9 +41,14 @@ impl Db {
             let id = new_uuid();
             c.execute(
                 "INSERT INTO patients (id, first_name, last_name, birth_date, fiscal_code, phone, email, address,
-                                       sex, birth_place, birth_place_code)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
-                params![id, first, last, birth, cf, phone, email, address, sex, place, place_code],
+                                       sex, birth_place, birth_place_code, guardian_role, guardian_name,
+                                       guardian_fiscal_code, guardian_phone, guardian_email)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                params![
+                    id, first, last, birth, cf, phone, email, address, sex, place, place_code,
+                    g.as_ref().map(|g| &g.role), g.as_ref().map(|g| &g.name), g.as_ref().and_then(|g| g.fiscal_code.as_ref()),
+                    g.as_ref().and_then(|g| g.phone.as_ref()), g.as_ref().and_then(|g| g.email.as_ref())
+                ],
             )?;
             self.audit_append(c, "CREATE_PATIENT", Some(&id), None)?;
             Ok(id)
@@ -120,6 +126,7 @@ impl Db {
         let (phone, email) = normalize_contacts(f.phone, f.email)?;
         let address = normalize_address(f.address)?;
         let (sex, place, place_code) = normalize_birth_place(f.sex, f.birth_place, f.birth_place_code)?;
+        let g = normalize_guardian(f.guardian)?;
         let (first, last, cf) = clean_patient_fields(f.first_name, f.last_name, f.fiscal_code)?;
         self.tx(|c| {
             let st: Option<Option<String>> = c
@@ -139,9 +146,15 @@ impl Db {
             c.execute(
                 "UPDATE patients SET first_name = ?1, last_name = ?2, birth_date = ?3, fiscal_code = ?4,
                                      phone = ?6, email = ?7, address = ?8,
-                                     sex = ?9, birth_place = ?10, birth_place_code = ?11
+                                     sex = ?9, birth_place = ?10, birth_place_code = ?11,
+                                     guardian_role = ?12, guardian_name = ?13, guardian_fiscal_code = ?14,
+                                     guardian_phone = ?15, guardian_email = ?16
                  WHERE id = ?5",
-                params![first, last, birth, cf, id, phone, email, address, sex, place, place_code],
+                params![
+                    first, last, birth, cf, id, phone, email, address, sex, place, place_code,
+                    g.as_ref().map(|g| &g.role), g.as_ref().map(|g| &g.name), g.as_ref().and_then(|g| g.fiscal_code.as_ref()),
+                    g.as_ref().and_then(|g| g.phone.as_ref()), g.as_ref().and_then(|g| g.email.as_ref())
+                ],
             )?;
             self.audit_append(c, "UPDATE_PATIENT", Some(id), None)
         })
@@ -323,7 +336,8 @@ impl Db {
         self.conn
             .query_row(
                 "SELECT id, first_name, last_name, birth_date, fiscal_code, created_at, deleted_at, phone, email, address,
-                        sex, birth_place, birth_place_code
+                        sex, birth_place, birth_place_code,
+                        guardian_role, guardian_name, guardian_fiscal_code, guardian_phone, guardian_email
                  FROM patients WHERE id = ?1",
                 params![id],
                 |r| {
@@ -332,6 +346,12 @@ impl Db {
                         fiscal_code: r.get(4)?, created_at: r.get(5)?, deleted_at: r.get(6)?,
                         phone: r.get(7)?, email: r.get(8)?, address: r.get(9)?,
                         sex: r.get(10)?, birth_place: r.get(11)?, birth_place_code: r.get(12)?,
+                        guardian: match (r.get::<_, Option<String>>(13)?, r.get::<_, Option<String>>(14)?) {
+                            (Some(role), Some(name)) => Some(Guardian {
+                                role, name, fiscal_code: r.get(15)?, phone: r.get(16)?, email: r.get(17)?,
+                            }),
+                            _ => None,
+                        },
                     })
                 },
             )
@@ -487,4 +507,37 @@ pub fn normalize_birth_place(
         }
     }
     Ok((sex, place, code))
+}
+
+/// Genitore o tutore: ruolo conosciuto, nome (1–200 caratteri, una riga), codice fiscale di 16
+/// lettere e cifre, recapiti con gli stessi controlli di quelli del paziente. Tutto vuoto =
+/// nessun referente; senza nome ma con altri dati è un errore (il referente va identificato).
+/// Ruoli del referente: genitore, tutore legale, amministratore di sostegno (CHECK della V11).
+pub const GUARDIAN_ROLES: [&str; 3] = ["genitore", "tutore", "amministratore"];
+
+pub fn normalize_guardian(g: Option<GuardianFields>) -> Result<Option<Guardian>> {
+    let Some(g) = g else { return Ok(None) };
+    let name = g.name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cf = normalize_fiscal_code(g.fiscal_code);
+    let (phone, email) = normalize_contacts(g.phone, g.email)?;
+    if name.is_empty() {
+        return if cf.is_none() && phone.is_none() && email.is_none() {
+            Ok(None)
+        } else {
+            Err(DbError::InvalidInput("indica cognome e nome del genitore o tutore"))
+        };
+    }
+    if name.chars().count() > 200 || name.chars().any(char::is_control) {
+        return Err(DbError::InvalidInput("nome del genitore o tutore non valido"));
+    }
+    let role = g.role.trim().to_ascii_lowercase();
+    if !GUARDIAN_ROLES.contains(&role.as_str()) {
+        return Err(DbError::InvalidInput("ruolo del genitore o tutore non valido"));
+    }
+    if let Some(cf) = &cf {
+        if cf.len() != 16 || !cf.chars().all(|c| c.is_ascii_alphanumeric()) {
+            return Err(DbError::InvalidInput("codice fiscale del genitore o tutore non valido"));
+        }
+    }
+    Ok(Some(Guardian { role, name, fiscal_code: cf, phone, email }))
 }
