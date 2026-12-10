@@ -47,12 +47,12 @@ export function lastVisitOf(notes: PatientNote[]): Pick<ClinicalSummary, "lastVi
 
 /**
  * Colpo d'occhio sul caso clinico: allergie, denti da trattare, ultima visita, richiamo.
- * Nell'elenco dei pazienti e sotto il nome nella scheda (lì senza allergie: c'è già l'avviso).
+ * Nell'elenco dei pazienti e sotto il nome nella scheda.
  */
-export function ClinicalSummaryLine({ summary: s, showAllergies = true }: { summary: ClinicalSummary; showAllergies?: boolean }) {
+export function ClinicalSummaryLine({ summary: s }: { summary: ClinicalSummary }) {
   const today = todayIso();
   const items: { key: string; cls: string; text: string; title?: string }[] = [];
-  if (showAllergies && s.allergies) items.push({ key: "a", cls: "cs-allergy", text: `Allergie: ${s.allergies}` });
+  if (s.allergies) items.push({ key: "a", cls: "cs-allergy", text: `Allergie: ${s.allergies}` });
   if (s.toTreat.length > 0) items.push({ key: "t", cls: "cs-treat", text: `Da trattare: ${formatTeeth(s.toTreat)}`, title: "Denti con carie o da estrarre" });
   if (s.lastVisitDate) {
     const reason = s.lastVisitReason ? ` · ${s.lastVisitReason}` : "";

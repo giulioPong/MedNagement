@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { pickFiles } from "../api/dialogs";
-import { AllergyBanner, AnamnesisPanel } from "../components/Anamnesis";
+import { AnamnesisPanel } from "../components/Anamnesis";
 import { ClinicalDiary } from "../components/ClinicalDiary";
 import { Odontogram } from "../components/Odontogram";
 import { FormSheet, PatientSheet, PrintArea } from "../components/Print";
@@ -133,7 +133,14 @@ export function PatientScreen(props: {
             {formatAge(patient.birthDate)}
             {patient.fiscalCode && <span className="mono-ish"> · {patient.fiscalCode}</span>}
           </p>
-          <ClinicalSummaryLine summary={{ ...patient.summary, toTreat: toTreatOf(patient.chart) }} showAllergies={false} />
+          <ClinicalSummaryLine
+            summary={{
+              ...patient.summary,
+              // allergie e denti seguono le modifiche fatte nella scheda, senza ricaricarla
+              allergies: patient.anamnesis.allergies.replace(/\s+/g, " ").trim() || null,
+              toTreat: toTreatOf(patient.chart),
+            }}
+          />
         </div>
         {!patient.inTrash && (
           <div className="patient-actions">
@@ -157,8 +164,6 @@ export function PatientScreen(props: {
           </div>
         )}
       </header>
-
-      <AllergyBanner allergies={patient.anamnesis.allergies} />
 
       {feedback && <FeedbackCallout feedback={feedback} onClose={() => setFeedback(null)} />}
 
