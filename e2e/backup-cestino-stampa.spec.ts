@@ -1,0 +1,163 @@
+// Altri percorsi dello studio sull'interfaccia vera con l'API simulata (`src/api/mock.ts`):
+// ripristino da una copia, cestino (ripristino, conflitto di codice fiscale, svuotamento) e
+// stampa di scheda e moduli. Ogni test parte da una pagina nuova, quindi da dati simulati nuovi.
+
+import { expect, test, type Page } from "@playwright/test";
+
+const PASSWORD = "prova prova 123"; // password dell'archivio simulato (vedi src/api/mock.ts)
+
+/** Risponde ai `window.prompt` (le finestre native simulate) con `replies`, in ordine. */
+function prompts(page: Page, replies: string[]) {
+  const unexpected: string[] = [];
+  page.on("dialog", async (d) => {
+    const next = d.type() === "prompt" ? replies.shift() : undefined;
+    if (next === undefined) {
+      unexpected.push(`${d.type()}: ${d.message()}`);
+      await d.dismiss();
+    } else {
+      await d.accept(next);
+    }
+  });
+  return unexpected;
+}
+
+async function unlock(page: Page) {
+  await page.goto("/");
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByLabel("Password").press("Enter");
+  await expect(page.getByRole("heading", { name: /\d+ pazienti/ })).toBeVisible();
+}
+
+test("ripristino da una copia dalla schermata della password", async ({ page }) => {
+  const unexpected = prompts(page, ["E:\\MedNagement-backup"]);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Ripristina da una copia" }).click();
+  const dialog = page.getByRole("dialog", { name: "Ripristina da una copia" });
+
+  await test.step("scelta della copia: senza password non si può controllare", async () => {
+    await dialog.getByRole("button", { name: "Scegli la cartella…" }).click();
+    await expect(dialog.getByText("E:\\MedNagement-backup")).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Controlla la copia" })).toBeDisabled();
+  });
+
+  await test.step("password sbagliata: errore chiaro, nulla cambia", async () => {
+    await dialog.getByLabel("Password dell'archivio copiato").fill("password sbagliata");
+    await dialog.getByRole("button", { name: "Controlla la copia" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("Password errata");
+    await expect(dialog.getByRole("button", { name: "Controlla la copia" })).toBeVisible();
+  });
+
+  await test.step("controllo e sostituzione: l'archivio attuale resta da parte", async () => {
+    await dialog.getByLabel("Password dell'archivio copiato").fill(PASSWORD);
+    await dialog.getByRole("button", { name: "Controlla la copia" }).click();
+    await expect(dialog.getByText("La copia si apre correttamente.")).toBeVisible();
+    await expect(dialog.getByText(/verrà sostituito dalla copia/)).toBeVisible();
+    await dialog.getByRole("button", { name: "Sostituisci l'archivio con la copia" }).click();
+    await expect(dialog.getByText(/Archivio ripristinato\./)).toBeVisible();
+    await expect(dialog.getByText(/archivio-sostituito-/)).toBeVisible();
+  });
+
+  await test.step("l'archivio ripristinato si apre con la sua password", async () => {
+    await dialog.getByRole("button", { name: "Apri l'archivio ripristinato" }).click();
+    await expect(page.getByRole("heading", { name: /\d+ pazienti/ })).toBeVisible();
+  });
+
+  expect(unexpected).toEqual([]);
+});
+
+test("cestino: ripristino, conflitto di codice fiscale e svuotamento", async ({ page }) => {
+  const unexpected = prompts(page, []);
+  await unlock(page);
+  await page.getByRole("navigation", { name: "Sezioni" }).getByRole("button", { name: "Cestino" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Cestino" })).toBeVisible();
+  const patients = page.getByRole("region", { name: "Schede di pazienti" });
+
+  await test.step("ripristino di una scheda, che poi si apre", async () => {
+    const gallo = patients.getByRole("listitem").filter({ hasText: "Gallo Paolo" });
+    await gallo.getByRole("button", { name: "Ripristina" }).click();
+    await expect(page.getByText(/Scheda di Gallo Paolo ripristinata/)).toBeVisible();
+    await expect(patients.getByText("Gallo Paolo")).toHaveCount(0);
+  });
+
+  await test.step("codice fiscale già usato: si sceglie di ripristinare senza", async () => {
+    const deLuca = patients.getByRole("listitem").filter({ hasText: "De Luca" });
+    await deLuca.getByRole("button", { name: "Ripristina" }).click();
+    const conflict = page.getByRole("alert");
+    await expect(conflict).toBeVisible();
+    await conflict.getByRole("button", { name: "Ripristina senza codice fiscale" }).click();
+    await expect(page.getByText(/De Luca Maria Grazia ripristinata.*senza codice fiscale/)).toBeVisible();
+  });
+
+  await test.step("svuotamento: conferma esplicita e password", async () => {
+    await page.getByRole("button", { name: "Svuota il cestino…" }).click();
+    const purge = page.getByRole("dialog", { name: "Svuotare il cestino?" });
+    const confirm = purge.getByRole("button", { name: "Elimina definitivamente" });
+    await expect(confirm).toBeDisabled();
+    await purge.getByLabel("Ho capito che l'eliminazione è definitiva").check();
+    await purge.getByLabel("Password dell'archivio").fill("password sbagliata");
+    await confirm.click();
+    await expect(purge.getByRole("alert")).toContainText("password");
+    await purge.getByLabel("Password dell'archivio").fill(PASSWORD);
+    await confirm.click();
+    await expect(purge).toBeHidden();
+    await expect(page.getByText("Il cestino è vuoto.")).toBeVisible();
+  });
+
+  expect(unexpected).toEqual([]);
+});
+
+test("stampa di scheda, diario e moduli compilati", async ({ page }) => {
+  const unexpected = prompts(page, []);
+  // La finestra di stampa di Windows non esiste qui: si contano le richieste.
+  await page.addInitScript(() => {
+    const w = window as unknown as { printCalls: number };
+    w.printCalls = 0;
+    window.print = () => {
+      w.printCalls += 1;
+    };
+  });
+  const printCalls = () => page.evaluate(() => (window as unknown as { printCalls: number }).printCalls);
+  const sheet = page.locator("#print-root");
+
+  await unlock(page);
+  await page.getByRole("combobox", { name: "Cerca un paziente" }).fill("Rossi Mario");
+  await page.getByRole("option", { name: /Rossi Mario/ }).first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Rossi Mario" })).toBeVisible();
+
+  async function print(item: string, calls: number) {
+    await page.getByRole("button", { name: "Stampa ▾" }).click();
+    await page.getByRole("menuitem", { name: item }).click();
+    await expect.poll(printCalls).toBe(calls);
+  }
+
+  await test.step("scheda del paziente, senza diario", async () => {
+    await print("Scheda del paziente", 1);
+    await expect(sheet).toContainText("Rossi Mario");
+    await expect(sheet).toContainText("RSSMRA58C14H501X");
+    await expect(sheet).not.toContainText("Preventivo impianto consegnato");
+  });
+
+  await test.step("scheda con il diario clinico", async () => {
+    await print("Scheda con il diario clinico", 2);
+    await expect(sheet).toContainText("Preventivo impianto consegnato");
+  });
+
+  await test.step("consenso informato compilato con i dati del paziente", async () => {
+    await print("Consenso informato", 3);
+    const form = sheet.getByLabel("Consenso informato");
+    await expect(form).toContainText("Rossi");
+    await expect(form).toContainText("RSSMRA58C14H501X");
+    await expect(form).not.toContainText("{{");
+  });
+
+  await test.step("informativa privacy", async () => {
+    await print("Informativa privacy", 4);
+    const form = sheet.getByLabel("Informativa privacy");
+    await expect(form).toContainText("Rossi");
+    await expect(form).not.toContainText("{{");
+  });
+
+  // sullo schermo il foglio non si vede: solo sulla carta
+  await expect(sheet).toBeHidden();
+  expect(unexpected).toEqual([]);
+});

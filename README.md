@@ -31,7 +31,7 @@ In uno studio dentistico le radiografie finiscono spesso in cartelle sparse, i c
 
 | | |
 |---|---|
-| 🗂️ **Schede dei pazienti** | Elenco ordinabile (più recenti, aperte di recente, cognome, età) e ricerca istantanea per cognome, nome o codice fiscale. Ogni scheda ha tre sezioni: **Panoramica** (dati anagrafici, recapiti che si copiano con un clic, anamnesi con allergie, patologie, terapie e note cliniche), **Diario clinico** e **Documenti**, e si riapre sull'ultima consultata. Le allergie restano in evidenza in rosso in cima alla scheda. |
+| 🗂️ **Schede dei pazienti** | Elenco ordinabile (più recenti, aperte di recente, cognome, età) e ricerca istantanea per cognome, nome o codice fiscale. Ogni scheda ha tre sezioni: **Panoramica** (dati anagrafici, recapiti che si copiano con un clic, anamnesi con allergie, patologie, terapie e note cliniche), **Diario clinico** e **Documenti**, e si riapre sull'ultima consultata. Le allergie compaiono in rosso sotto il nome, insieme a un breve riassunto clinico (denti da trattare, ultima visita, richiamo). |
 | 🦷 **Odontogramma** | Schema dei denti (FDI, anche decidui) con lo stato di ognuno: carie, otturazione, devitalizzato, corona, ponte, impianto, da estrarre, mancante. Visite e documenti indicano i denti a cui si riferiscono e dal dente si ritrovano. |
 | 🖨️ **Stampa e moduli** | Scheda del paziente (anche con il diario) e moduli già compilati: consenso informato e informativa privacy, con testi modificabili nelle Impostazioni. Si stampano o si salvano in PDF; la copia firmata si carica con un clic. L'informativa firmata (data e documento) resta registrata nella scheda. |
 | 📅 **Visite e richiami** | Il diario clinico raccoglie le visite: data, motivo, note, documenti collegati (si aprono con un clic) e data del richiamo. La pagina iniziale mostra i richiami scaduti da poco o in arrivo entro un mese. |
@@ -42,6 +42,11 @@ In uno studio dentistico le radiografie finiscono spesso in cartelle sparse, i c
 | 📤 **Esportazione** | ZIP di un paziente con la scheda completa (anagrafica, anamnesi, diario clinico, in testo e JSON) e tutti i documenti, per le richieste di accesso e portabilità dei dati (GDPR, artt. 15 e 20). La finestra propone la cartella Download e avvisa se quella scelta è sincronizzata con OneDrive, Dropbox o Google Drive. |
 | 📋 **Registro degli accessi** | Ogni apertura, modifica ed esportazione è registrata ed esportabile in CSV per Excel. Il registro contiene solo identificativi, mai nomi. |
 | 🔄 **Aggiornamenti** | Controllo dopo lo sblocco, installazione solo su clic. Ogni aggiornamento è firmato: se la firma non corrisponde viene scartato. |
+
+## Per lo studio
+
+- [Guida per lo studio](docs/guida-studio.md): primo avvio, chiave di recupero, backup, cambio di computer, richieste dei pazienti.
+- [Scheda tecnica per il registro dei trattamenti](docs/privacy-scheda-tecnica.md): come il programma tratta e protegge i dati, da allegare al registro (art. 30 GDPR) e alla documentazione delle misure di sicurezza (art. 32).
 
 ## Sicurezza
 
@@ -150,7 +155,12 @@ Per lavorare solo sull'interfaccia, `npm run dev` apre l'app nel browser con un 
 ```powershell
 cd src-tauri; cargo test     # crittografia, database, migrazioni, comandi, backup
 cd ..; npm test              # Vitest: date, formati, avvisi
+npm run e2e                  # Playwright sull'interfaccia con l'archivio simulato
 ```
+
+Le migrazioni si provano anche su archivi **veri** delle release pubblicate (`src-tauri/fixtures/archivi`, vedi il suo LEGGIMI): a ogni release con una migrazione se ne aggiunge uno.
+
+Gli stessi controlli, più `cargo audit`, girano su GitHub a ogni pull request e a ogni push su `main` (`.github/workflows/controlli.yml`).
 
 ### Release
 

@@ -1,3 +1,7 @@
 # Tipi generati da ts-rs (npm run gen:types): sempre LF come li scrive il generatore, così
 # `cargo test` su Windows non li fa risultare modificati.
 src/api/generated/*.ts text eol=lf
+# Archivi di prova delle release (test di aggiornamento): byte esatti, mai conversioni di a capo.
+src-tauri/fixtures/archivi/**/*.enc binary
+src-tauri/fixtures/archivi/**/*.db binary
+src-tauri/fixtures/archivi/**/vault.meta binary
