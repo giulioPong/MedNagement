@@ -128,6 +128,22 @@ fn set_links(c: &Connection, note_id: &str, patient_id: &str, ids: &[String]) ->
     Ok(())
 }
 
+/// `FROM ... WHERE` dei richiami da fare (alias `n` annotazione, `p` paziente): la regola
+/// è una sola per l'elenco della pagina iniziale e per il conteggio delle statistiche.
+fn pending_recalls_from() -> String {
+    let later = "(l.visit_date > n.visit_date OR (l.visit_date = n.visit_date AND l.created_at > n.created_at))";
+    format!(
+        "FROM patient_notes n JOIN patients p ON p.id = n.patient_id
+         WHERE p.deleted_at IS NULL AND n.next_visit_date IS NOT NULL
+           AND n.next_visit_date >= date('now','localtime','-{RECALL_PAST_DAYS} days')
+           AND n.next_visit_date <= date('now','localtime','+{RECALL_AHEAD_DAYS} days')
+           AND NOT EXISTS (SELECT 1 FROM patient_notes l WHERE l.patient_id = n.patient_id AND l.id <> n.id
+                           AND {later} AND l.next_visit_date IS NOT NULL)
+           AND NOT EXISTS (SELECT 1 FROM patient_notes l WHERE l.patient_id = n.patient_id AND l.id <> n.id
+                           AND {later} AND l.visit_date >= date(n.next_visit_date, '-30 days'))"
+    )
+}
+
 impl Db {
     /// Annotazioni di un paziente, dalla visita più recente.
     pub fn list_notes(&self, patient_id: &str) -> Result<Vec<PatientNote>> {
@@ -199,19 +215,12 @@ impl Db {
     /// da oggi. Non vale più se dopo è stata registrata una visita a partire da 30 giorni
     /// prima della data del richiamo (il paziente è tornato). Dal più vicino.
     pub fn list_recalls(&self) -> Result<Vec<Recall>> {
-        let later = "(l.visit_date > n.visit_date OR (l.visit_date = n.visit_date AND l.created_at > n.created_at))";
         let sql = format!(
             "SELECT p.id, p.first_name, p.last_name, p.birth_date, n.next_visit_date, n.reason
-             FROM patient_notes n JOIN patients p ON p.id = n.patient_id
-             WHERE p.deleted_at IS NULL AND n.next_visit_date IS NOT NULL
-               AND n.next_visit_date >= date('now','localtime','-{RECALL_PAST_DAYS} days')
-               AND n.next_visit_date <= date('now','localtime','+{RECALL_AHEAD_DAYS} days')
-               AND NOT EXISTS (SELECT 1 FROM patient_notes l WHERE l.patient_id = n.patient_id AND l.id <> n.id
-                               AND {later} AND l.next_visit_date IS NOT NULL)
-               AND NOT EXISTS (SELECT 1 FROM patient_notes l WHERE l.patient_id = n.patient_id AND l.id <> n.id
-                               AND {later} AND l.visit_date >= date(n.next_visit_date, '-30 days'))
+             {}
              ORDER BY n.next_visit_date, p.last_name, p.first_name
-             LIMIT 200"
+             LIMIT 200",
+            pending_recalls_from()
         );
         let mut st = self.conn.prepare(&sql)?;
         let rows = st.query_map([], |r| {
@@ -225,6 +234,11 @@ impl Db {
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+    }
+
+    /// Quanti sono i richiami da fare (stessa regola di `list_recalls`, senza limite).
+    pub(super) fn count_pending_recalls(c: &Connection) -> Result<u32> {
+        Ok(c.query_row(&format!("SELECT COUNT(*) {}", pending_recalls_from()), [], |r| r.get(0))?)
     }
 
     /// Paziente dell'annotazione, purché esista e non sia nel cestino.

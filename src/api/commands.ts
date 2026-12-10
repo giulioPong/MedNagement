@@ -70,6 +70,8 @@ export const api = {
   updateNote: (noteId: string, note: NoteInput) => call("update_note", { noteId, note }),
   /** Richiami in scadenza o scaduti da poco, per la pagina iniziale. */
   listRecalls: () => call("list_recalls"),
+  /** Statistiche dell'archivio: totali, spazio e serie mensili (solo conteggi). */
+  getStats: () => call("get_stats"),
   saveAnamnesis: (patientId: string, anamnesis: AnamnesisInput) => call("save_anamnesis", { patientId, anamnesis }),
   /** Condizioni di un dente (vuoto = sano). */
   setTooth: (patientId: string, tooth: number, conditions: ToothCondition[]) =>

@@ -9,6 +9,7 @@ import { LockScreen } from "./screens/LockScreen";
 import { PatientForm } from "./screens/PatientForm";
 import { PatientScreen } from "./screens/PatientScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
+import { StatsScreen } from "./screens/StatsScreen";
 import { TrashScreen } from "./screens/TrashScreen";
 import { SessionProvider, useSession } from "./session/SessionContext";
 import { useStudioName } from "./preferences";
@@ -20,12 +21,14 @@ type View =
   | { kind: "new" }
   | { kind: "edit"; patient: Patient }
   | { kind: "trash" }
+  | { kind: "stats" }
   | { kind: "import" }
   | { kind: "settings" };
 
-type Section = "patients" | "trash" | "settings";
+type Section = "patients" | "stats" | "trash" | "settings";
 const SECTIONS: { id: Section; label: string }[] = [
   { id: "patients", label: "Pazienti" },
+  { id: "stats", label: "Statistiche" },
   { id: "trash", label: "Cestino" },
   { id: "settings", label: "Impostazioni" },
 ];
@@ -33,7 +36,7 @@ const SECTIONS: { id: Section; label: string }[] = [
 function sectionOf(v: View): Section {
   // l'importazione si apre dalle Impostazioni: resta evidenziata quella sezione
   if (v.kind === "import") return "settings";
-  return v.kind === "trash" || v.kind === "settings" ? v.kind : "patients";
+  return v.kind === "stats" || v.kind === "trash" || v.kind === "settings" ? v.kind : "patients";
 }
 
 /** Interfaccia dell'archivio aperto. Ricreata da zero a ogni sblocco (key = sessionKey). */
@@ -104,6 +107,9 @@ function UnlockedApp() {
       break;
     case "trash":
       content = <TrashScreen onOpenPatient={openPatient} />;
+      break;
+    case "stats":
+      content = <StatsScreen />;
       break;
     case "import":
       content = <ImportWizard onOpenPatient={openPatient} onBack={() => navigate({ kind: "settings" })} />;

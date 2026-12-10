@@ -110,6 +110,11 @@ impl AppCore {
         })
     }
 
+    /// Cartella del backup notturno, se è attivo.
+    pub(super) fn active_backup_folder(&self) -> Option<PathBuf> {
+        self.read_backup_config().filter(|c| c.enabled).map(|c| PathBuf::from(c.folder))
+    }
+
     /// Controlla la cartella, crea (o aggiorna) l'attività e salva la configurazione attiva.
     fn schedule_backup(&self, dir: &Path, h: u8, m: u8, exe: &Path) -> Res<()> {
         if !dir.is_dir() {

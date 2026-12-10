@@ -1219,6 +1219,121 @@ fn richiami_in_scadenza() {
     assert!(d.list_recalls().unwrap().is_empty());
 }
 
+// ── Statistiche ──
+
+use super::stats::STATS_MONTHS;
+
+/// Un giorno a metà del mese di `k` mesi fa (ora locale), `YYYY-MM-DD`: lontano dai bordi,
+/// così il fuso orario non lo sposta in un altro mese.
+fn mid_month(d: &Db, k: u32) -> String {
+    d.conn
+        .query_row("SELECT date('now','localtime','start of month', ?1, '+14 days')", params![format!("-{k} months")], |r| r.get(0))
+        .unwrap()
+}
+
+fn counts(series: &[MonthCount]) -> Vec<u32> {
+    series.iter().map(|m| m.count).collect()
+}
+
+#[test]
+fn statistiche_archivio_vuoto_dodici_mesi_a_zero() {
+    let d = db();
+    let s = d.stats().unwrap();
+    assert_eq!((s.active_patients, s.trashed_patients, s.active_documents, s.trashed_documents), (0, 0, 0, 0));
+    assert_eq!((s.archive_bytes, s.trash_bytes, s.pending_recalls), (0, 0, 0));
+    for series in [&s.new_patients_by_month, &s.visits_by_month] {
+        assert_eq!(series.len(), STATS_MONTHS as usize);
+        assert!(series.iter().all(|m| m.count == 0));
+        // in ordine, consecutivi, l'ultimo è il mese in corso
+        let months: Vec<_> = series.iter().map(|m| m.month.clone()).collect();
+        let mut sorted = months.clone();
+        sorted.sort();
+        sorted.dedup();
+        assert_eq!(months, sorted);
+        assert_eq!(months.last().unwrap(), &day(&d, 0)[..7]);
+        assert_eq!(months[0], mid_month(&d, STATS_MONTHS - 1)[..7]);
+    }
+}
+
+#[test]
+fn statistiche_totali_spazio_mesi_e_cestino() {
+    let d = db();
+    let set_created = |id: &str, k: u32| {
+        let date = mid_month(&d, k);
+        d.conn.execute("UPDATE patients SET created_at = ?1 || 'T12:00:00.000Z' WHERE id = ?2", params![date, id]).unwrap();
+    };
+    let a = patient(&d, "Anna", "Attiva", "1980-01-01");
+    let b = patient(&d, "Bruno", "Vecchio", "1970-01-01");
+    set_created(&b, 2);
+    let old = patient(&d, "Carlo", "Antico", "1960-01-01");
+    set_created(&old, STATS_MONTHS); // prima della finestra
+    let t = patient(&d, "Teresa", "Cestinata", "1990-01-01");
+
+    doc(&d, &a, "Foto");
+    doc(&d, &a, "Panoramica");
+    let trashed_doc = doc(&d, &b, "Foto");
+    d.soft_delete_document(&trashed_doc).unwrap();
+    doc(&d, &t, "Foto"); // va nel cestino con la scheda
+
+    // visite: contano solo quelle con un motivo, di pazienti fuori dal cestino
+    let this_month = day(&d, 0);
+    d.add_note(&a, &visit(&this_month, "Igiene", "")).unwrap();
+    d.add_note(&a, &visit(&this_month, "   ", "Telefonata: sposta l'appuntamento")).unwrap();
+    d.add_note(&b, &visit(&mid_month(&d, 3), "Controllo", "")).unwrap();
+    d.add_note(&b, &visit(&mid_month(&d, 3), "Otturazione", "")).unwrap();
+    d.add_note(&b, &visit(&mid_month(&d, STATS_MONTHS + 1), "Estrazione", "")).unwrap(); // fuori finestra
+    d.add_note(&t, &visit(&this_month, "Igiene", "")).unwrap();
+    d.soft_delete_patient(&t).unwrap();
+
+    let audit_before: i64 = d.conn.query_row("SELECT COUNT(*) FROM audit_log", [], |r| r.get(0)).unwrap();
+    let s = d.stats().unwrap();
+    let audit_after: i64 = d.conn.query_row("SELECT COUNT(*) FROM audit_log", [], |r| r.get(0)).unwrap();
+    assert_eq!(audit_before, audit_after, "le statistiche non scrivono nel registro degli accessi");
+
+    assert_eq!((s.active_patients, s.trashed_patients), (3, 1));
+    assert_eq!((s.active_documents, s.trashed_documents), (2, 2));
+    assert_eq!((s.archive_bytes, s.trash_bytes), (2 * 1234, 2 * 1234));
+
+    let n = STATS_MONTHS as usize;
+    let mut patients = vec![0; n];
+    patients[n - 1] = 1; // Anna (Teresa è nel cestino, Carlo fuori finestra)
+    patients[n - 3] = 1; // Bruno, due mesi fa
+    assert_eq!(counts(&s.new_patients_by_month), patients);
+    let mut visits = vec![0; n];
+    visits[n - 1] = 1; // l'igiene di Anna; non la telefonata, non la visita di Teresa
+    visits[n - 4] = 2;
+    assert_eq!(counts(&s.visits_by_month), visits);
+}
+
+#[test]
+fn statistiche_richiami_come_list_recalls() {
+    let d = db();
+    let same = |d: &Db| assert_eq!(d.stats().unwrap().pending_recalls as usize, d.list_recalls().unwrap().len());
+    let with_recall = |d: &Db, p: &str, visit_ago: i64, next_in: i64| {
+        let (v, n) = (day(d, -visit_ago), day(d, next_in));
+        d.add_note(p, &NoteFields { next_visit_date: Some(&n), ..visit(&v, "Controllo", "") }).unwrap();
+    };
+    let a = patient(&d, "A", "Scaduto", "1980-01-01");
+    with_recall(&d, &a, 200, -10);
+    let b = patient(&d, "B", "Prossimo", "1980-01-01");
+    with_recall(&d, &b, 150, 20);
+    let c = patient(&d, "C", "Lontano", "1980-01-01");
+    with_recall(&d, &c, 10, 120);
+    assert_eq!(d.stats().unwrap().pending_recalls, 2);
+    same(&d);
+    // tornato: il richiamo non conta più
+    d.add_note(&a, &visit(&day(&d, 0), "Igiene", "")).unwrap();
+    assert_eq!(d.stats().unwrap().pending_recalls, 1);
+    same(&d);
+    // un richiamo nuovo sostituisce il vecchio, non si somma
+    with_recall(&d, &b, 50, 25);
+    assert_eq!(d.stats().unwrap().pending_recalls, 1);
+    same(&d);
+    d.soft_delete_patient(&b).unwrap();
+    assert_eq!(d.stats().unwrap().pending_recalls, 0);
+    same(&d);
+}
+
 #[test]
 fn aggiornamento_da_v6_anamnesi_visite_e_categorie() {
     let dir = tmpdir();
