@@ -472,6 +472,16 @@ main.content:focus {
   color: var(--sala);
 }
 
+/* il logo nella barra in alto: porta alle statistiche, la pagina iniziale */
+button.brand {
+  align-items: flex-start;
+  padding: 0.25rem 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
 .brand-studio {
   font-size: 0.8rem;
   font-weight: 400;
@@ -1765,6 +1775,348 @@ dialog.import-running[open] {
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+/* ───── pagina iniziale (statistiche) ───── */
+
+.content:has(.dashboard) {
+  width: min(100%, 78rem);
+}
+
+.dashboard .icon {
+  width: 1.25em;
+  height: 1.25em;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.dash-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem 2rem;
+  margin-bottom: 1.75rem;
+}
+
+.dash-head h1 {
+  margin-bottom: 0.2rem;
+}
+
+.dash-date {
+  margin: 0;
+  font-size: 1.1rem;
+  color: var(--inchiostro-tenue);
+}
+
+.dash-date::first-letter {
+  text-transform: uppercase;
+}
+
+.dash-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.dash-actions .button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+/* sembra il campo di ricerca: porta lì, con il cursore già dentro */
+.button.dash-search {
+  min-width: 19rem;
+  justify-content: flex-start;
+  background: var(--bg-input);
+  color: var(--inchiostro-tenue);
+  font-weight: 400;
+}
+
+.dash-search kbd {
+  margin-left: auto;
+  padding: 0.05rem 0.45rem;
+  border: 1px solid var(--linea);
+  border-radius: var(--raggio-piccolo);
+  font: inherit;
+  font-size: 0.8rem;
+  color: var(--inchiostro-tenue);
+}
+
+.figures {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+
+.figure {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.9rem;
+  padding: 1.1rem 1.2rem;
+  border: 1px solid var(--linea);
+  border-radius: var(--raggio);
+  background: var(--superficie);
+}
+
+.figure-icon {
+  display: grid;
+  place-items: center;
+  width: 2.6rem;
+  height: 2.6rem;
+  flex: none;
+  border-radius: 50%;
+  background: var(--sala-velo);
+  color: var(--sala);
+  font-size: 1.15rem;
+}
+
+.figure.warn .figure-icon {
+  background: var(--avviso-velo);
+  color: var(--avviso);
+}
+
+.figure-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.figure-value {
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.figure-label {
+  font-weight: 700;
+}
+
+.figure-detail {
+  margin-top: 0.15rem;
+  font-size: 0.9rem;
+  color: var(--inchiostro-tenue);
+}
+
+.dash-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.75fr) minmax(19rem, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+
+.dash-main,
+.dash-side {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+/* quattro riquadri in fila, o due per due: mai uno da solo sotto gli altri */
+@media (max-width: 1100px) {
+  .figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 960px) {
+  .dash-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 560px) {
+  .figures {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.panel {
+  padding: 1.1rem 1.25rem;
+  border: 1px solid var(--linea);
+  border-radius: var(--raggio);
+  background: var(--superficie);
+}
+
+.panel h2,
+.dash-side .recalls h2 {
+  font-size: 1.2rem;
+}
+
+.dash-side .recalls {
+  margin-top: 0;
+}
+
+.dash-side .recall-list {
+  max-height: 22rem;
+}
+
+.recalls-empty {
+  margin: 0;
+  color: var(--inchiostro-tenue);
+}
+
+.stats-card h2 {
+  margin-bottom: 0.6rem;
+}
+
+.stats-rows {
+  margin: 0 0 0.75rem;
+}
+
+.stats-rows > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--linea);
+}
+
+.stats-rows > div:last-child {
+  border-bottom: 0;
+}
+
+.stats-rows dt {
+  color: var(--inchiostro-tenue);
+}
+
+.stats-rows dd {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.stats-detail {
+  color: var(--inchiostro-tenue);
+  font-size: 0.95rem;
+}
+
+.stats-card > :last-child {
+  margin-bottom: 0;
+}
+
+.space-meter {
+  height: 12px;
+  margin-bottom: 0.75rem;
+  border-radius: 999px;
+  background: var(--sala-velo);
+  overflow: hidden;
+}
+
+.space-used {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-solid);
+}
+
+.stats-chart h2 {
+  margin-bottom: 0.15rem;
+}
+
+.stats-chart-total {
+  color: var(--inchiostro-tenue);
+  margin-bottom: 1rem;
+}
+
+.bars {
+  display: flex;
+  align-items: stretch;
+  gap: 0.4rem;
+  height: 10rem;
+}
+
+.stats-chart.tall .bars {
+  height: 13rem;
+}
+
+.bar-col {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.bar-value {
+  min-height: 1.3em;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--inchiostro-tenue);
+  font-variant-numeric: tabular-nums;
+}
+
+.bar-track {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  border-bottom: 1px solid var(--linea);
+}
+
+.bar {
+  display: block;
+  width: 100%;
+  min-height: 3px;
+  border-radius: 5px 5px 0 0;
+  background: color-mix(in srgb, var(--accent-primary) 45%, transparent);
+}
+
+.bar.empty {
+  min-height: 0;
+}
+
+/* il mese in corso, pieno: è quello che si guarda */
+.bar-col.current .bar {
+  background: var(--accent-solid);
+}
+
+.bar-col.current .bar-track {
+  border-radius: 5px 5px 0 0;
+  background: var(--sala-velo);
+}
+
+.bar-col.current .bar-value,
+.bar-col.current .bar-label {
+  color: var(--inchiostro);
+  font-weight: 700;
+}
+
+.bar-label {
+  font-size: 0.8rem;
+  color: var(--inchiostro-tenue);
+  white-space: nowrap;
+}
+
+.stats-note {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--inchiostro-tenue);
+}
+
+@media print {
+  .bar,
+  .space-used {
+    print-color-adjust: exact;
+  }
+
+  .dash-actions {
+    display: none;
+  }
 }
 
 /* ───── impostazioni ───── */

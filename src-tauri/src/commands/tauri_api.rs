@@ -461,6 +461,13 @@ pub async fn list_recalls(core: Core<'_>) -> Res<Vec<RecallDto>> {
     blocking("list_recalls", move || core.list_recalls()).await
 }
 
+/// Statistiche dell'archivio (pagina "Statistiche").
+#[tauri::command]
+pub async fn get_stats(core: Core<'_>) -> Res<StatsReportDto> {
+    let core = core.inner().clone();
+    blocking("get_stats", move || core.get_stats()).await
+}
+
 #[derive(ts_rs::TS, Debug, Deserialize)]
 #[ts(export)]
 #[serde(rename_all = "camelCase")]
@@ -1127,6 +1134,7 @@ pub fn run() {
             update_note,
             delete_note,
             list_recalls,
+            get_stats,
             save_anamnesis,
             export_archive_zip,
             uninstall_app,

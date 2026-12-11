@@ -620,6 +620,34 @@ const handlers: MockHandlers = {
         return { patientId: p.id, firstName: p.firstName, lastName: p.lastName, birthDate: p.birthDate, nextVisitDate: date, reason: note.reason };
       });
   },
+  get_stats: async (a) => {
+    // stesse regole di Rust: schede e visite fuori dal cestino, visite = annotazioni con motivo
+    const ym = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const today = new Date();
+    const months = Array.from({ length: 12 }, (_, i) => ym(new Date(today.getFullYear(), today.getMonth() - 11 + i, 1)));
+    const series = (keys: string[]) => months.map((month) => ({ month, count: keys.filter((k) => k === month).length }));
+    const active = patients.filter((p) => !p.inTrash);
+    const activeDocs = documents.filter((d) => !d.deletedAt);
+    const trashedDocs = documents.filter((d) => d.deletedAt);
+    const bytes = (list: DocumentInfo[]) => list.reduce((n, d) => n + d.sizeBytes, 0);
+    const configured = backup.enabled;
+    return {
+      archiveBytes: bytes(activeDocs),
+      trashBytes: bytes(trashedDocs),
+      backupConfigured: configured,
+      // `?discoassente`: backup attivo ma disco scollegato; `?discopieno`: meno spazio dell'archivio
+      backupFreeBytes: !configured || params.has("discoassente") ? null : params.has("discopieno") ? 9_500_000 : 42_900_000_000,
+      activePatients: active.length,
+      trashedPatients: patients.length - active.length,
+      activeDocuments: activeDocs.length,
+      trashedDocuments: trashedDocs.length,
+      pendingRecalls: (await handlers.list_recalls(a)).length,
+      newPatientsByMonth: series(active.map((p) => ym(new Date(p.createdAt)))),
+      visitsByMonth: series(
+        notes.filter((n) => n.reason.trim() !== "" && !findPatient(n.patientId).inTrash).map((n) => n.visitDate.slice(0, 7)),
+      ),
+    };
+  },
   save_anamnesis: async (a) => {
     const p = findPatient(a.patientId);
     if (p.inTrash) fail("PATIENT_IN_TRASH", "Il paziente è nel cestino.");

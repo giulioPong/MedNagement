@@ -408,3 +408,45 @@ pub struct ImportReportDto {
     /// Cartelle o file non importati, con il motivo.
     pub failed: Vec<ImportIssueDto>,
 }
+
+/// Un mese di una serie delle statistiche.
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "MonthCount")]
+#[serde(rename_all = "camelCase")]
+pub struct MonthCountDto {
+    /// `YYYY-MM`
+    pub month: String,
+    pub count: u32,
+}
+
+impl From<crate::db::MonthCount> for MonthCountDto {
+    fn from(m: crate::db::MonthCount) -> Self {
+        Self { month: m.month, count: m.count }
+    }
+}
+
+/// Pagina "Statistiche": conteggi anonimi dell'archivio e spazio occupato.
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "StatsReport")]
+#[serde(rename_all = "camelCase")]
+pub struct StatsReportDto {
+    /// Byte (in chiaro) dei documenti attivi.
+    pub archive_bytes: u64,
+    /// Byte (in chiaro) dei documenti nel cestino.
+    pub trash_bytes: u64,
+    /// Il backup notturno è attivo.
+    pub backup_configured: bool,
+    /// Spazio libero sul disco della cartella del backup; `null` se il backup non è attivo
+    /// o il disco non è raggiungibile.
+    pub backup_free_bytes: Option<u64>,
+    pub active_patients: u32,
+    pub trashed_patients: u32,
+    pub active_documents: u32,
+    pub trashed_documents: u32,
+    /// Richiami da fare (stessa regola dell'elenco della pagina iniziale).
+    pub pending_recalls: u32,
+    /// Schede nuove negli ultimi 12 mesi, dal più vecchio; zero nei mesi vuoti.
+    pub new_patients_by_month: Vec<MonthCountDto>,
+    /// Visite (annotazioni con un motivo) negli ultimi 12 mesi, dal più vecchio.
+    pub visits_by_month: Vec<MonthCountDto>,
+}

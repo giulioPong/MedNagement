@@ -45,6 +45,8 @@ export type { Guardian } from "./generated/Guardian";
 export type { GuardianInput } from "./generated/GuardianInput";
 export type { GuardianRole } from "./generated/GuardianRole";
 export type { Status } from "./generated/Status";
+export type { StatsReport } from "./generated/StatsReport";
+export type { MonthCount } from "./generated/MonthCount";
 export type { SystemInfo } from "./generated/SystemInfo";
 export type { Theme } from "./generated/Theme";
 export type { ToothCondition } from "./generated/ToothCondition";

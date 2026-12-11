@@ -37,6 +37,7 @@ import type {
   PurgeResult,
   QuarantinedFile,
   Recall,
+  StatsReport,
   RestoreReport,
   Sex,
   Status,
@@ -82,6 +83,7 @@ export interface CommandMap {
   update_note: Cmd<{ noteId: string; note: NoteInput }, PatientNote>;
   delete_note: Cmd<{ noteId: string }, void>;
   list_recalls: Cmd<NoArgs, Recall[]>;
+  get_stats: Cmd<NoArgs, StatsReport>;
   save_anamnesis: Cmd<{ patientId: string; anamnesis: AnamnesisInput }, Anamnesis>;
   set_tooth: Cmd<{ patientId: string; tooth: number; conditions: ToothCondition[] }, ToothCondition[]>;
   set_document_teeth: Cmd<{ docId: string; teeth: number[] }, number[]>;

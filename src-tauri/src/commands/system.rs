@@ -249,3 +249,46 @@ pub struct QuarantinedDto {
     /// `false` se non si decifra con questo archivio.
     pub readable: bool,
 }
+
+/// Spazio libero (byte) sul disco di `dir`, per chi scrive lì (quote comprese). `None` se la
+/// cartella non è raggiungibile o il sistema non lo dice.
+#[cfg(windows)]
+pub(super) fn free_space(dir: &Path) -> Option<u64> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+    if !dir.is_dir() {
+        return None;
+    }
+    let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let mut available: u64 = 0;
+    // SAFETY: percorso terminato da zero; gli altri puntatori possono essere nulli.
+    let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut available, std::ptr::null_mut(), std::ptr::null_mut()) };
+    (ok != 0).then_some(available)
+}
+
+#[cfg(not(windows))]
+pub(super) fn free_space(_dir: &Path) -> Option<u64> {
+    None
+}
+
+impl AppCore {
+    /// Pagina "Statistiche": conteggi del DB e spazio libero sul disco del backup. Solo
+    /// numeri anonimi: niente voce nel registro degli accessi.
+    pub fn get_stats(&self) -> Res<StatsReportDto> {
+        let s = self.with_db(|db| db.stats())?;
+        let backup = self.active_backup_folder();
+        Ok(StatsReportDto {
+            archive_bytes: s.archive_bytes,
+            trash_bytes: s.trash_bytes,
+            backup_configured: backup.is_some(),
+            backup_free_bytes: backup.as_deref().and_then(free_space),
+            active_patients: s.active_patients,
+            trashed_patients: s.trashed_patients,
+            active_documents: s.active_documents,
+            trashed_documents: s.trashed_documents,
+            pending_recalls: s.pending_recalls,
+            new_patients_by_month: s.new_patients_by_month.into_iter().map(Into::into).collect(),
+            visits_by_month: s.visits_by_month.into_iter().map(Into::into).collect(),
+        })
+    }
+}

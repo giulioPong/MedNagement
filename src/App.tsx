@@ -9,17 +9,21 @@ import { LockScreen } from "./screens/LockScreen";
 import { PatientForm } from "./screens/PatientForm";
 import { PatientScreen } from "./screens/PatientScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
+import { StatsScreen } from "./screens/StatsScreen";
 import { TrashScreen } from "./screens/TrashScreen";
 import { SessionProvider, useSession } from "./session/SessionContext";
 import { useStudioName } from "./preferences";
 import { confirmDiscard } from "./unsaved";
 
+// "stats" è la pagina iniziale (si apre dopo lo sblocco, e dal logo); "home" è la ricerca
+// dei pazienti, la sezione "Pazienti".
 type View =
   | { kind: "home" }
   | { kind: "patient"; id: string }
   | { kind: "new" }
   | { kind: "edit"; patient: Patient }
   | { kind: "trash" }
+  | { kind: "stats" }
   | { kind: "import" }
   | { kind: "settings" };
 
@@ -30,7 +34,9 @@ const SECTIONS: { id: Section; label: string }[] = [
   { id: "settings", label: "Impostazioni" },
 ];
 
-function sectionOf(v: View): Section {
+/** Sezione evidenziata nella barra; nessuna sulla pagina iniziale (lì è il logo). */
+function sectionOf(v: View): Section | null {
+  if (v.kind === "stats") return null;
   // l'importazione si apre dalle Impostazioni: resta evidenziata quella sezione
   if (v.kind === "import") return "settings";
   return v.kind === "trash" || v.kind === "settings" ? v.kind : "patients";
@@ -40,7 +46,7 @@ function sectionOf(v: View): Section {
 function UnlockedApp() {
   const { lock, pendingRecoveryKey, confirmRecoveryKey } = useSession();
   const studioName = useStudioName();
-  const [view, setView] = useState<View>({ kind: "home" });
+  const [view, setView] = useState<View>({ kind: "stats" });
   const [query, setQuery] = useState(""); // resta tornando dalla scheda alla ricerca
   const [focusSearch, setFocusSearch] = useState(0); // cambia → la ricerca prende il focus
   const mainRef = useRef<HTMLElement>(null);
@@ -105,6 +111,18 @@ function UnlockedApp() {
     case "trash":
       content = <TrashScreen onOpenPatient={openPatient} />;
       break;
+    case "stats":
+      content = (
+        <StatsScreen
+          onSearch={() => {
+            navigate({ kind: "home" });
+            setFocusSearch((n) => n + 1);
+          }}
+          onNew={() => navigate({ kind: "new" })}
+          onOpenPatient={openPatient}
+        />
+      );
+      break;
     case "import":
       content = <ImportWizard onOpenPatient={openPatient} onBack={() => navigate({ kind: "settings" })} />;
       break;
@@ -128,10 +146,16 @@ function UnlockedApp() {
         Salta al contenuto
       </a>
       <header className="topbar">
-        <span className="brand">
+        <button
+          type="button"
+          className="brand"
+          title="Pagina iniziale"
+          aria-current={view.kind === "stats" ? "page" : undefined}
+          onClick={() => navigate({ kind: "stats" })}
+        >
           MedNagement
           {studioName && <span className="brand-studio">{studioName}</span>}
-        </span>
+        </button>
         <nav aria-label="Sezioni">
           {SECTIONS.map((s) => (
             <button
@@ -152,7 +176,7 @@ function UnlockedApp() {
       <AuditBanner />
       <main className="content" id="contenuto" tabIndex={-1} ref={mainRef}>
         <Notices />
-        <ErrorBoundary resetKey={view.kind === "patient" ? `patient-${view.id}` : view.kind} onReset={() => setView({ kind: "home" })}>
+        <ErrorBoundary resetKey={view.kind === "patient" ? `patient-${view.id}` : view.kind} onReset={() => setView({ kind: "stats" })}>
           {content}
         </ErrorBoundary>
       </main>
