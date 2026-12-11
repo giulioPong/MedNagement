@@ -1,7 +1,8 @@
-// Pagina "Statistiche" con l'API simulata (`api/mock.ts`): 5 schede attive e 2 nel cestino,
+// Pagina iniziale (statistiche) con l'API simulata (`api/mock.ts`): 5 schede attive e 2 nel cestino,
 // richiami e visite dal diario simulato. Ogni test reimporta API e pagina da zero.
 
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { StatsReport } from "../api/types";
 
@@ -42,7 +43,7 @@ function value(card: HTMLElement, label: string): string | null {
 }
 
 describe("StatsScreen", () => {
-  it("mostra le tre schede, lo spazio rispetto al disco del backup e i valori leggibili senza grafico", async () => {
+  it("colpo d'occhio sul mese, archivio, spazio e grafici leggibili senza barre", async () => {
     vi.spyOn(api, "getStats").mockResolvedValueOnce(REPORT);
     render(<StatsScreen />);
 
@@ -55,11 +56,23 @@ describe("StatsScreen", () => {
     );
     expect(within(space).queryByText(/meno spazio libero/)).toBeNull();
 
-    const patients = screen.getByRole("region", { name: "Pazienti" });
+    // riquadri in alto: il mese in corso è l'ultimo della serie, con il confronto sul precedente
+    const figures = screen.getAllByRole("listitem").map((li) => li.textContent);
+    expect(figures).toEqual([
+      "1234 pazienti in archivio2 nel cestino",
+      "6 visite a dicembre18 a novembre",
+      "5 schede nuove a dicembre8 in 12 mesi",
+      "7 richiami da farescaduti da poco o entro 30 giorni",
+    ]);
+
+    const archive = screen.getByRole("region", { name: "Archivio" });
     // in italiano il punto delle migliaia c'è solo da 5 cifre in su
-    expect([value(patients, "Attivi"), value(patients, "Nel cestino")]).toEqual(["1234", "2"]);
-    const docs = screen.getByRole("region", { name: "Documenti e richiami" });
-    expect([value(docs, "Documenti attivi"), value(docs, "Documenti nel cestino"), value(docs, "Richiami da fare")]).toEqual(["15.678", "0", "7"]);
+    expect(["Pazienti attivi", "Pazienti nel cestino", "Documenti attivi", "Documenti nel cestino"].map((l) => value(archive, l))).toEqual([
+      "1234",
+      "2",
+      "15.678",
+      "0",
+    ]);
 
     // grafici: la tabella accessibile ha un valore per mese, zeri compresi
     const visits = screen.getByRole("region", { name: "Visite al mese" });
@@ -72,6 +85,41 @@ describe("StatsScreen", () => {
     expect(within(rows[9]).getByRole("cell").textContent).toBe("20");
     const fresh = screen.getByRole("region", { name: "Nuovi pazienti al mese" });
     expect(within(fresh).getByText("8 schede nuove").closest("p")!.textContent).toBe("gennaio – dicembre 2026: 8 schede nuove");
+  });
+
+  it("saluta secondo l'ora e offre ricerca, nuovo paziente e richiami", async () => {
+    const { greeting } = await import("./StatsScreen");
+    expect([9, 12, 13, 17, 18, 23].map((h) => greeting(new Date(2026, 11, 11, h)))).toEqual([
+      "Buongiorno",
+      "Buongiorno",
+      "Buon pomeriggio",
+      "Buon pomeriggio",
+      "Buonasera",
+      "Buonasera",
+    ]);
+
+    const onSearch = vi.fn();
+    const onNew = vi.fn();
+    const onOpenPatient = vi.fn();
+    const user = userEvent.setup();
+    render(<StatsScreen onSearch={onSearch} onNew={onNew} onOpenPatient={onOpenPatient} />);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toMatch(/^Buon/);
+    await user.click(screen.getByRole("button", { name: /Cerca un paziente/ }));
+    await user.click(screen.getByRole("button", { name: "Nuovo paziente" }));
+    expect([onSearch.mock.calls.length, onNew.mock.calls.length]).toEqual([1, 1]);
+
+    // i richiami del diario simulato, uno per paziente: un clic apre la scheda
+    const recalls = await screen.findByRole("region", { name: /^Richiami/ });
+    const [first] = await api.listRecalls();
+    await user.click(within(recalls).getAllByRole("button")[0]);
+    expect(onOpenPatient).toHaveBeenCalledWith(first.patientId);
+  });
+
+  it("senza richiami lo dice, invece di nascondere il riquadro", async () => {
+    vi.spyOn(api, "listRecalls").mockResolvedValueOnce([]);
+    render(<StatsScreen onOpenPatient={() => {}} />);
+    const recalls = await screen.findByRole("region", { name: "Richiami" });
+    expect(recalls.textContent).toContain("Nessun richiamo");
   });
 
   it("periodo a cavallo di due anni", async () => {
@@ -103,10 +151,10 @@ describe("StatsScreen", () => {
 
   it("con l'archivio simulato: numeri coerenti con i dati simulati", async () => {
     render(<StatsScreen />);
-    const patients = await screen.findByRole("region", { name: "Pazienti" });
-    expect(value(patients, "Attivi")).toBe(String((await api.listPatients("name", 100)).total));
-    const docs = screen.getByRole("region", { name: "Documenti e richiami" });
-    expect(value(docs, "Richiami da fare")).toBe(String((await api.listRecalls()).length));
+    const archive = await screen.findByRole("region", { name: "Archivio" });
+    expect(value(archive, "Pazienti attivi")).toBe(String((await api.listPatients("name", 100)).total));
+    const recalls = screen.getAllByRole("listitem")[3];
+    expect(recalls.textContent).toMatch(new RegExp(`^${(await api.listRecalls()).length} richiam`));
   });
 
   it("errore di caricamento: messaggio al posto dei numeri", async () => {

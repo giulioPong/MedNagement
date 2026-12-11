@@ -14,7 +14,7 @@ async function openArchive() {
   render(<App />);
   await user.type(await screen.findByLabelText("Password"), `${PASSWORD}{Enter}`);
   // si apre sulle statistiche; la ricerca è in "Pazienti"
-  await screen.findByRole("heading", { level: 1, name: "Statistiche" }, { timeout: 3000 });
+  await screen.findByRole("heading", { level: 1, name: /^Buon(giorno| pomeriggio|asera)\b/ }, { timeout: 3000 });
   await user.click(screen.getByRole("button", { name: "Pazienti" }));
   await screen.findByRole("combobox", { name: "Cerca un paziente" });
   return user;
@@ -41,7 +41,7 @@ describe("regressioni dello Sprint 1", () => {
     const user = userEvent.setup();
     render(<App />);
     await user.type(await screen.findByLabelText("Password"), `${PASSWORD}{Enter}`);
-    await screen.findByRole("heading", { level: 1, name: "Statistiche" }, { timeout: 3000 });
+    await screen.findByRole("heading", { level: 1, name: /^Buon(giorno| pomeriggio|asera)\b/ }, { timeout: 3000 });
     await user.click(screen.getByRole("button", { name: "Pazienti" }));
     expect(await screen.findByText(/Caricamento dei pazienti/, {}, { timeout: 3000 })).toBeTruthy();
     expect(await screen.findByRole("heading", { name: /\d+ pazienti/ })).toBeTruthy();
@@ -53,9 +53,9 @@ describe("regressioni dello Sprint 1", () => {
 
   it("dopo lo sblocco si apre sulle statistiche, e il logo ci riporta", async () => {
     const user = await openArchive(); // passa già dalle statistiche alla ricerca
-    expect(screen.queryByRole("heading", { level: 1, name: "Statistiche" })).toBeNull();
+    expect(screen.queryByRole("heading", { level: 1, name: /^Buon(giorno| pomeriggio|asera)\b/ })).toBeNull();
     await user.click(screen.getByRole("button", { name: /^MedNagement/ }));
-    expect(await screen.findByRole("heading", { level: 1, name: "Statistiche" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { level: 1, name: /^Buon(giorno| pomeriggio|asera)\b/ })).toBeTruthy();
     // nessuna voce "Statistiche" nella barra: la pagina iniziale si raggiunge dal logo
     const nav = screen.getByRole("navigation", { name: "Sezioni" });
     expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(["Pazienti", "Cestino", "Impostazioni"]);

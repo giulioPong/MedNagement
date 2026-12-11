@@ -16,7 +16,7 @@ async function openArchive(toSearch = true) {
   const user = userEvent.setup();
   render(<App />);
   await user.type(await screen.findByLabelText("Password"), `${PASSWORD}{Enter}`);
-  await screen.findByRole("heading", { level: 1, name: "Statistiche" }, { timeout: 3000 });
+  await screen.findByRole("heading", { level: 1, name: /^Buon(giorno| pomeriggio|asera)\b/ }, { timeout: 3000 });
   if (toSearch) {
     await user.click(screen.getByRole("button", { name: "Pazienti" }));
     await screen.findByRole("combobox", { name: "Cerca un paziente" });
@@ -42,7 +42,7 @@ describe("blocco automatico per inattività", () => {
 
     // la bozza non sopravvive allo sblocco successivo e non lascia domande in sospeso
     await user.type(screen.getByLabelText("Password"), `${PASSWORD}{Enter}`);
-    await screen.findByRole("heading", { level: 1, name: "Statistiche" }, { timeout: 3000 });
+    await screen.findByRole("heading", { level: 1, name: /^Buon(giorno| pomeriggio|asera)\b/ }, { timeout: 3000 });
     await user.click(screen.getByRole("button", { name: "Blocca archivio" }));
     await screen.findByLabelText("Password");
     expect(confirm).not.toHaveBeenCalled();

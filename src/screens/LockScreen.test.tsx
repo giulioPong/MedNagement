@@ -11,8 +11,8 @@ import { api } from "../api/commands";
 vi.hoisted(() => window.history.replaceState({}, "", "/?nuovo"));
 
 const RECOVERY_KEY = "ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789"; // chiave dell'archivio simulato
-/** Archivio aperto: la pagina iniziale sono le statistiche. */
-const OPENED = { level: 1, name: "Statistiche" };
+/** Archivio aperto: la pagina iniziale saluta secondo l'ora. */
+const OPENED = { level: 1, name: /^Buon(giorno| pomeriggio|asera)\b/ };
 
 describe("LockScreen", () => {
   it("crea l'archivio e non entra finché la chiave di recupero non è al sicuro", async () => {

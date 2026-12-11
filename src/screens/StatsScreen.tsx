@@ -2,10 +2,14 @@ import { type ReactNode, useEffect, useState } from "react";
 import { errorMessage } from "../api/client";
 import { api } from "../api/commands";
 import type { MonthCount, StatsReport } from "../api/types";
+import { Recalls } from "../components/Recalls";
 import { formatBytes } from "../format";
+import { useStudioName } from "../preferences";
 
 const monthShort = new Intl.DateTimeFormat("it-IT", { month: "short" });
 const monthLong = new Intl.DateTimeFormat("it-IT", { month: "long", year: "numeric" });
+const monthOnly = new Intl.DateTimeFormat("it-IT", { month: "long" });
+const fullDate = new Intl.DateTimeFormat("it-IT", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const numberFmt = new Intl.NumberFormat("it-IT");
 
 /** `2026-03` → data locale del primo del mese. */
@@ -33,26 +37,34 @@ export function periodOf(series: MonthCount[]): string {
   return `${from} – ${monthName(last)}`;
 }
 
+/** Saluto secondo l'ora: buongiorno fino alle 13, buon pomeriggio fino alle 18, poi buonasera. */
+export function greeting(now: Date): string {
+  const h = now.getHours();
+  return h < 13 ? "Buongiorno" : h < 18 ? "Buon pomeriggio" : "Buonasera";
+}
+
 function plural(n: number, one: string, many: string) {
   return `${numberFmt.format(n)} ${n === 1 ? one : many}`;
 }
 
 /**
- * Grafico a barre mensile, senza librerie: barre in CSS con i colori del tema. Il grafico è
- * nascosto ai lettori di schermo, che leggono la tabella con gli stessi valori.
+ * Grafico a barre mensile, senza librerie: barre in CSS con i colori del tema, il mese in corso
+ * pieno e gli altri più tenui. Il grafico è nascosto ai lettori di schermo, che leggono la
+ * tabella con gli stessi valori.
  */
-function MonthlyBars({ id, title, series, unit }: { id: string; title: string; series: MonthCount[]; unit: [string, string] }) {
+function MonthlyBars({ id, title, series, unit, tall }: { id: string; title: string; series: MonthCount[]; unit: [string, string]; tall?: boolean }) {
   const max = Math.max(1, ...series.map((m) => m.count));
   const total = series.reduce((s, m) => s + m.count, 0);
+  const last = series.length - 1;
   return (
-    <section className="stats-chart" aria-labelledby={`${id}-title`}>
+    <section className={tall ? "panel stats-chart tall" : "panel stats-chart"} aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`}>{title}</h2>
       <p className="stats-chart-total">
         {periodOf(series)}: <strong>{plural(total, ...unit)}</strong>
       </p>
       <div className="bars" aria-hidden="true">
-        {series.map((m) => (
-          <div className="bar-col" key={m.month} title={`${monthName(m.month)}: ${plural(m.count, ...unit)}`}>
+        {series.map((m, i) => (
+          <div className={i === last ? "bar-col current" : "bar-col"} key={m.month} title={`${monthName(m.month)}: ${plural(m.count, ...unit)}`}>
             <span className="bar-value">{m.count > 0 ? numberFmt.format(m.count) : ""}</span>
             <span className="bar-track">
               <span className={m.count > 0 ? "bar" : "bar empty"} style={{ height: `${(m.count / max) * 100}%` }} />
@@ -82,10 +94,69 @@ function MonthlyBars({ id, title, series, unit }: { id: string; title: string; s
   );
 }
 
-/** Scheda numerica in alto: titolo e righe etichetta → valore. */
+/** Icone a tratto, 24×24, nel colore del testo. Decorative: il significato è nell'etichetta. */
+const ICONS: Record<string, ReactNode> = {
+  patients: (
+    <>
+      <circle cx="9" cy="8" r="3.5" />
+      <path d="M2.5 20c0-3.6 2.9-6.5 6.5-6.5s6.5 2.9 6.5 6.5" />
+      <path d="M16 4.8a3.5 3.5 0 0 1 0 6.4M18 13.8c2.1.9 3.5 3 3.5 5.7" />
+    </>
+  ),
+  visits: (
+    <>
+      <rect x="3" y="4.5" width="18" height="16" rx="2.5" />
+      <path d="M3 9.5h18M8 2.5v4M16 2.5v4M8.5 15l2.5 2.5 4.5-5" />
+    </>
+  ),
+  newPatient: (
+    <>
+      <circle cx="10" cy="8" r="3.5" />
+      <path d="M3.5 20c0-3.6 2.9-6.5 6.5-6.5 1.4 0 2.7.4 3.7 1.2M19 14v6M16 17h6" />
+    </>
+  ),
+  recalls: (
+    <>
+      <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2H4.5z" />
+      <path d="M10 21a2.2 2.2 0 0 0 4 0" />
+    </>
+  ),
+  search: (
+    <>
+      <circle cx="11" cy="11" r="6.5" />
+      <path d="M16 16l4.5 4.5" />
+    </>
+  ),
+  plus: <path d="M12 5v14M5 12h14" />,
+};
+
+function Icon({ name }: { name: keyof typeof ICONS }) {
+  return (
+    <svg className="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      {ICONS[name]}
+    </svg>
+  );
+}
+
+/** Riquadro del colpo d'occhio: icona, numero grande, cosa conta e un confronto sotto. */
+function Figure({ icon, value, label, detail, tone }: { icon: string; value: number; label: string; detail?: string; tone?: "warn" }) {
+  return (
+    <li className={tone ? `figure ${tone}` : "figure"}>
+      <span className="figure-icon">
+        <Icon name={icon} />
+      </span>
+      <span className="figure-text">
+        <span className="figure-value">{numberFmt.format(value)}</span> <span className="figure-label">{label}</span>
+        {detail && <span className="figure-detail">{detail}</span>}
+      </span>
+    </li>
+  );
+}
+
+/** Riquadro con titolo e righe etichetta → valore. */
 function Card({ id, title, rows, children }: { id: string; title: string; rows: [string, string][]; children?: ReactNode }) {
   return (
-    <section className="stats-card" aria-labelledby={id}>
+    <section className="panel stats-card" aria-labelledby={id}>
       <h2 id={id}>{title}</h2>
       <dl className="stats-rows">
         {rows.map(([label, value]) => (
@@ -139,12 +210,15 @@ function SpaceCard({ s }: { s: StatsReport }) {
 }
 
 /**
- * Statistiche dell'archivio: totali, spazio occupato e andamento mensile di schede nuove e
- * visite. Solo conteggi, calcolati in locale: nulla esce dallo studio.
+ * Pagina iniziale del programma: saluto, azioni più usate, il colpo d'occhio sul mese, i
+ * richiami da fare e l'andamento degli ultimi 12 mesi. Solo conteggi, calcolati in locale:
+ * nulla esce dallo studio.
  */
-export function StatsScreen() {
+export function StatsScreen(props: { onSearch?: () => void; onNew?: () => void; onOpenPatient?: (id: string) => void }) {
   const [stats, setStats] = useState<StatsReport | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const studioName = useStudioName();
+  const [now] = useState(() => new Date());
 
   useEffect(() => {
     let alive = true;
@@ -157,17 +231,43 @@ export function StatsScreen() {
     };
   }, []);
 
+  const header = (
+    <header className="dash-head">
+      <div>
+        <h1>{studioName ? `${greeting(now)}, ${studioName}` : greeting(now)}</h1>
+        <p className="dash-date">{fullDate.format(now)}</p>
+      </div>
+      {(props.onSearch || props.onNew) && (
+        <div className="dash-actions">
+          {props.onSearch && (
+            <button type="button" className="button dash-search" onClick={props.onSearch}>
+              <Icon name="search" />
+              Cerca un paziente
+              <kbd>Ctrl+F</kbd>
+            </button>
+          )}
+          {props.onNew && (
+            <button type="button" className="button primary" onClick={props.onNew}>
+              <Icon name="plus" />
+              Nuovo paziente
+            </button>
+          )}
+        </div>
+      )}
+    </header>
+  );
+
   if (!stats) {
     return (
-      <section className="stats" aria-busy={error === null}>
-        <h1>Statistiche</h1>
+      <section className="dashboard" aria-busy={error === null}>
+        {header}
         {error ? (
           <p className="callout danger" role="alert">
             {error}
           </p>
         ) : (
           <p role="status">
-            <span className="spinner" aria-hidden="true" /> Calcolo delle statistiche…
+            <span className="spinner" aria-hidden="true" /> Calcolo dei numeri dell'archivio…
           </p>
         )}
       </section>
@@ -175,39 +275,67 @@ export function StatsScreen() {
   }
 
   const n = (v: number) => numberFmt.format(v);
+  const visits = stats.visitsByMonth;
+  const fresh = stats.newPatientsByMonth;
+  const thisMonth = visits.length ? monthOnly.format(monthDate(visits[visits.length - 1].month)) : "";
+  const prevMonth = visits.length > 1 ? monthOnly.format(monthDate(visits[visits.length - 2].month)) : "";
+  const at = (s: MonthCount[], back: number) => s[s.length - 1 - back]?.count ?? 0;
+  const freshYear = fresh.reduce((t, m) => t + m.count, 0);
+
   return (
-    <section className="stats">
-      <h1>Statistiche</h1>
-      <p className="lead">Conteggi dell'archivio, calcolati su questo computer.</p>
+    <section className="dashboard">
+      {header}
 
-      <div className="stats-cards">
-        <SpaceCard s={stats} />
-        <Card
-          id="stats-patients"
-          title="Pazienti"
-          rows={[
-            ["Attivi", n(stats.activePatients)],
-            ["Nel cestino", n(stats.trashedPatients)],
-          ]}
+      <h2 className="visually-hidden">In breve</h2>
+      <ul className="figures">
+        <Figure
+          icon="patients"
+          value={stats.activePatients}
+          label={stats.activePatients === 1 ? "paziente in archivio" : "pazienti in archivio"}
+          detail={stats.trashedPatients > 0 ? `${n(stats.trashedPatients)} nel cestino` : "nessuno nel cestino"}
         />
-        <Card
-          id="stats-docs"
-          title="Documenti e richiami"
-          rows={[
-            ["Documenti attivi", n(stats.activeDocuments)],
-            ["Documenti nel cestino", n(stats.trashedDocuments)],
-            ["Richiami da fare", n(stats.pendingRecalls)],
-          ]}
-        >
-          <p className="stats-detail">Richiami scaduti da poco o in arrivo entro 30 giorni, come nella pagina iniziale.</p>
-        </Card>
-      </div>
+        <Figure
+          icon="visits"
+          value={at(visits, 0)}
+          label={`${at(visits, 0) === 1 ? "visita" : "visite"} a ${thisMonth}`}
+          detail={prevMonth ? `${n(at(visits, 1))} a ${prevMonth}` : undefined}
+        />
+        <Figure
+          icon="newPatient"
+          value={at(fresh, 0)}
+          label={`${at(fresh, 0) === 1 ? "scheda nuova" : "schede nuove"} a ${thisMonth}`}
+          detail={`${n(freshYear)} in 12 mesi`}
+        />
+        <Figure
+          icon="recalls"
+          value={stats.pendingRecalls}
+          label={stats.pendingRecalls === 1 ? "richiamo da fare" : "richiami da fare"}
+          detail="scaduti da poco o entro 30 giorni"
+          tone={stats.pendingRecalls > 0 ? "warn" : undefined}
+        />
+      </ul>
 
-      <div className="stats-charts">
-        <MonthlyBars id="stats-new" title="Nuovi pazienti al mese" series={stats.newPatientsByMonth} unit={["scheda nuova", "schede nuove"]} />
-        <MonthlyBars id="stats-visits" title="Visite al mese" series={stats.visitsByMonth} unit={["visita", "visite"]} />
+      <div className="dash-grid">
+        <div className="dash-main">
+          <MonthlyBars id="stats-visits" title="Visite al mese" series={visits} unit={["visita", "visite"]} tall />
+          <MonthlyBars id="stats-new" title="Nuovi pazienti al mese" series={fresh} unit={["scheda nuova", "schede nuove"]} />
+          <p className="stats-note">Le visite sono le annotazioni del diario con un motivo; telefonate e appunti senza motivo non contano.</p>
+        </div>
+        <aside className="dash-side" aria-label="Richiami e archivio">
+          {props.onOpenPatient && <Recalls onOpen={props.onOpenPatient} emptyText="Nessun richiamo scaduto da poco o in arrivo entro 30 giorni." />}
+          <Card
+            id="stats-archive"
+            title="Archivio"
+            rows={[
+              ["Pazienti attivi", n(stats.activePatients)],
+              ["Pazienti nel cestino", n(stats.trashedPatients)],
+              ["Documenti attivi", n(stats.activeDocuments)],
+              ["Documenti nel cestino", n(stats.trashedDocuments)],
+            ]}
+          />
+          <SpaceCard s={stats} />
+        </aside>
       </div>
-      <p className="stats-note">Le visite sono le annotazioni del diario con un motivo; telefonate e appunti senza motivo non contano.</p>
     </section>
   );
 }

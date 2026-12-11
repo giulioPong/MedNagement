@@ -53,9 +53,9 @@ test("archivio, nuovo paziente, diario e documenti", async ({ page }) => {
     await page.goto("/");
     await page.getByLabel("Password").fill(PASSWORD);
     await page.getByLabel("Password").press("Enter");
-    // pagina iniziale: le statistiche; la ricerca è in "Pazienti"
-    await expect(page.getByRole("heading", { level: 1, name: "Statistiche" })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Pazienti", exact: true })).toBeVisible();
+    // pagina iniziale: saluto, numeri dell'archivio e richiami; la ricerca è in "Pazienti"
+    await expect(page.getByRole("heading", { level: 1, name: /^Buon(giorno| pomeriggio|asera)\b/ })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Archivio", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Pazienti", exact: true }).click();
     await expect(page.getByRole("heading", { name: /\d+ pazienti/ })).toBeVisible();
     await expect(page.getByText(/Caricamento dei pazienti/)).toHaveCount(0);

@@ -112,7 +112,16 @@ function UnlockedApp() {
       content = <TrashScreen onOpenPatient={openPatient} />;
       break;
     case "stats":
-      content = <StatsScreen />;
+      content = (
+        <StatsScreen
+          onSearch={() => {
+            navigate({ kind: "home" });
+            setFocusSearch((n) => n + 1);
+          }}
+          onNew={() => navigate({ kind: "new" })}
+          onOpenPatient={openPatient}
+        />
+      );
       break;
     case "import":
       content = <ImportWizard onOpenPatient={openPatient} onBack={() => navigate({ kind: "settings" })} />;
@@ -140,7 +149,7 @@ function UnlockedApp() {
         <button
           type="button"
           className="brand"
-          title="Pagina iniziale: statistiche"
+          title="Pagina iniziale"
           aria-current={view.kind === "stats" ? "page" : undefined}
           onClick={() => navigate({ kind: "stats" })}
         >
