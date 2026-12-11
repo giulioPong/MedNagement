@@ -43,7 +43,8 @@ function sectionOf(v: View): Section {
 function UnlockedApp() {
   const { lock, pendingRecoveryKey, confirmRecoveryKey } = useSession();
   const studioName = useStudioName();
-  const [view, setView] = useState<View>({ kind: "home" });
+  // pagina iniziale: le statistiche (anche dal logo); "Pazienti" porta alla ricerca
+  const [view, setView] = useState<View>({ kind: "stats" });
   const [query, setQuery] = useState(""); // resta tornando dalla scheda alla ricerca
   const [focusSearch, setFocusSearch] = useState(0); // cambia → la ricerca prende il focus
   const mainRef = useRef<HTMLElement>(null);
@@ -134,10 +135,10 @@ function UnlockedApp() {
         Salta al contenuto
       </a>
       <header className="topbar">
-        <span className="brand">
+        <button type="button" className="brand" title="Statistiche" onClick={() => navigate({ kind: "stats" })}>
           MedNagement
           {studioName && <span className="brand-studio">{studioName}</span>}
-        </span>
+        </button>
         <nav aria-label="Sezioni">
           {SECTIONS.map((s) => (
             <button

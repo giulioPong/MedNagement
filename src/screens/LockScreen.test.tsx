@@ -11,7 +11,8 @@ import { api } from "../api/commands";
 vi.hoisted(() => window.history.replaceState({}, "", "/?nuovo"));
 
 const RECOVERY_KEY = "ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789"; // chiave dell'archivio simulato
-const SEARCH = { name: "Cerca un paziente" };
+/** Archivio aperto: la pagina iniziale sono le statistiche. */
+const OPENED = { level: 1, name: "Statistiche" };
 
 describe("LockScreen", () => {
   it("crea l'archivio e non entra finché la chiave di recupero non è al sicuro", async () => {
@@ -43,7 +44,7 @@ describe("LockScreen", () => {
     expect(proceed.disabled).toBe(false);
     await user.click(proceed);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(await screen.findByRole("combobox", SEARCH, { timeout: 3000 })).toBeTruthy();
+    expect(await screen.findByRole("heading", OPENED, { timeout: 3000 })).toBeTruthy();
   });
 
   it("con la chiave di recupero si sceglie una nuova password e si entra", async () => {
@@ -67,6 +68,6 @@ describe("LockScreen", () => {
       if (!(field as HTMLInputElement).value) await user.type(field, "nuova password sicura");
     }
     await user.click(screen.getByRole("button", { name: "Imposta la nuova password e apri" }));
-    expect(await screen.findByRole("combobox", SEARCH, { timeout: 3000 })).toBeTruthy();
+    expect(await screen.findByRole("heading", OPENED, { timeout: 3000 })).toBeTruthy();
   });
 });

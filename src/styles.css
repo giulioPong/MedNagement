@@ -472,6 +472,16 @@ main.content:focus {
   color: var(--sala);
 }
 
+/* il logo nella barra in alto: porta alle statistiche, la pagina iniziale */
+button.brand {
+  align-items: flex-start;
+  padding: 0.25rem 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
 .brand-studio {
   font-size: 0.8rem;
   font-weight: 400;

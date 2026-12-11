@@ -11,11 +11,16 @@ import { api } from "../api/commands";
 
 const PASSWORD = "prova prova 123"; // password dell'archivio simulato
 
-async function openArchive() {
+/** Sblocca; con `toSearch` passa dalle statistiche (pagina iniziale) alla ricerca. */
+async function openArchive(toSearch = true) {
   const user = userEvent.setup();
   render(<App />);
   await user.type(await screen.findByLabelText("Password"), `${PASSWORD}{Enter}`);
-  await screen.findByRole("combobox", { name: "Cerca un paziente" }, { timeout: 3000 });
+  await screen.findByRole("heading", { level: 1, name: "Statistiche" }, { timeout: 3000 });
+  if (toSearch) {
+    await user.click(screen.getByRole("button", { name: "Pazienti" }));
+    await screen.findByRole("combobox", { name: "Cerca un paziente" });
+  }
   return user;
 }
 
@@ -37,14 +42,15 @@ describe("blocco automatico per inattività", () => {
 
     // la bozza non sopravvive allo sblocco successivo e non lascia domande in sospeso
     await user.type(screen.getByLabelText("Password"), `${PASSWORD}{Enter}`);
-    await screen.findByRole("combobox", { name: "Cerca un paziente" }, { timeout: 3000 });
+    await screen.findByRole("heading", { level: 1, name: "Statistiche" }, { timeout: 3000 });
     await user.click(screen.getByRole("button", { name: "Blocca archivio" }));
     await screen.findByLabelText("Password");
     expect(confirm).not.toHaveBeenCalled();
   });
 
   it("l'attività rinnova il timer di Rust, al più una volta al minuto", async () => {
-    const user = await openArchive();
+    // nessun clic prima: anche quello è attività e userebbe il rinnovo del minuto
+    const user = await openArchive(false);
     const keepAlive = vi.spyOn(api, "keepAlive");
     await user.pointer({ coords: { x: 10, y: 10 } });
     await user.keyboard("{Shift}");
