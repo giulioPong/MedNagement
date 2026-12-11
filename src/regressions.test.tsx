@@ -56,7 +56,11 @@ describe("regressioni dello Sprint 1", () => {
     expect(screen.queryByRole("heading", { level: 1, name: "Statistiche" })).toBeNull();
     await user.click(screen.getByRole("button", { name: /^MedNagement/ }));
     expect(await screen.findByRole("heading", { level: 1, name: "Statistiche" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Statistiche" }).getAttribute("aria-current")).toBe("page");
+    // nessuna voce "Statistiche" nella barra: la pagina iniziale si raggiunge dal logo
+    const nav = screen.getByRole("navigation", { name: "Sezioni" });
+    expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(["Pazienti", "Cestino", "Impostazioni"]);
+    expect(within(nav).queryByRole("button", { current: "page" })).toBeNull();
+    expect(screen.getByRole("button", { name: /^MedNagement/ }).getAttribute("aria-current")).toBe("page");
   });
 
   it("Esc su un pulsante con una visita in bozza chiede prima di uscire dalla scheda", async () => {
