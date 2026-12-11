@@ -549,3 +549,5 @@ fn backup_before_migration(conn: &Connection, path: &Path, keys: &Keys) -> Resul
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod upgrade_tests;

@@ -32,6 +32,8 @@ storage/
 backups/
 !src-tauri/src/storage/
 !src-tauri/src/storage/**
+# archivi di prova delle release pubblicate (test di aggiornamento): dati inventati, password nota
+!src-tauri/fixtures/**
 
 # Local test and temporary data
 test/
