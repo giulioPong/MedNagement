@@ -28,7 +28,7 @@ pub struct Stats {
     pub pending_recalls: u32,
     /// Schede nuove per mese (fuori dal cestino), dal mese più vecchio.
     pub new_patients_by_month: Vec<MonthCount>,
-    /// Visite per mese: annotazioni con un motivo (le altre sono telefonate e appunti) di
+    /// Visite per mese: tutte le annotazioni del diario (gli appunti hanno una sezione loro) di
     /// pazienti fuori dal cestino, per data della visita. Dal mese più vecchio.
     pub visits_by_month: Vec<MonthCount>,
 }
@@ -79,7 +79,7 @@ impl Db {
         let visits_by_month = by_month(
             &tx,
             "SELECT substr(n.visit_date, 1, 7) AS mo, COUNT(*) AS n FROM patient_notes n JOIN patients p ON p.id = n.patient_id
-             WHERE p.deleted_at IS NULL AND TRIM(n.reason) <> '' GROUP BY mo",
+             WHERE p.deleted_at IS NULL GROUP BY mo",
         )?;
         tx.finish()?;
         Ok(Stats {

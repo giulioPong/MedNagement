@@ -621,7 +621,7 @@ const handlers: MockHandlers = {
       });
   },
   get_stats: async (a) => {
-    // stesse regole di Rust: schede e visite fuori dal cestino, visite = annotazioni con motivo
+    // stesse regole di Rust: schede e visite fuori dal cestino, visite = annotazioni del diario
     const ym = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
     const today = new Date();
     const months = Array.from({ length: 12 }, (_, i) => ym(new Date(today.getFullYear(), today.getMonth() - 11 + i, 1)));
@@ -644,7 +644,7 @@ const handlers: MockHandlers = {
       pendingRecalls: (await handlers.list_recalls(a)).length,
       newPatientsByMonth: series(active.map((p) => ym(new Date(p.createdAt)))),
       visitsByMonth: series(
-        notes.filter((n) => n.reason.trim() !== "" && !findPatient(n.patientId).inTrash).map((n) => n.visitDate.slice(0, 7)),
+        notes.filter((n) => !findPatient(n.patientId).inTrash).map((n) => n.visitDate.slice(0, 7)),
       ),
     };
   },

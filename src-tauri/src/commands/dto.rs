@@ -447,6 +447,6 @@ pub struct StatsReportDto {
     pub pending_recalls: u32,
     /// Schede nuove negli ultimi 12 mesi, dal più vecchio; zero nei mesi vuoti.
     pub new_patients_by_month: Vec<MonthCountDto>,
-    /// Visite (annotazioni con un motivo) negli ultimi 12 mesi, dal più vecchio.
+    /// Visite (annotazioni del diario) negli ultimi 12 mesi, dal più vecchio.
     pub visits_by_month: Vec<MonthCountDto>,
 }
