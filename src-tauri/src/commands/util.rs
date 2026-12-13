@@ -18,6 +18,9 @@ pub(super) fn check_export_dest(data_dir: &Path, dest: &Path, ext: &str) -> Res<
 /// Destinazione di un file in chiaro con qualsiasi estensione: cartella esistente e FUORI
 /// dall'intera cartella dei dati di MedNagement (non solo `vault/`): `backup-staging/`,
 /// `logs/` e il resto finiscono nel backup notturno, che non deve mai contenere dati in chiaro.
+/// Fuori anche da ogni cartella `MedNagement-backup` (il backup notturno, attuale o di prima,
+/// su questo disco o su un altro): lì un file in chiaro starebbe accanto alle copie cifrate,
+/// spesso su un disco esterno.
 pub(super) fn check_plain_dest(data_dir: &Path, dest: &Path) -> Res<()> {
     if dest.file_name().is_none() {
         return Err(CommandError::invalid("Scegli un nome per il file."));
@@ -34,7 +37,19 @@ pub(super) fn check_plain_dest(data_dir: &Path, dest: &Path) -> Res<()> {
             ));
         }
     }
+    if inside_backup_folder(&parent_canon) {
+        return Err(CommandError::invalid(
+            "Scegli una cartella fuori da quella del backup (MedNagement-backup): il backup contiene solo copie cifrate.",
+        ));
+    }
     Ok(())
+}
+
+/// `dir` (già risolta) è una cartella `MedNagement-backup` o sta dentro una di esse.
+fn inside_backup_folder(dir: &Path) -> bool {
+    dir.ancestors()
+        .filter_map(Path::file_name)
+        .any(|n| n.to_string_lossy().eq_ignore_ascii_case(crate::backup::BACKUP_FOLDER))
 }
 
 pub(super) fn display_name(p: &Path) -> String {

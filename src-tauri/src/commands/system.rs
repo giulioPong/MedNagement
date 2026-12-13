@@ -259,11 +259,23 @@ pub(super) fn free_space(dir: &Path) -> Option<u64> {
     if !dir.is_dir() {
         return None;
     }
-    let wide: Vec<u16> = dir.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let wide = dir_for_free_space(dir).encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>();
     let mut available: u64 = 0;
     // SAFETY: percorso terminato da zero; gli altri puntatori possono essere nulli.
     let ok = unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut available, std::ptr::null_mut(), std::ptr::null_mut()) };
     (ok != 0).then_some(available)
+}
+
+/// Percorso per `GetDiskFreeSpaceExW`, che con un percorso di rete (`\\nas\backup`) vuole la
+/// barra finale: senza, lo spazio libero di un backup su NAS non si legge. Una barra in più non
+/// cambia nulla per le cartelle locali.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(super) fn dir_for_free_space(dir: &Path) -> std::ffi::OsString {
+    let mut s = dir.as_os_str().to_owned();
+    if !s.to_string_lossy().ends_with(['\\', '/']) {
+        s.push("\\");
+    }
+    s
 }
 
 #[cfg(not(windows))]

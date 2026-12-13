@@ -20,6 +20,11 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 **Correzioni**
 - La pagina iniziale non mostra più "Nessun richiamo" prima di aver letto i richiami.
 - Lo script di rilascio scrive correttamente le lettere accentate con PowerShell 5.1.
+- Le esportazioni in chiaro (ZIP del paziente, documenti, registro degli accessi) non si possono
+  più salvare dentro la cartella del backup (`MedNagement-backup`), che deve contenere solo copie
+  cifrate.
+- Lo spazio libero sul disco del backup si legge anche quando il backup è su una cartella di
+  rete (NAS).
 
 **Archivio**
 - L'aggiornamento porta il database alla versione 11 dello schema (solo colonne nuove per il

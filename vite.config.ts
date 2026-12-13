@@ -29,23 +29,51 @@ function sourceMapsOutOfDist(): Plugin {
   };
 }
 
-export default defineConfig({
-  root: "src",
-  plugins: [react(), sourceMapsOutOfDist()],
-  clearScreen: false,
-  build: {
-    outDir: "../dist",
-    emptyOutDir: true,
-    sourcemap: "hidden",
-  },
-  server: {
-    port: 1420,
-    strictPort: true,
-  },
-  test: {
-    // jsdom per i test dei componenti (Testing Library); quelli delle funzioni pure non ne
-    // risentono. Fuori da Tauri `api/client.ts` usa l'API simulata di `api/mock.ts`.
-    environment: "jsdom",
-    setupFiles: ["./testSetup.ts"],
-  },
+/**
+ * CSP della demo pubblicata su GitHub Pages: la stessa dell'app (tauri.conf.json) senza IPC.
+ * Pages non permette header, quindi va in un <meta>. Nessuna risorsa esterna.
+ */
+const DEMO_CSP =
+  "default-src 'self'; script-src 'self'; img-src 'self' blob: data:; font-src 'self'; " +
+  "object-src 'self' blob:; frame-src 'self' blob:; worker-src 'self' blob:; " +
+  "style-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'";
+
+function demoCsp(): Plugin {
+  return {
+    name: "mednagement:demo-csp",
+    apply: "build",
+    transformIndexHtml: (html) =>
+      html.replace(
+        '<meta charset="UTF-8" />',
+        `<meta charset="UTF-8" />\n    <meta http-equiv="Content-Security-Policy" content="${DEMO_CSP}" />`,
+      ),
+  };
+}
+
+// `vite build --mode demo` (npm run build:demo): l'interfaccia con l'archivio simulato di
+// api/mock.ts, per la demo pubblica su GitHub Pages. Va in dist-demo/, mai in dist/ (che Tauri
+// incorpora nell'eseguibile), e __DEMO__ resta `false` in ogni altra build, così il mock non
+// entra mai nell'installer.
+export default defineConfig(({ mode }) => {
+  const demo = mode === "demo";
+  return {
+    root: "src",
+    base: demo ? "./" : "/",
+    define: { __DEMO__: JSON.stringify(demo) },
+    plugins: demo ? [react(), demoCsp()] : [react(), sourceMapsOutOfDist()],
+    clearScreen: false,
+    build: demo
+      ? { outDir: "../dist-demo", emptyOutDir: true, sourcemap: false }
+      : { outDir: "../dist", emptyOutDir: true, sourcemap: "hidden" as const },
+    server: {
+      port: 1420,
+      strictPort: true,
+    },
+    test: {
+      // jsdom per i test dei componenti (Testing Library); quelli delle funzioni pure non ne
+      // risentono. Fuori da Tauri `api/client.ts` usa l'API simulata di `api/mock.ts`.
+      environment: "jsdom",
+      setupFiles: ["./testSetup.ts"],
+    },
+  };
 });
