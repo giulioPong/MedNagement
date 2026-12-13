@@ -25,6 +25,9 @@ async function unlock(page: Page) {
   await page.goto("/");
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByLabel("Password").press("Enter");
+  // dopo lo sblocco si apre la pagina iniziale; la ricerca dei pazienti è in "Pazienti"
+  await expect(page.getByRole("region", { name: "Archivio", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Pazienti", exact: true }).click();
   await expect(page.getByRole("heading", { name: /\d+ pazienti/ })).toBeVisible();
 }
 
@@ -59,7 +62,7 @@ test("ripristino da una copia dalla schermata della password", async ({ page }) 
 
   await test.step("l'archivio ripristinato si apre con la sua password", async () => {
     await dialog.getByRole("button", { name: "Apri l'archivio ripristinato" }).click();
-    await expect(page.getByRole("heading", { name: /\d+ pazienti/ })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Archivio", exact: true })).toBeVisible();
   });
 
   expect(unexpected).toEqual([]);
