@@ -2,9 +2,8 @@
 // - restituisce sempre errori nella forma `CommandError`;
 // - avvisa la sessione quando un comando risponde LOCKED (va trattato come `vault-locked`).
 //
-// Fuori da Tauri (`npm run dev` aperto in un browser, o la demo pubblica di `npm run build:demo`)
-// usa l'API simulata di `mock.ts`, per vedere le schermate senza avviare l'app; nella build
-// dell'app non viene inclusa (`__DEMO__` è `false` e il ramo sparisce).
+// Fuori da Tauri (solo `npm run dev` aperto in un browser) usa l'API simulata di `mock.ts`,
+// per vedere le schermate senza avviare l'app; nella build non viene inclusa.
 
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -24,7 +23,7 @@ async function getBackend() {
       invoke: (cmd, args) => invoke(cmd, args as Record<string, unknown> | undefined),
       listen: (event, handler) => listen(event, (e) => handler(e.payload as never)),
     };
-  } else if (import.meta.env.DEV || __DEMO__) {
+  } else if (import.meta.env.DEV) {
     const mock = await import("./mock");
     backend = { invoke: mock.mockInvoke, listen: mock.mockListen };
   } else {

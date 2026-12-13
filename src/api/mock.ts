@@ -1,7 +1,6 @@
-// API simulata, SOLO per `npm run dev` aperto in un browser e per la demo pubblica
-// (`npm run build:demo`): permette di vedere e provare le schermate senza Tauri. Dati inventati,
-// nulla viene salvato. Non entra nella build dell'app (viene importata dinamicamente solo con
-// `import.meta.env.DEV || __DEMO__`).
+// API simulata, SOLO per `npm run dev` aperto in un browser: permette di vedere e provare
+// le schermate senza Tauri. Dati inventati, nulla viene salvato. Non entra nella build
+// (viene importata dinamicamente solo con `import.meta.env.DEV`).
 //
 // Password dell'archivio simulato: "prova prova 123". Nell'indirizzo: `?nuovo` parte da un
 // archivio da creare, `?audit` simula il registro alterato.
@@ -527,11 +526,10 @@ const handlers: MockHandlers = {
   },
   check_update: async (a) => {
     await wait(700);
-    // `?offline` simula il computer senza rete; `?aggiornato` nessuna versione nuova.
-    // Nella demo pubblica nessun aggiornamento finto: confonderebbe chi la prova.
+    // `?offline` simula il computer senza rete; `?aggiornato` nessuna versione nuova
     if (params.has("offline"))
       fail("IO_ERROR", "Non è stato possibile contattare il server degli aggiornamenti: il computer è offline o il server non risponde.");
-    return (params.has("aggiornato") || __DEMO__
+    return (params.has("aggiornato")
       ? null
       : { version: "0.3.2", currentVersion: "0.3.1", notes: "- Anteprima delle radiografie più veloce\n- Correzioni minori", date: "2026-12-05" });
   },
