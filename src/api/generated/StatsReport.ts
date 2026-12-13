@@ -31,6 +31,6 @@ pendingRecalls: number,
  */
 newPatientsByMonth: Array<MonthCount>, 
 /**
- * Visite (annotazioni con un motivo) negli ultimi 12 mesi, dal più vecchio.
+ * Visite (annotazioni del diario) negli ultimi 12 mesi, dal più vecchio.
  */
 visitsByMonth: Array<MonthCount>, };

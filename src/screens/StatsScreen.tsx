@@ -319,7 +319,6 @@ export function StatsScreen(props: { onSearch?: () => void; onNew?: () => void; 
         <div className="dash-main">
           <MonthlyBars id="stats-visits" title="Visite al mese" series={visits} unit={["visita", "visite"]} tall />
           <MonthlyBars id="stats-new" title="Nuovi pazienti al mese" series={fresh} unit={["scheda nuova", "schede nuove"]} />
-          <p className="stats-note">Le visite sono le annotazioni del diario con un motivo; telefonate e appunti senza motivo non contano.</p>
         </div>
         <aside className="dash-side" aria-label="Richiami e archivio">
           {props.onOpenPatient && <Recalls onOpen={props.onOpenPatient} emptyText="Nessun richiamo scaduto da poco o in arrivo entro 30 giorni." />}
