@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { StatsReport } from "../api/types";
 
 const PASSWORD = "prova prova 123"; // password dell'archivio simulato
+/** Attesa per i dati: con il computer carico (tutti i test in parallelo) il secondo di default non basta. */
+const WAIT = { timeout: 3000 };
 
 let api: typeof import("../api/commands").api;
 let StatsScreen: typeof import("./StatsScreen").StatsScreen;
@@ -47,7 +49,7 @@ describe("StatsScreen", () => {
     vi.spyOn(api, "getStats").mockResolvedValueOnce(REPORT);
     render(<StatsScreen />);
 
-    const space = await screen.findByRole("region", { name: "Spazio e backup" });
+    const space = await screen.findByRole("region", { name: "Spazio e backup" }, WAIT);
     expect(value(space, "Archivio")).toBe("3,2 GB");
     expect(value(space, "Cestino")).toBe("0 byte");
     expect(value(space, "Libero sul disco del backup")).toBe("40 GB");
@@ -109,7 +111,7 @@ describe("StatsScreen", () => {
     expect([onSearch.mock.calls.length, onNew.mock.calls.length]).toEqual([1, 1]);
 
     // i richiami del diario simulato, uno per paziente: un clic apre la scheda
-    const recalls = await screen.findByRole("region", { name: /^Richiami/ });
+    const recalls = await screen.findByRole("region", { name: /^Richiami/ }, WAIT);
     const [first] = await api.listRecalls();
     await user.click(within(recalls).getAllByRole("button")[0]);
     expect(onOpenPatient).toHaveBeenCalledWith(first.patientId);
@@ -118,7 +120,7 @@ describe("StatsScreen", () => {
   it("senza richiami lo dice, invece di nascondere il riquadro", async () => {
     vi.spyOn(api, "listRecalls").mockResolvedValueOnce([]);
     render(<StatsScreen onOpenPatient={() => {}} />);
-    const recalls = await screen.findByRole("region", { name: "Richiami" });
+    const recalls = await screen.findByRole("region", { name: "Richiami" }, WAIT);
     expect(recalls.textContent).toContain("Nessun richiamo");
   });
 
@@ -132,7 +134,7 @@ describe("StatsScreen", () => {
     vi.spyOn(api, "getStats")
       .mockResolvedValueOnce({ ...REPORT, backupConfigured: false, backupFreeBytes: null, trashBytes: 1_572_864 });
     const { unmount } = render(<StatsScreen />);
-    const space = await screen.findByRole("region", { name: "Spazio e backup" });
+    const space = await screen.findByRole("region", { name: "Spazio e backup" }, WAIT);
     expect([value(space, "Cestino"), value(space, "Libero sul disco del backup")]).toEqual(["1,5 MB", "—"]);
     expect(space.textContent).toContain("Il backup notturno non è attivo");
     expect(within(space).queryByRole("img")).toBeNull();
@@ -140,18 +142,18 @@ describe("StatsScreen", () => {
 
     vi.spyOn(api, "getStats").mockResolvedValueOnce({ ...REPORT, backupFreeBytes: null });
     render(<StatsScreen />);
-    expect((await screen.findByRole("region", { name: "Spazio e backup" })).textContent).toContain("Il disco del backup non è raggiungibile");
+    expect((await screen.findByRole("region", { name: "Spazio e backup" }, WAIT)).textContent).toContain("Il disco del backup non è raggiungibile");
   });
 
   it("avvisa se sul disco del backup c'è meno spazio dell'archivio", async () => {
     vi.spyOn(api, "getStats").mockResolvedValueOnce({ ...REPORT, backupFreeBytes: 1_073_741_824 });
     render(<StatsScreen />);
-    expect(await screen.findByText(/meno spazio libero di quanto occupa l'archivio/)).toBeTruthy();
+    expect(await screen.findByText(/meno spazio libero di quanto occupa l'archivio/, undefined, WAIT)).toBeTruthy();
   });
 
   it("con l'archivio simulato: numeri coerenti con i dati simulati", async () => {
     render(<StatsScreen />);
-    const archive = await screen.findByRole("region", { name: "Archivio" });
+    const archive = await screen.findByRole("region", { name: "Archivio" }, WAIT);
     expect(value(archive, "Pazienti attivi")).toBe(String((await api.listPatients("name", 100)).total));
     const recalls = screen.getAllByRole("listitem")[3];
     expect(recalls.textContent).toMatch(new RegExp(`^${(await api.listRecalls()).length} richiam`));
@@ -160,6 +162,6 @@ describe("StatsScreen", () => {
   it("errore di caricamento: messaggio al posto dei numeri", async () => {
     vi.spyOn(api, "getStats").mockRejectedValueOnce({ code: "IO_ERROR", message: "Disco non leggibile." });
     render(<StatsScreen />);
-    expect((await screen.findByRole("alert")).textContent).toContain("Disco non leggibile.");
+    expect((await screen.findByRole("alert", undefined, WAIT)).textContent).toContain("Disco non leggibile.");
   });
 });
