@@ -5,6 +5,7 @@ import type { DocumentInfo, Patient, Privacy } from "../api/types";
 import { todayIso } from "../dates";
 import { formatDate } from "../format";
 import { DateField } from "./DateField";
+import { PanelTitle } from "./PanelTitle";
 
 /**
  * Informativa privacy firmata: data e documento (la scansione del modulo). In un controllo
@@ -40,10 +41,10 @@ export function PrivacyPanel(props: {
   }
 
   return (
-    <section className="privacy-panel" aria-labelledby="privacy-title">
-      <div className="section-head">
-        <h2 id="privacy-title">Informativa privacy</h2>
-      </div>
+    <section className="panel privacy-panel" aria-labelledby="privacy-title">
+      <PanelTitle id="privacy-title" icon="privacy">
+        Informativa privacy
+      </PanelTitle>
       {pr.signedOn ? (
         <p className="status-badge ok">
           <span aria-hidden="true">✓</span> Firmata il {formatDate(pr.signedOn)}
@@ -62,22 +63,26 @@ export function PrivacyPanel(props: {
       )}
 
       {!props.readOnly && dateOnly === null && (
-        <div className="row">
-          <button type="button" className="button" onClick={props.onPrint} disabled={busy}>
-            Stampa l'informativa
-          </button>
-          <button type="button" className={pr.signedOn ? "button" : "button primary"} onClick={props.onUploadSigned} disabled={busy}>
-            Carica l'informativa firmata
-          </button>
-          <button type="button" className="button quiet" onClick={() => setDateOnly(pr.signedOn ?? todayIso())} disabled={busy}>
-            {pr.signedOn ? "Cambia la data" : "Registra solo la data"}
-          </button>
-          {pr.signedOn && (
-            <button type="button" className="button quiet danger-text" onClick={() => save(null, null)} disabled={busy}>
-              Togli
+        <>
+          <div className="row">
+            <button type="button" className={pr.signedOn ? "button" : "button primary"} onClick={props.onUploadSigned} disabled={busy}>
+              Carica l'informativa firmata
             </button>
-          )}
-        </div>
+            <button type="button" className="button" onClick={props.onPrint} disabled={busy}>
+              Stampa l'informativa
+            </button>
+          </div>
+          <div className="row privacy-more">
+            <button type="button" className="button quiet small" onClick={() => setDateOnly(pr.signedOn ?? todayIso())} disabled={busy}>
+              {pr.signedOn ? "Cambia la data" : "Registra solo la data"}
+            </button>
+            {pr.signedOn && (
+              <button type="button" className="button quiet small danger-text" onClick={() => save(null, null)} disabled={busy}>
+                Togli
+              </button>
+            )}
+          </div>
+        </>
       )}
       {dateOnly !== null && (
         <div className="privacy-date">
