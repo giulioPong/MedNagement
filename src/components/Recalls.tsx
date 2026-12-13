@@ -13,7 +13,7 @@ import { ErrorCallout } from "./ErrorCallout";
  * Se non ce ne sono non mostra nulla, o `emptyText` se c'è; se non si riesce a leggerli lo dice, con "Riprova".
  */
 export function Recalls(props: { onOpen: (patientId: string) => void; emptyText?: string }) {
-  const [recalls, setRecalls] = useState<Recall[]>([]);
+  const [recalls, setRecalls] = useState<Recall[] | null>(null); // null: non ancora letti
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const today = todayIso();
@@ -40,6 +40,7 @@ export function Recalls(props: { onOpen: (patientId: string) => void; emptyText?
         <ErrorCallout message={`Richiami non disponibili: ${error}`} onRetry={() => setAttempt((n) => n + 1)} />
       </section>
     );
+  if (recalls === null) return null; // niente "Nessun richiamo" prima di averli letti
   if (recalls.length === 0)
     return props.emptyText ? (
       <section className="recalls" aria-labelledby="recalls-title">
