@@ -146,3 +146,7 @@ if ($answer -notmatch '^[sS]') { Write-Host "Non pubblicata."; exit 0 }
 gh release create "v$version" $exe.FullName $latestPath $mapsZip --repo $Repo --title "MedNagement $version" --notes $Notes
 if ($LASTEXITCODE -ne 0) { throw "Pubblicazione non riuscita." }
 Write-Host "Pubblicata: https://github.com/$Repo/releases/tag/v$version" -ForegroundColor Green
+
+# Il sito punta all'installer dell'ultima release: ripubblicarlo ora (su main, vedi sito.yml)
+gh workflow run sito.yml --repo $Repo --ref main
+if ($LASTEXITCODE -eq 0) { Write-Host "Sito in ripubblicazione con il nuovo installer." } else { Write-Warning "Sito non ripubblicato: avvialo da Actions -> Sito -> Run workflow." }

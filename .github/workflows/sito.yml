@@ -1,5 +1,8 @@
 # Sito su GitHub Pages: la landing statica di site/ e, in demo/, l'interfaccia con l'archivio
 # simulato (npm run build:demo). Niente di quello che si pubblica qui entra nell'installer.
+# I pulsanti di download puntano all'installer dell'ultima release (scripts/build-site.mjs):
+# dopo ogni release scripts/release.ps1 rilancia questo workflow su main (un evento `release`
+# girerebbe sul tag, che l'ambiente github-pages di serie non accetta).
 #
 # Una volta: Settings → Pages → Source: "GitHub Actions".
 
@@ -38,6 +41,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build:site
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       # La demo non deve mai finire nella build dell'app, e viceversa
       - name: Archivio simulato solo nella demo
         run: |
