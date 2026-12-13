@@ -112,6 +112,8 @@ describe("StatsScreen", () => {
 
     // i richiami del diario simulato, uno per paziente: un clic apre la scheda
     const recalls = await screen.findByRole("region", { name: /^Richiami/ }, WAIT);
+    // la regione compare solo con i richiami già letti: mai "Nessun richiamo" nel frattempo
+    expect(recalls.textContent).not.toContain("Nessun richiamo");
     const [first] = await api.listRecalls();
     await user.click(within(recalls).getAllByRole("button")[0]);
     expect(onOpenPatient).toHaveBeenCalledWith(first.patientId);
