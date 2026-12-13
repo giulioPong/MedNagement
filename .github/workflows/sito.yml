@@ -1,0 +1,64 @@
+# Sito su GitHub Pages: la landing statica di site/ e, in demo/, l'interfaccia con l'archivio
+# simulato (npm run build:demo). Niente di quello che si pubblica qui entra nell'installer.
+#
+# Una volta: Settings → Pages → Source: "GitHub Actions".
+
+name: Sito
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "src/**"
+      - "scripts/build-site.mjs"
+      - "vite.config.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/sito.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Landing e demo
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:site
+      # La demo non deve mai finire nella build dell'app, e viceversa
+      - name: Archivio simulato solo nella demo
+        run: |
+          grep -q "prova prova 123" _site/demo/assets/*.js
+          npm run build
+          ! grep -l "prova prova 123" dist/assets/*.js
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    name: Pubblicazione
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
