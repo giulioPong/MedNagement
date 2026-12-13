@@ -46,10 +46,12 @@ dicom-pixeldata = { version = "0.10", default-features = false, features = ["ima
 ts-rs = "12"
 
 [target.'cfg(windows)'.dependencies]
-# Solo per il blocco con Win+L e sospensione (session_watcher.rs); stessa versione già usata da Tauri.
+# Blocco con Win+L e sospensione (session_watcher.rs) e spazio libero sul disco del backup
+# (statistiche); stessa versione già usata da Tauri.
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_System_LibraryLoader",
+    "Win32_Storage_FileSystem",
     "Win32_System_RemoteDesktop",
     "Win32_UI_WindowsAndMessaging",
 ] }

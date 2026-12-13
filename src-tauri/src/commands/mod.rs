@@ -21,7 +21,9 @@
 //! Una copia cifrata del DB richiede la chiave, e la chiave nasce dalla password: uno
 //! scheduler non presidiato (le 20:00) non può ottenerla. Quindi l'app, mentre è sbloccata,
 //! scrive uno snapshot consistente e cifrato in `snapshot_dir` (alla chiusura della sessione
-//! e periodicamente), e restic/borg salvano quella cartella + `vault/` (con `vault.meta`).
+//! e periodicamente). Il backup interno dell'app (`backup::backup_full`, dall'attività
+//! pianificata di Windows o da "Esegui adesso", vedi `backup_config`) copia quella cartella e
+//! `vault/` (con `vault.meta`) nella cartella scelta in Impostazioni.
 //! Limite: se l'app resta chiusa per giorni, lo snapshot è quello dell'ultima chiusura.
 //!
 //! Ripristino: `snapshot_dir/gestionale.db` → percorso del DB, `snapshot_dir/audit.checkpoint`

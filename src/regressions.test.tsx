@@ -13,7 +13,10 @@ async function openArchive() {
   const user = userEvent.setup();
   render(<App />);
   await user.type(await screen.findByLabelText("Password"), `${PASSWORD}{Enter}`);
-  await screen.findByRole("combobox", { name: "Cerca un paziente" }, { timeout: 3000 });
+  // si apre sulle statistiche; la ricerca è in "Pazienti"
+  await screen.findByRole("heading", { level: 1, name: /^Buon(giorno| pomeriggio|asera)\b/ }, { timeout: 3000 });
+  await user.click(screen.getByRole("button", { name: "Pazienti" }));
+  await screen.findByRole("combobox", { name: "Cerca un paziente" });
   return user;
 }
 
@@ -38,12 +41,26 @@ describe("regressioni dello Sprint 1", () => {
     const user = userEvent.setup();
     render(<App />);
     await user.type(await screen.findByLabelText("Password"), `${PASSWORD}{Enter}`);
+    await screen.findByRole("heading", { level: 1, name: /^Buon(giorno| pomeriggio|asera)\b/ }, { timeout: 3000 });
+    await user.click(screen.getByRole("button", { name: "Pazienti" }));
     expect(await screen.findByText(/Caricamento dei pazienti/, {}, { timeout: 3000 })).toBeTruthy();
     expect(await screen.findByRole("heading", { name: /\d+ pazienti/ })).toBeTruthy();
     expect(screen.queryByText(/Caricamento dei pazienti/)).toBeNull();
 
     watch.disconnect();
     expect(seen).toEqual([]);
+  });
+
+  it("dopo lo sblocco si apre sulle statistiche, e il logo ci riporta", async () => {
+    const user = await openArchive(); // passa già dalle statistiche alla ricerca
+    expect(screen.queryByRole("heading", { level: 1, name: /^Buon(giorno| pomeriggio|asera)\b/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: /^MedNagement/ }));
+    expect(await screen.findByRole("heading", { level: 1, name: /^Buon(giorno| pomeriggio|asera)\b/ })).toBeTruthy();
+    // nessuna voce "Statistiche" nella barra: la pagina iniziale si raggiunge dal logo
+    const nav = screen.getByRole("navigation", { name: "Sezioni" });
+    expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(["Pazienti", "Cestino", "Impostazioni"]);
+    expect(within(nav).queryByRole("button", { current: "page" })).toBeNull();
+    expect(screen.getByRole("button", { name: /^MedNagement/ }).getAttribute("aria-current")).toBe("page");
   });
 
   it("Esc su un pulsante con una visita in bozza chiede prima di uscire dalla scheda", async () => {
