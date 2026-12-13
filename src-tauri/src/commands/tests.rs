@@ -429,6 +429,24 @@ fn export_valida_la_destinazione() {
     }
     assert_eq!(code(c.export_document(&c.list_documents(&pid, None).unwrap()[0].id, &dir.join("logs").join("a.jpg"))), ErrorCode::InvalidInput);
     assert_eq!(code(c.export_logs(&dir.join("backup-staging").join("x.zip"))), ErrorCode::InvalidInput);
+    // nemmeno dentro una cartella del backup notturno (anche su un altro disco, in qualsiasi
+    // maiuscolo): un file in chiaro starebbe accanto alle copie cifrate
+    let backup = out.join("MedNagement-backup");
+    fs::create_dir_all(backup.join("vault")).unwrap();
+    fs::create_dir_all(out.join("altro").join("mednagement-backup").join("storico")).unwrap();
+    for inside in [
+        backup.join("a.zip"),
+        backup.join("vault").join("a.zip"),
+        out.join("altro").join("mednagement-backup").join("storico").join("a.zip"),
+    ] {
+        assert_eq!(code(c.export_patient_zip(&pid, &inside)), ErrorCode::InvalidInput, "{inside:?}");
+        assert!(!inside.exists());
+    }
+    assert_eq!(code(c.export_document(&c.list_documents(&pid, None).unwrap()[0].id, &backup.join("a.jpg"))), ErrorCode::InvalidInput);
+    assert_eq!(code(c.export_audit_csv(&backup.join("registro.csv"), None, None)), ErrorCode::InvalidInput);
+    // una cartella che solo le somiglia va bene
+    fs::create_dir_all(out.join("MedNagement-backup-vecchio")).unwrap();
+    assert!(c.export_patient_zip(&pid, &out.join("MedNagement-backup-vecchio").join("a.zip")).is_ok());
     let ok = out.join("export.ZIP");
     assert!(c.export_patient_zip(&pid, &ok).is_ok());
     assert_eq!(code(c.export_patient_zip(&pid, &ok)), ErrorCode::AlreadyExists);
@@ -2209,4 +2227,19 @@ fn statistiche_via_comando_senza_audit_e_spazio_del_backup() {
     assert_eq!(code(c.get_stats()), ErrorCode::Locked);
     fs::remove_dir_all(dir).ok();
     fs::remove_dir_all(dest).ok();
+}
+
+#[test]
+fn spazio_libero_anche_su_percorsi_di_rete() {
+    use super::system::dir_for_free_space;
+    // GetDiskFreeSpaceExW vuole la barra finale nei percorsi di rete
+    assert_eq!(dir_for_free_space(Path::new(r"\\nas\backup")), std::ffi::OsString::from(r"\\nas\backup\"));
+    assert_eq!(dir_for_free_space(Path::new(r"E:\")), std::ffi::OsString::from(r"E:\"));
+    assert_eq!(dir_for_free_space(Path::new(r"D:\Backup studio")), std::ffi::OsString::from(r"D:\Backup studio\"));
+    #[cfg(windows)]
+    {
+        let dir = std::env::temp_dir();
+        assert!(super::system::free_space(&dir).is_some_and(|b| b > 0));
+        assert_eq!(super::system::free_space(&dir.join("non-esiste-mai")), None);
+    }
 }
