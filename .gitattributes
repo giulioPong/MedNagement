@@ -5,3 +5,6 @@ src/api/generated/*.ts text eol=lf
 src-tauri/fixtures/archivi/**/*.enc binary
 src-tauri/fixtures/archivi/**/*.db binary
 src-tauri/fixtures/archivi/**/vault.meta binary
+# Generato da scripts/third-party-notices.mjs con a capo LF: così su Windows non risulta
+# modificato a ogni generazione e lo script di rilascio trova l'albero pulito.
+THIRD-PARTY-NOTICES.txt text eol=lf

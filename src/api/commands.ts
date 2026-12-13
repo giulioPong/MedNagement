@@ -146,6 +146,10 @@ export const api = {
   restoreQuarantined: (name: string, patientId: string, filename: string, category: CategoryTag) =>
     call("restore_quarantined", { name, patientId, filename, category }),
   exportLogs: (destPath: string) => call("export_logs", { destPath }),
+  /** Testo della segnalazione di un problema, da copiare (funziona anche ad archivio bloccato). */
+  problemReport: (description: string, logsFile: string | null) => call("problem_report", { description, logsFile }),
+  /** Apre il programma di posta con la segnalazione verso l'email dell'assistenza salvata. */
+  openProblemEmail: (description: string, logsFile: string | null) => call("open_problem_email", { description, logsFile }),
   /** Copia completa dell'archivio, cifrato, in uno ZIP. Serve la password. */
   exportArchiveZip: (password: string, destPath: string) => call("export_archive_zip", { password, destPath }),
   /** Chiude l'app e avvia il disinstallatore; `deleteData` (con password) elimina anche l'archivio. */

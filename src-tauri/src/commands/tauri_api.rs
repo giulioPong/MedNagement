@@ -461,6 +461,22 @@ pub async fn list_recalls(core: Core<'_>) -> Res<Vec<RecallDto>> {
     blocking("list_recalls", move || core.list_recalls()).await
 }
 
+/// Testo della segnalazione di un problema (per copiarlo). Anche ad archivio bloccato.
+#[tauri::command]
+pub async fn problem_report(core: Core<'_>, description: String, logs_file: Option<String>) -> Res<ProblemReportDto> {
+    let core = core.inner().clone();
+    let webview = tauri::webview_version().ok();
+    blocking("problem_report", move || core.problem_report(&description, logs_file.as_deref(), webview.as_deref())).await
+}
+
+/// Apre il programma di posta con la segnalazione verso l'email dell'assistenza salvata.
+#[tauri::command]
+pub async fn open_problem_email(core: Core<'_>, description: String, logs_file: Option<String>) -> Res<ProblemEmailDto> {
+    let core = core.inner().clone();
+    let webview = tauri::webview_version().ok();
+    blocking("open_problem_email", move || core.open_problem_email(&description, logs_file.as_deref(), webview.as_deref())).await
+}
+
 /// Statistiche dell'archivio (pagina "Statistiche").
 #[tauri::command]
 pub async fn get_stats(core: Core<'_>) -> Res<StatsReportDto> {
@@ -1135,6 +1151,8 @@ pub fn run() {
             delete_note,
             list_recalls,
             get_stats,
+            problem_report,
+            open_problem_email,
             save_anamnesis,
             export_archive_zip,
             uninstall_app,

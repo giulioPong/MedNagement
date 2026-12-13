@@ -1,0 +1,40 @@
+# Novità di MedNagement
+
+Le stesse note, più brevi, accompagnano ogni release su GitHub e l'avviso di aggiornamento
+nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
+[release su GitHub](https://github.com/giulioPong/MedNagement/releases).
+
+## Prossima versione
+
+**Nuove funzioni**
+- **Segnala un problema** (Impostazioni → Assistenza, e nella schermata d'errore): prepara
+  un'email all'assistenza con la descrizione, la versione dell'app e di Windows, e salva i log da
+  allegare, senza dati dei pazienti. Non parte nulla da solo: l'email la manda chi la scrive.
+  L'indirizzo dell'assistenza si indica nelle Impostazioni.
+
+## 0.4.0
+
+**Nuove funzioni**
+- **Pagina iniziale**: dopo lo sblocco, e cliccando il logo, si vedono pazienti e documenti in
+  archivio, visite e schede nuove degli ultimi 12 mesi, richiami da fare e spazio occupato
+  dall'archivio rispetto allo spazio libero sul disco del backup. Solo conteggi: nessun nome.
+- **Genitore, tutore legale o amministratore di sostegno** nella scheda, con codice fiscale e
+  recapiti. Compare nei moduli stampati e nell'esportazione ZIP del paziente.
+- **Panoramica a riquadri**: anamnesi, informativa privacy, recapiti e dati anagrafici, un dato
+  per riga. Le Impostazioni hanno un indice laterale.
+- Le allergie sono un'etichetta rossa sotto il nome; nell'elenco dei pazienti compare il
+  numero di visite.
+
+**Correzioni**
+- La pagina iniziale non mostra più "Nessun richiamo" prima di aver letto i richiami.
+- Lo script di rilascio scrive correttamente le lettere accentate con PowerShell 5.1.
+- Le esportazioni in chiaro (ZIP del paziente, documenti, registro degli accessi) non si possono
+  più salvare dentro la cartella del backup (`MedNagement-backup`), che deve contenere solo copie
+  cifrate.
+- Lo spazio libero sul disco del backup si legge anche quando il backup è su una cartella di
+  rete (NAS).
+
+**Archivio**
+- L'aggiornamento porta il database alla versione 11 dello schema (solo colonne nuove per il
+  genitore o tutore). Prima di farlo mette da parte una copia cifrata del database com'era.
+- Provato su archivi veri creati dalle versioni 0.1.0, 0.2.0 e 0.3.0.

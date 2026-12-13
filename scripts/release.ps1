@@ -3,10 +3,13 @@
   Build di release firmata di MedNagement: installer NSIS, firma per l'updater e latest.json.
 
 .DESCRIPTION
-  1. Controlla che la versione coincida in tauri.conf.json, Cargo.toml e package.json.
+  1. Controlla che la versione coincida in tauri.conf.json, Cargo.toml e package.json, che non ci
+     siano modifiche non committate, che il commit sia quello di origin/main e che il tag vX.Y.Z
+     non esista già: l'installer firmato deve corrispondere a un commit preciso di main.
   2. Controlla le dipendenze Rust con `cargo audit` (vulnerabilità note in Cargo.lock): se ce
      n'è una la release si ferma. Serve `cargo install cargo-audit --locked`.
-  3. Rigenera THIRD-PARTY-NOTICES.txt (incluso nell'installer).
+  3. Rigenera THIRD-PARTY-NOTICES.txt (incluso nell'installer): se cambia, la release si ferma
+     finché non lo si committa.
   4. Chiede la password della chiave privata (non viene salvata: vale solo per questo processo).
   5. Esegue `npm run tauri build`, che firma l'installer con la chiave privata.
   6. Scrive latest.json accanto all'installer, con la firma e l'indirizzo su GitHub Releases.
@@ -42,14 +45,27 @@ if ($pkg -ne $version -or $cargo -ne $version) {
 }
 if (-not $conf.plugins.updater.pubkey) { throw "Manca la chiave pubblica in plugins.updater.pubkey." }
 if (-not (Test-Path $KeyPath)) { throw "Chiave privata non trovata: $KeyPath" }
+
+# ── l'installer firmato corrisponde a un commit preciso di main, mai pubblicato prima ──
 if (git status --porcelain) {
-  Write-Warning "Ci sono modifiche non committate: la release non corrisponderà a un commit preciso."
+  throw "Ci sono modifiche non committate: committale (o annullale) prima della release."
+}
+git fetch --quiet --tags origin
+if ($LASTEXITCODE -ne 0) { throw "Non riesco a leggere origin: serve la connessione a GitHub per controllare main e i tag." }
+$head = git rev-parse HEAD
+$main = git rev-parse origin/main
+if ($head -ne $main) {
+  throw "Il commit attuale ($($head.Substring(0, 7))) non è origin/main ($($main.Substring(0, 7))): la release si fa da main aggiornato."
+}
+git rev-parse --quiet --verify "refs/tags/v$version" | Out-Null
+if ($LASTEXITCODE -eq 0) {
+  throw "Il tag v$version esiste già: aumenta la versione prima di una nuova release."
 }
 Write-Host "Release MedNagement $version" -ForegroundColor Cyan
 
 # ── vulnerabilità note nelle dipendenze Rust (SQLCipher, Tauri, crittografia...) ──
 # Obbligatorio: senza cargo-audit la release non parte. Un avviso da accettare consapevolmente
-# va in src-tauri\.cargoudit.toml ([advisories] ignore = ["RUSTSEC-..."]) con il motivo.
+# va in src-tauri\.cargo\audit.toml ([advisories] ignore = ["RUSTSEC-..."]) con il motivo.
 if (-not (Get-Command cargo-audit -ErrorAction SilentlyContinue)) {
   throw "cargo-audit non trovato: installalo con 'cargo install cargo-audit --locked'."
 }
@@ -67,7 +83,7 @@ if ($LASTEXITCODE -ne 0) { throw "Generazione degli avvisi di terze parti non ri
 # solo il contenuto: il generatore scrive a capo LF e Git li riporta a CRLF, non è un cambiamento
 git diff --quiet --ignore-cr-at-eol -- THIRD-PARTY-NOTICES.txt
 if ($LASTEXITCODE -ne 0) {
-  Write-Warning "THIRD-PARTY-NOTICES.txt è cambiato: committalo insieme alla release."
+  throw "THIRD-PARTY-NOTICES.txt è cambiato con le dipendenze: committalo su main e rilancia la release."
 }
 
 # ── chiave privata e password solo in questo processo ──
@@ -130,3 +146,7 @@ if ($answer -notmatch '^[sS]') { Write-Host "Non pubblicata."; exit 0 }
 gh release create "v$version" $exe.FullName $latestPath $mapsZip --repo $Repo --title "MedNagement $version" --notes $Notes
 if ($LASTEXITCODE -ne 0) { throw "Pubblicazione non riuscita." }
 Write-Host "Pubblicata: https://github.com/$Repo/releases/tag/v$version" -ForegroundColor Green
+
+# Il sito punta all'installer dell'ultima release: ripubblicarlo ora (su main, vedi sito.yml)
+gh workflow run sito.yml --repo $Repo --ref main
+if ($LASTEXITCODE -eq 0) { Write-Host "Sito in ripubblicazione con il nuovo installer." } else { Write-Warning "Sito non ripubblicato: avvialo da Actions -> Sito -> Run workflow." }

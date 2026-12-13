@@ -14,8 +14,26 @@ Schede dei pazienti, radiografie, consensi e preventivi in un unico posto: tutto
 ![SQLCipher](https://img.shields.io/badge/SQLCipher-AES--256-4FC4A3)
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)
 [![Licenza Apache 2.0](https://img.shields.io/badge/licenza-Apache%202.0-D22128?logo=apache&logoColor=white)](LICENSE)
+[![Controlli](https://github.com/giulioPong/MedNagement/actions/workflows/controlli.yml/badge.svg)](https://github.com/giulioPong/MedNagement/actions/workflows/controlli.yml)
+
+**[Sito](https://giulioPong.github.io/MedNagement/)** · **[Prova la demo nel browser](https://giulioPong.github.io/MedNagement/demo/)** · **[Scarica per Windows](https://github.com/giulioPong/MedNagement/releases/latest)** · **[Architettura di sicurezza](docs/sicurezza.md)**
+
+<img src="site/img/scheda.png" width="820" alt="Scheda di un paziente in MedNagement: allergie in rosso, denti da trattare, ultima visita, anamnesi e contatti." />
 
 </div>
+
+<table>
+  <tr>
+    <td width="50%"><img src="site/img/odontogramma.png" alt="Odontogramma FDI con lo stato dei denti" /><br/><sub><b>Odontogramma</b> FDI, anche dei decidui</sub></td>
+    <td width="50%"><img src="site/img/anteprima.jpg" alt="Visualizzatore delle radiografie su fondo nero" /><br/><sub><b>Visualizzatore</b>: JPEG, PDF, TIFF e DICOM decifrati solo in RAM</sub></td>
+  </tr>
+  <tr>
+    <td><img src="site/img/documenti.png" alt="Documenti del paziente divisi per categoria" /><br/><sub><b>Documenti</b> per categoria, trascinando file o cartelle</sub></td>
+    <td><img src="site/img/diario.png" alt="Diario clinico con visite e richiami" /><br/><sub><b>Diario clinico</b> con denti, documenti collegati e richiami</sub></td>
+  </tr>
+</table>
+
+<sub>Schermate dell'interfaccia vera con l'archivio simulato (dati inventati), rigenerate con <code>npm run screenshots</code>.</sub>
 
 ---
 
@@ -27,15 +45,27 @@ In uno studio dentistico le radiografie finiscono spesso in cartelle sparse, i c
 - **niente da configurare**: una password all'avvio, il resto lo fa l'app;
 - **leggibile**: carattere Atkinson Hyperlegible, testo grande, tutto usabile da tastiera.
 
+## In evidenza, per chi legge il codice
+
+- **Cifratura a strati, nessun segreto su disco.** Argon2id → master key → HKDF-SHA256 deriva chiavi separate per database (SQLCipher), documenti e registro. I documenti sono cifrati con AES-256-GCM a blocchi da 1 MiB (STREAM, nonce con contatore e flag di fine) e decifrati in streaming in Rust: anche file da gigabyte non passano dalla WebView e non esistono copie in chiaro. Dettagli e modello delle minacce in [docs/sicurezza.md](docs/sicurezza.md).
+- **Registro degli accessi a prova di manomissione.** Catena HMAC-SHA256 a sola aggiunta con un checkpoint fuori dal database: modifiche e troncamenti vengono rilevati all'apertura.
+- **Contratto tra Rust e TypeScript verificato dai due lati.** I tipi delle DTO sono generati da Rust con `ts-rs` e la CI fallisce se non sono aggiornati (`npm run check:types`); un test Rust confronta [`commandMap.ts`](src/api/commandMap.ts) con i comandi registrati in `generate_handler!`, nomi e argomenti `Option` compresi.
+- **Una sola interfaccia per app, test e demo.** Client vero e [API simulata](src/api/mock.ts) usano la stessa mappa dei comandi: la simulazione alimenta i test Playwright e la [demo pubblica](https://giulioPong.github.io/MedNagement/demo/), che è una build separata (`__DEMO__`). La CI controlla che il mock non entri mai nell'installer.
+- **Migrazioni provate su archivi veri.** Ogni release con una migrazione aggiunge in [`src-tauri/fixtures/archivi`](src-tauri/fixtures/archivi) un archivio creato da quella versione; prima di migrare l'app salva una copia cifrata del database.
+- **Log senza dati personali.** Gli errori dell'interfaccia vengono ripuliti (codici fiscali, email, telefoni, percorsi) prima di finire nei log; le source map restano fuori dall'installer, sono allegate alla release e [`decode-stack`](scripts/decode-stack.mjs) traduce gli stack.
+- **Integrato con Windows senza privilegi.** Blocco immediato con Win+L, cambio utente o sospensione; backup notturno con un'attività pianificata dell'utente; installer per utente, aggiornamenti firmati con minisign.
+- **Testato.** Oltre 200 test Rust (crittografia, migrazioni, comandi, backup), Vitest sull'interfaccia, Playwright end-to-end e `cargo audit`, a ogni pull request.
+
 ## Cosa fa
 
 | | |
 |---|---|
-| 🗂️ **Schede dei pazienti** | Elenco ordinabile (più recenti, aperte di recente, cognome, età) e ricerca istantanea per cognome, nome o codice fiscale. Ogni scheda ha tre sezioni: **Panoramica** (dati anagrafici, recapiti che si copiano con un clic, anamnesi con allergie, patologie, terapie e note cliniche), **Diario clinico** e **Documenti**, e si riapre sull'ultima consultata. Le allergie compaiono in rosso sotto il nome, insieme a un breve riassunto clinico (denti da trattare, ultima visita, richiamo). |
+| 🗂️ **Schede dei pazienti** | Elenco ordinabile (più recenti, aperte di recente, cognome, età) e ricerca istantanea per cognome, nome o codice fiscale. Ogni scheda ha quattro sezioni: **Panoramica**, **Odontogramma**, **Diario clinico** e **Documenti**, e si riapre sull'ultima consultata. La panoramica è divisa in riquadri: anamnesi (allergie, patologie, terapie, note cliniche), informativa privacy, recapiti che si copiano con un clic e dati anagrafici. Per i minori e le persone assistite si indica un **genitore, tutore legale o amministratore di sostegno**, con codice fiscale e recapiti. Le allergie compaiono in rosso sotto il nome, insieme a un breve riassunto clinico (denti da trattare, ultima visita, richiamo). |
 | 🦷 **Odontogramma** | Schema dei denti (FDI, anche decidui) con lo stato di ognuno: carie, otturazione, devitalizzato, corona, ponte, impianto, da estrarre, mancante. Visite e documenti indicano i denti a cui si riferiscono e dal dente si ritrovano. |
-| 🖨️ **Stampa e moduli** | Scheda del paziente (anche con il diario) e moduli già compilati: consenso informato e informativa privacy, con testi modificabili nelle Impostazioni. Si stampano o si salvano in PDF; la copia firmata si carica con un clic. L'informativa firmata (data e documento) resta registrata nella scheda. |
+| 🖨️ **Stampa e moduli** | Scheda del paziente (anche con il diario) e moduli già compilati, con il genitore o tutore quando c'è: consenso informato e informativa privacy, con testi modificabili nelle Impostazioni. Si stampano o si salvano in PDF; la copia firmata si carica con un clic. L'informativa firmata (data e documento) resta registrata nella scheda. |
 | 📅 **Visite e richiami** | Il diario clinico raccoglie le visite: data, motivo, note, documenti collegati (si aprono con un clic) e data del richiamo. La pagina iniziale mostra i richiami scaduti da poco o in arrivo entro un mese. |
 | 🩻 **Documenti** | Trascina file o intere cartelle nella scheda. Categorie colorate: Panoramica, Endorale, Scan 3D, Foto, Consenso, Preventivo, Certificato, Referto, Documenti cartacei, Altro. Ordinamento per data, nome, categoria o dimensione. |
+| 📊 **Pagina iniziale** | Si apre dopo lo sblocco e cliccando il logo: ricerca e nuovo paziente a portata di clic, pazienti e documenti in archivio, visite e schede nuove degli ultimi 12 mesi, richiami da fare e spazio occupato dall'archivio rispetto allo spazio libero sul disco del backup. Solo conteggi: nessun nome, niente nel registro degli accessi. |
 | 🔍 **Anteprima** | Visualizzatore a tutto schermo, a fondo scuro come un negatoscopio: zoom, negativo, luminosità, contrasto. JPEG, PNG, WebP, GIF, BMP, PDF e anche **TIFF e DICOM**, convertiti al volo in memoria (finestra DICOM, MONOCHROME1, TIFF a 16 bit). |
 | 📦 **Importazione dello storico** | Importazione guidata di un archivio esistente organizzato in cartelle, con anteprima prima di scrivere e senza doppioni se la si ripete. |
 | 🗑️ **Cestino** | Tutto si ripristina in qualsiasi momento. Di serie nulla si elimina da solo (la documentazione clinica va conservata per anni) e l'eliminazione definitiva chiede conferma e password. Nelle Impostazioni si può attivare lo svuotamento automatico (dopo 30 giorni – 1 anno) e togliere la password, confermando con la password stessa. |
@@ -45,12 +75,13 @@ In uno studio dentistico le radiografie finiscono spesso in cartelle sparse, i c
 
 ## Per lo studio
 
+- [Sito e demo nel browser](https://giulioPong.github.io/MedNagement/): presentazione per gli studi e prova dell'interfaccia con dati inventati.
 - [Guida per lo studio](docs/guida-studio.md): primo avvio, chiave di recupero, backup, cambio di computer, richieste dei pazienti.
 - [Scheda tecnica per il registro dei trattamenti](docs/privacy-scheda-tecnica.md): come il programma tratta e protegge i dati, da allegare al registro (art. 30 GDPR) e alla documentazione delle misure di sicurezza (art. 32).
 
 ## Sicurezza
 
-MedNagement tratta dati sanitari: la sicurezza non è un'aggiunta, è il modo in cui è costruito.
+MedNagement tratta dati sanitari: la sicurezza non è un'aggiunta, è il modo in cui è costruito. Gerarchia delle chiavi, formato dei file cifrati e modello delle minacce sono in [docs/sicurezza.md](docs/sicurezza.md).
 
 | Livello | Come |
 |---|---|
@@ -83,7 +114,7 @@ L'interfaccia non legge mai i file: passa a Rust solo percorsi e identificativi.
 
 ```text
 src/                      interfaccia React
-  screens/                schermate (ricerca, scheda, cestino, importazione, impostazioni)
+  screens/                schermate (pagina iniziale, ricerca, scheda, cestino, importazione, impostazioni)
   components/             visualizzatore, finestre di dialogo, campo data
   api/                    comandi verso Rust (e archivio simulato per lo sviluppo)
 src-tauri/src/

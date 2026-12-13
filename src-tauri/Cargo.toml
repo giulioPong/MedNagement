@@ -1,6 +1,6 @@
 [package]
 name = "mednagement"
-version = "0.3.1"
+version = "0.4.0"
 description = "MedNagement - archivio dei pazienti dello studio"
 authors = ["Giulio Pongetti"]
 license = "Apache-2.0"
@@ -54,6 +54,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_Storage_FileSystem",
     "Win32_System_RemoteDesktop",
     "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_Shell",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
 ] }
 
 

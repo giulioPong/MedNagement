@@ -14,6 +14,8 @@ const IDLE_MAX: u32 = 30;
 pub const DEFAULT_IDLE_MINUTES: u32 = 15;
 /// Lunghezza massima del nome dello studio (caratteri).
 pub const MAX_STUDIO_NAME_CHARS: usize = 80;
+/// Lunghezza massima di un indirizzo email (RFC 5321).
+pub const MAX_EMAIL_CHARS: usize = 254;
 
 #[derive(ts_rs::TS, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[ts(export)]
@@ -62,11 +64,13 @@ pub struct Preferences {
     /// Blocco con Win+L, blocco dello schermo e sospensione (di serie sì). Se no, l'archivio
     /// si chiude solo a mano, per inattività (se impostata) o allo spegnimento.
     pub lock_on_session_events: bool,
+    /// Email di chi fa assistenza, per "Segnala un problema". Vuota = non indicata.
+    pub support_email: String,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
-        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal, check_updates_on_start: true, theme: Theme::Dark, studio_name: String::new(), patient_tab: PatientTab::Overview, lock_on_session_events: true }
+        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal, check_updates_on_start: true, theme: Theme::Dark, studio_name: String::new(), patient_tab: PatientTab::Overview, lock_on_session_events: true, support_email: String::new() }
     }
 }
 
@@ -78,6 +82,8 @@ impl Preferences {
             .and_then(|b| serde_json::from_slice::<Preferences>(&b).ok())
             .unwrap_or_default();
         p.studio_name = clean_studio_name(&p.studio_name);
+        // un valore modificato a mano e non valido non arriva mai in un link mailto:
+        p.support_email = clean_support_email(&p.support_email).unwrap_or_default();
         if p.idle_timeout_minutes != 0 {
             p.idle_timeout_minutes = p.idle_timeout_minutes.clamp(IDLE_MIN, IDLE_MAX);
         }
@@ -126,7 +132,9 @@ impl AppCore {
         if p.studio_name.trim().chars().count() > MAX_STUDIO_NAME_CHARS {
             return Err(CommandError::invalid("Il nome dello studio è troppo lungo (massimo 80 caratteri)."));
         }
-        let p = Preferences { studio_name: clean_studio_name(&p.studio_name), ..p };
+        let support_email = clean_support_email(&p.support_email)
+            .ok_or_else(|| CommandError::invalid("L'email dell'assistenza non sembra valida: controlla di averla scritta tutta."))?;
+        let p = Preferences { studio_name: clean_studio_name(&p.studio_name), support_email, ..p };
         let json = serde_json::to_vec_pretty(&p).map_err(|_| CommandError::new(ErrorCode::Internal, "Preferenze non salvate."))?;
         write_replace_synced(&self.preferences_path(), &json)
             .map_err(|_| CommandError::new(ErrorCode::IoError, "Non è stato possibile salvare le preferenze."))?;
@@ -145,4 +153,26 @@ fn clean_studio_name(name: &str) -> String {
         .filter(|c| !c.is_control())
         .take(MAX_STUDIO_NAME_CHARS)
         .collect()
+}
+
+/// Email dell'assistenza ripulita: `Some("")` se vuota, `None` se non valida. Solo caratteri
+/// semplici (lettere, cifre, `. _ + -`), così nel link `mailto:` non c'è nulla da interpretare.
+pub(super) fn clean_support_email(email: &str) -> Option<String> {
+    let e = email.trim().to_ascii_lowercase();
+    if e.is_empty() {
+        return Some(e);
+    }
+    if e.len() > MAX_EMAIL_CHARS {
+        return None;
+    }
+    let (local, domain) = e.split_once('@')?;
+    let local_ok = !local.is_empty()
+        && local.chars().all(|c| c.is_ascii_alphanumeric() || "._+-".contains(c))
+        && !local.starts_with('.')
+        && !local.ends_with('.');
+    let domain_ok = domain.contains('.')
+        && domain.split('.').all(|l| {
+            !l.is_empty() && !l.starts_with('-') && !l.ends_with('-') && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+        });
+    (local_ok && domain_ok && !e.contains("..")).then_some(e)
 }
