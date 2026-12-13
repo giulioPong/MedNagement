@@ -2090,11 +2090,6 @@ dialog.import-running[open] {
   white-space: nowrap;
 }
 
-.stats-note {
-  margin: 0;
-  font-size: 0.9rem;
-  color: var(--inchiostro-tenue);
-}
 
 @media print {
   .bar,

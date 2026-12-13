@@ -1275,7 +1275,7 @@ fn statistiche_totali_spazio_mesi_e_cestino() {
     d.soft_delete_document(&trashed_doc).unwrap();
     doc(&d, &t, "Foto"); // va nel cestino con la scheda
 
-    // visite: contano solo quelle con un motivo, di pazienti fuori dal cestino
+    // visite: ogni annotazione del diario, anche senza motivo, di pazienti fuori dal cestino
     let this_month = day(&d, 0);
     d.add_note(&a, &visit(&this_month, "Igiene", "")).unwrap();
     d.add_note(&a, &visit(&this_month, "   ", "Telefonata: sposta l'appuntamento")).unwrap();
@@ -1300,7 +1300,7 @@ fn statistiche_totali_spazio_mesi_e_cestino() {
     patients[n - 3] = 1; // Bruno, due mesi fa
     assert_eq!(counts(&s.new_patients_by_month), patients);
     let mut visits = vec![0; n];
-    visits[n - 1] = 1; // l'igiene di Anna; non la telefonata, non la visita di Teresa
+    visits[n - 1] = 2; // l'igiene di Anna e l'annotazione senza motivo; non la visita di Teresa
     visits[n - 4] = 2;
     assert_eq!(counts(&s.visits_by_month), visits);
 }
