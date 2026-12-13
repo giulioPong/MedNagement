@@ -100,13 +100,13 @@ export function ImportWizard({ onOpenPatient, onBack }: { onOpenPatient: (id: st
   Rossi_Mario_1958-03-14/
     Panoramica/      panoramica 2024.jpg
     Endorale/        36.png
-    referto.pdf                       (fuori dalle categorie: Altro)
+    lettera.pdf                       (fuori dalle categorie: Altro)
   De Luca_Maria Grazia_02-11-1972_DLCMGR72S42F839K/`}
           </pre>
           <ul className="rules">
             <li>Data come 1958-03-14, 14-03-1958 oppure 14.03.1958.</li>
             <li>
-              Le sottocartelle con il nome di una categoria (Panoramica, Endorale, Scan 3D, Foto, Consenso, Preventivo, Documenti cartacei) danno la
+              Le sottocartelle con il nome di una categoria (Panoramica, Endorale, Scan 3D, Foto, Documenti cartacei, Consenso, Preventivo, Certificato, Referto, Altro) danno la
               categoria ai file; tutto il resto va in “Altro” e si può cambiare dopo dalla scheda.
             </li>
             <li>Se un paziente esiste già, i file vengono aggiunti alla sua scheda.</li>

@@ -5,7 +5,7 @@
 //! <radice>/
 //!   Rossi_Mario_1980-05-12/                 Cognome_Nome_Data[_CodiceFiscale]
 //!     Panoramica/rx.jpg                     sottocartella con il nome di una categoria
-//!     referto.pdf                           tutto il resto → "Altro"
+//!     lettera.pdf                           tutto il resto → "Altro"
 //!   De Luca_Maria Grazia_12-05-1980_DLCMGR80E52H501X/
 //! ```
 //! Il separatore è `_` perché cognomi e nomi possono contenere spazi. Data `AAAA-MM-GG`,

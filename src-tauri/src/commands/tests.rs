@@ -2172,3 +2172,41 @@ fn cambio_password_e_recupero_portano_argon2_ai_parametri_attuali() {
     c.lock().unwrap();
     fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn statistiche_via_comando_senza_audit_e_spazio_del_backup() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let a = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let today: String = c.with_db(|db| Ok(db.conn().query_row("SELECT date('now','localtime')", [], |r| r.get(0)).unwrap())).unwrap();
+    c.add_note(&a, &NoteFields { visit_date: &today, reason: "Igiene", ..Default::default() }).unwrap();
+
+    let before = audit_actions(&c).len();
+    let s = c.get_stats().unwrap();
+    assert_eq!(audit_actions(&c).len(), before, "nessuna voce nel registro degli accessi");
+    assert_eq!((s.active_patients, s.trashed_patients, s.pending_recalls), (1, 0, 0));
+    assert_eq!((s.new_patients_by_month.len(), s.visits_by_month.len()), (12, 12));
+    assert_eq!((s.new_patients_by_month[11].count, s.visits_by_month[11].count), (1, 1));
+    // backup mai configurato: niente spazio libero
+    assert!(!s.backup_configured);
+    assert_eq!(s.backup_free_bytes, None);
+
+    // backup attivo su una cartella raggiungibile: lo spazio libero del suo disco
+    let dest = outdir(&dir);
+    let cfg = serde_json::json!({ "folder": dest.to_string_lossy(), "time": "19:00", "enabled": true });
+    fs::write(dir.join(BACKUP_CONFIG_FILE), serde_json::to_vec(&cfg).unwrap()).unwrap();
+    let s = c.get_stats().unwrap();
+    assert!(s.backup_configured);
+    #[cfg(windows)]
+    assert!(s.backup_free_bytes.is_some_and(|b| b > 0));
+    // disattivato: di nuovo nulla
+    let cfg = serde_json::json!({ "folder": dest.to_string_lossy(), "time": "19:00", "enabled": false });
+    fs::write(dir.join(BACKUP_CONFIG_FILE), serde_json::to_vec(&cfg).unwrap()).unwrap();
+    let s = c.get_stats().unwrap();
+    assert_eq!((s.backup_configured, s.backup_free_bytes), (false, None));
+
+    c.lock().unwrap();
+    assert_eq!(code(c.get_stats()), ErrorCode::Locked);
+    fs::remove_dir_all(dir).ok();
+    fs::remove_dir_all(dest).ok();
+}

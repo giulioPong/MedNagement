@@ -72,15 +72,18 @@ export function TemplatesBlock() {
         I testi di serie sono modelli di esempio: completali con i dati dello studio (le parti tra parentesi quadre) e
         falli verificare dal tuo consulente o dall'Ordine prima di usarli.
       </p>
-      <p className="hint">
-        Al momento della stampa vengono sostituiti:{" "}
-        {PLACEHOLDERS.map(([k, v], i) => (
-          <span key={k}>
-            <code>{k}</code> {v}
-            {i < PLACEHOLDERS.length - 1 ? ", " : "."}
-          </span>
-        ))}
-      </p>
+      <details className="placeholders">
+        <summary>Quali dati vengono inseriti da soli</summary>
+        <p className="hint">
+          Al momento della stampa vengono sostituiti:{" "}
+          {PLACEHOLDERS.map(([k, v], i) => (
+            <span key={k}>
+              <code>{k}</code> {v}
+              {i < PLACEHOLDERS.length - 1 ? ", " : "."}
+            </span>
+          ))}
+        </p>
+      </details>
       {FORMS.map((f) => (
         <div className="field template-field" key={f.key}>
           <div className="section-head">
@@ -91,7 +94,7 @@ export function TemplatesBlock() {
           </div>
           <textarea
             id={`tpl-${f.key}`}
-            rows={14}
+            rows={9}
             maxLength={20000}
             value={draft[f.key]}
             onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })}

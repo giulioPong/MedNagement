@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { api } from "../api/commands";
 import type { Anamnesis, AnamnesisInput } from "../api/types";
 import { formatDateTime } from "../format";
+import { PanelTitle } from "./PanelTitle";
 import { confirmDiscardDraft, useUnsavedChanges } from "../unsaved";
 
 const FIELD_MAX = 2000;
@@ -58,9 +59,11 @@ export function AnamnesisPanel(props: {
   }
 
   return (
-    <section className="anamnesis" aria-labelledby="anamnesis-title">
+    <section className="panel anamnesis" aria-labelledby="anamnesis-title">
       <div className="section-head">
-        <h2 id="anamnesis-title">Anamnesi</h2>
+        <PanelTitle id="anamnesis-title" icon="health">
+          Anamnesi
+        </PanelTitle>
         {!props.readOnly && !draft && (
           <button type="button" className="button" onClick={edit}>
             {empty ? "Compila l'anamnesi" : "Modifica"}
@@ -120,7 +123,7 @@ export function AnamnesisPanel(props: {
               </div>
             ))}
           </dl>
-          {a.updatedAt && <p className="hint">Aggiornata il {formatDateTime(Date.parse(a.updatedAt))}.</p>}
+          {a.updatedAt && <p className="record-dates">Aggiornata il {formatDateTime(Date.parse(a.updatedAt))}.</p>}
         </>
       )}
     </section>

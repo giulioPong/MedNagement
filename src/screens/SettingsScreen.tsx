@@ -239,31 +239,77 @@ function ImportBlock({ onImport }: { onImport: () => void }) {
   );
 }
 
+/** Indice della pagina, nell'ordine in cui le sezioni compaiono: id del titolo ed etichetta. */
+const SECTIONS: { id: string; label: string }[] = [
+  { id: "backup-title", label: "Backup" },
+  { id: "studio-title", label: "Studio" },
+  { id: "pw-title", label: "Password" },
+  { id: "rk-title", label: "Chiave di recupero" },
+  { id: "prefs-title", label: "Blocco, testo e sfondo" },
+  { id: "trash-settings-title", label: "Cestino" },
+  { id: "templates-title", label: "Moduli da stampare" },
+  { id: "audit-title", label: "Registro degli accessi" },
+  { id: "updates-title", label: "Aggiornamenti" },
+  { id: "import-title", label: "Importa un archivio" },
+  { id: "advanced-title", label: "Avanzate" },
+  { id: "uninstall-title", label: "Disinstalla" },
+];
+
+/** Porta alla sezione (aprendo "Avanzate" se serve) e ci sposta il focus, per chi usa la tastiera. */
+function goTo(id: string) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const details = el.closest("details");
+  if (details && !details.open) details.open = true;
+  el.setAttribute("tabindex", "-1");
+  el.scrollIntoView({ block: "start" });
+  el.focus({ preventScroll: true });
+}
+
+/**
+ * Impostazioni: un riquadro per argomento e, a lato (sopra, nella finestra stretta), l'indice
+ * per arrivarci con un clic senza scorrere tutta la pagina.
+ */
 export function SettingsScreen({ onOpenPatient, onImport }: { onOpenPatient: (id: string) => void; onImport: () => void }) {
   return (
     <section className="settings">
       <h1>Impostazioni</h1>
-      <BackupStatusBlock />
-      <StudioBlock />
-      <ChangePassword />
-      <RecoveryKey />
-      <PreferencesBlock />
-      <TrashSettingsBlock />
-      <TemplatesBlock />
-      <AuditExport />
-      <UpdatesBlock />
-      <ImportBlock onImport={onImport} />
-      <details className="advanced">
-        <summary>
-          <h2>Avanzate</h2>
-          <span className="hint">Verifica dell'archivio, quarantena, log per l'assistenza</span>
-        </summary>
-        <VerifyArchiveBlock onOpenPatient={onOpenPatient} />
-        <QuarantineBlock />
-        <ExportLogsBlock />
-        <SystemInfoBlock />
-      </details>
-      <UninstallBlock />
+      <div className="settings-layout">
+        <nav className="settings-nav" aria-label="Sezioni delle impostazioni">
+          <ul>
+            {SECTIONS.map((s) => (
+              <li key={s.id}>
+                <button type="button" onClick={() => goTo(s.id)}>
+                  {s.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <div className="settings-body">
+          <BackupStatusBlock />
+          <StudioBlock />
+          <ChangePassword />
+          <RecoveryKey />
+          <PreferencesBlock />
+          <TrashSettingsBlock />
+          <TemplatesBlock />
+          <AuditExport />
+          <UpdatesBlock />
+          <ImportBlock onImport={onImport} />
+          <details className="advanced settings-block">
+            <summary>
+              <h2 id="advanced-title">Avanzate</h2>
+              <span className="hint">Verifica dell'archivio, quarantena, log per l'assistenza</span>
+            </summary>
+            <VerifyArchiveBlock onOpenPatient={onOpenPatient} />
+            <QuarantineBlock />
+            <ExportLogsBlock />
+            <SystemInfoBlock />
+          </details>
+          <UninstallBlock />
+        </div>
+      </div>
     </section>
   );
 }

@@ -10,10 +10,10 @@ import { ErrorCallout } from "./ErrorCallout";
 /**
  * Richiami in scadenza nella pagina iniziale: dal diario clinico, quelli scaduti da poco o in
  * arrivo entro un mese. Niente calendario: un elenco da scorrere, un clic apre la scheda.
- * Se non ce ne sono non mostra nulla; se non si riesce a leggerli lo dice, con "Riprova".
+ * Se non ce ne sono non mostra nulla, o `emptyText` se c'è; se non si riesce a leggerli lo dice, con "Riprova".
  */
-export function Recalls(props: { onOpen: (patientId: string) => void }) {
-  const [recalls, setRecalls] = useState<Recall[]>([]);
+export function Recalls(props: { onOpen: (patientId: string) => void; emptyText?: string }) {
+  const [recalls, setRecalls] = useState<Recall[] | null>(null); // null: non ancora letti
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const today = todayIso();
@@ -40,7 +40,14 @@ export function Recalls(props: { onOpen: (patientId: string) => void }) {
         <ErrorCallout message={`Richiami non disponibili: ${error}`} onRetry={() => setAttempt((n) => n + 1)} />
       </section>
     );
-  if (recalls.length === 0) return null;
+  if (recalls === null) return null; // niente "Nessun richiamo" prima di averli letti
+  if (recalls.length === 0)
+    return props.emptyText ? (
+      <section className="recalls" aria-labelledby="recalls-title">
+        <h2 id="recalls-title">Richiami</h2>
+        <p className="recalls-empty">{props.emptyText}</p>
+      </section>
+    ) : null;
   const overdue = recalls.filter((r) => r.nextVisitDate < today).length;
   return (
     <section className="recalls" aria-labelledby="recalls-title">

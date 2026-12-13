@@ -2,6 +2,7 @@
 
 import type { GuardianRole, Patient } from "../../api/types";
 import { CopyValue } from "../../components/CopyValue";
+import { PanelTitle } from "../../components/PanelTitle";
 import { ageFrom, formatAge, formatDate, formatDateTime } from "../../format";
 
 export const GUARDIAN_ROLE_LABELS: Record<GuardianRole, string> = {
@@ -44,11 +45,11 @@ export function FeedbackCallout({ feedback, onClose }: { feedback: Feedback; onC
   );
 }
 
-/** Un dato anagrafico: copiabile se c'è, "non indicato" (in grigio) se manca. */
-function Fact(props: { label: string; value: string | null; copy?: boolean; missing?: string; wide?: boolean; mono?: boolean }) {
+/** Una riga "etichetta → valore": copiabile se c'è, "non indicato" (in grigio) se manca. */
+function Fact(props: { label: string; value: string | null; copy?: boolean; missing?: string; mono?: boolean }) {
   const { value } = props;
   return (
-    <div className={props.wide ? "fact-wide" : undefined}>
+    <div>
       <dt>{props.label}</dt>
       <dd className={!value ? "unset" : props.mono ? "mono-ish" : undefined}>
         {!value ? (props.missing ?? "non indicato") : props.copy ? <CopyValue value={value} label={props.label} /> : value}
@@ -58,8 +59,8 @@ function Fact(props: { label: string; value: string | null; copy?: boolean; miss
 }
 
 /**
- * Genitore, tutore o amministratore di sostegno, sotto i dati anagrafici. Per un minore senza
- * referente un promemoria discreto; per un adulto senza referente nulla.
+ * Genitore, tutore o amministratore di sostegno, nei contatti: è chi si chiama per un minore.
+ * Per un minore senza referente un promemoria discreto; per un adulto senza referente nulla.
  */
 function GuardianData({ patient }: { patient: Patient }) {
   const g = patient.guardian;
@@ -72,37 +73,55 @@ function GuardianData({ patient }: { patient: Patient }) {
   return (
     <div className="guardian-data">
       <h3>{GUARDIAN_ROLE_LABELS[g.role]}</h3>
-      <dl className="facts">
+      <dl className="info-rows">
         <Fact label="Cognome e nome" value={g.name} copy />
-        <Fact label="Codice fiscale" value={g.fiscalCode} copy mono />
         <Fact label="Cellulare" value={g.phone} copy />
         <Fact label="Email" value={g.email} copy missing="non indicata" />
+        <Fact label="Codice fiscale" value={g.fiscalCode} copy mono />
       </dl>
     </div>
   );
 }
 
-/** Sezione "Dati anagrafici" della Panoramica. */
+/** Riquadro "Contatti" della Panoramica: come raggiungere il paziente (o chi lo segue). */
+export function ContactData({ patient }: { patient: Patient }) {
+  return (
+    <section className="panel overview-contacts" aria-labelledby="contacts-title">
+      <PanelTitle id="contacts-title" icon="contacts">
+        Contatti
+      </PanelTitle>
+      <dl className="info-rows">
+        <Fact label="Cellulare" value={patient.phone} copy />
+        <Fact label="Email" value={patient.email} copy missing="non indicata" />
+        <Fact label="Indirizzo" value={patient.address} copy />
+      </dl>
+      <GuardianData patient={patient} />
+    </section>
+  );
+}
+
+/** Riquadro "Dati anagrafici" della Panoramica, con le date della scheda in fondo. */
 export function PersonalData({ patient }: { patient: Patient }) {
   const birthPlace = patient.birthPlace ?? (patient.birthPlaceCode ? `codice ${patient.birthPlaceCode}` : null);
   const sex = patient.sex === "M" ? "maschio" : patient.sex === "F" ? "femmina" : null;
   return (
-    <section className="personal" aria-labelledby="personal-title">
-      <h2 id="personal-title">Dati anagrafici</h2>
-      <dl className="facts">
+    <section className="panel personal" aria-labelledby="personal-title">
+      <PanelTitle id="personal-title" icon="person">
+        Dati anagrafici
+      </PanelTitle>
+      <dl className="info-rows">
         <Fact label="Nascita" value={`${formatDate(patient.birthDate)}, ${formatAge(patient.birthDate)}`} />
         <Fact label="Luogo di nascita" value={birthPlace} />
         <Fact label="Sesso" value={sex} />
         <Fact label="Codice fiscale" value={patient.fiscalCode} copy mono />
-        <Fact label="Cellulare" value={patient.phone} copy />
-        <Fact label="Email" value={patient.email} copy missing="non indicata" />
-        <Fact label="Indirizzo" value={patient.address} copy wide />
       </dl>
-      <GuardianData patient={patient} />
       <p className="record-dates">
         Scheda creata il {formatDateTime(Date.parse(patient.createdAt))}
         {patient.updatedAt && patient.updatedAt !== patient.createdAt && (
-          <> · ultima modifica il {formatDateTime(Date.parse(patient.updatedAt))}</>
+          <>
+            <br />
+            Ultima modifica il {formatDateTime(Date.parse(patient.updatedAt))}
+          </>
         )}
       </p>
     </section>
