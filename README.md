@@ -31,17 +31,23 @@ In uno studio dentistico le radiografie finiscono spesso in cartelle sparse, i c
 
 | | |
 |---|---|
-| 🗂️ **Schede dei pazienti** | Elenco ordinabile (più recenti, aperte di recente, cognome, età) e ricerca istantanea per cognome, nome o codice fiscale. Ogni scheda ha tre sezioni: **Panoramica** (dati anagrafici, recapiti che si copiano con un clic, anamnesi con allergie, patologie, terapie e note cliniche), **Diario clinico** e **Documenti**, e si riapre sull'ultima consultata. Le allergie restano in evidenza in rosso in cima alla scheda. |
+| 🗂️ **Schede dei pazienti** | Elenco ordinabile (più recenti, aperte di recente, cognome, età) e ricerca istantanea per cognome, nome o codice fiscale. Ogni scheda ha quattro sezioni: **Panoramica**, **Odontogramma**, **Diario clinico** e **Documenti**, e si riapre sull'ultima consultata. La panoramica è divisa in riquadri: anamnesi (allergie, patologie, terapie, note cliniche), informativa privacy, recapiti che si copiano con un clic e dati anagrafici. Per i minori e le persone assistite si indica un **genitore, tutore legale o amministratore di sostegno**, con codice fiscale e recapiti. Le allergie compaiono in rosso sotto il nome, insieme a un breve riassunto clinico (denti da trattare, ultima visita, richiamo). |
 | 🦷 **Odontogramma** | Schema dei denti (FDI, anche decidui) con lo stato di ognuno: carie, otturazione, devitalizzato, corona, ponte, impianto, da estrarre, mancante. Visite e documenti indicano i denti a cui si riferiscono e dal dente si ritrovano. |
-| 🖨️ **Stampa e moduli** | Scheda del paziente (anche con il diario) e moduli già compilati: consenso informato e informativa privacy, con testi modificabili nelle Impostazioni. Si stampano o si salvano in PDF; la copia firmata si carica con un clic. L'informativa firmata (data e documento) resta registrata nella scheda. |
+| 🖨️ **Stampa e moduli** | Scheda del paziente (anche con il diario) e moduli già compilati, con il genitore o tutore quando c'è: consenso informato e informativa privacy, con testi modificabili nelle Impostazioni. Si stampano o si salvano in PDF; la copia firmata si carica con un clic. L'informativa firmata (data e documento) resta registrata nella scheda. |
 | 📅 **Visite e richiami** | Il diario clinico raccoglie le visite: data, motivo, note, documenti collegati (si aprono con un clic) e data del richiamo. La pagina iniziale mostra i richiami scaduti da poco o in arrivo entro un mese. |
 | 🩻 **Documenti** | Trascina file o intere cartelle nella scheda. Categorie colorate: Panoramica, Endorale, Scan 3D, Foto, Consenso, Preventivo, Certificato, Referto, Documenti cartacei, Altro. Ordinamento per data, nome, categoria o dimensione. |
+| 📊 **Pagina iniziale** | Si apre dopo lo sblocco e cliccando il logo: ricerca e nuovo paziente a portata di clic, pazienti e documenti in archivio, visite e schede nuove degli ultimi 12 mesi, richiami da fare e spazio occupato dall'archivio rispetto allo spazio libero sul disco del backup. Solo conteggi: nessun nome, niente nel registro degli accessi. |
 | 🔍 **Anteprima** | Visualizzatore a tutto schermo, a fondo scuro come un negatoscopio: zoom, negativo, luminosità, contrasto. JPEG, PNG, WebP, GIF, BMP, PDF e anche **TIFF e DICOM**, convertiti al volo in memoria (finestra DICOM, MONOCHROME1, TIFF a 16 bit). |
 | 📦 **Importazione dello storico** | Importazione guidata di un archivio esistente organizzato in cartelle, con anteprima prima di scrivere e senza doppioni se la si ripete. |
 | 🗑️ **Cestino** | Tutto si ripristina in qualsiasi momento. Di serie nulla si elimina da solo (la documentazione clinica va conservata per anni) e l'eliminazione definitiva chiede conferma e password. Nelle Impostazioni si può attivare lo svuotamento automatico (dopo 30 giorni – 1 anno) e togliere la password, confermando con la password stessa. |
 | 📤 **Esportazione** | ZIP di un paziente con la scheda completa (anagrafica, anamnesi, diario clinico, in testo e JSON) e tutti i documenti, per le richieste di accesso e portabilità dei dati (GDPR, artt. 15 e 20). La finestra propone la cartella Download e avvisa se quella scelta è sincronizzata con OneDrive, Dropbox o Google Drive. |
 | 📋 **Registro degli accessi** | Ogni apertura, modifica ed esportazione è registrata ed esportabile in CSV per Excel. Il registro contiene solo identificativi, mai nomi. |
 | 🔄 **Aggiornamenti** | Controllo dopo lo sblocco, installazione solo su clic. Ogni aggiornamento è firmato: se la firma non corrisponde viene scartato. |
+
+## Per lo studio
+
+- [Guida per lo studio](docs/guida-studio.md): primo avvio, chiave di recupero, backup, cambio di computer, richieste dei pazienti.
+- [Scheda tecnica per il registro dei trattamenti](docs/privacy-scheda-tecnica.md): come il programma tratta e protegge i dati, da allegare al registro (art. 30 GDPR) e alla documentazione delle misure di sicurezza (art. 32).
 
 ## Sicurezza
 
@@ -78,7 +84,7 @@ L'interfaccia non legge mai i file: passa a Rust solo percorsi e identificativi.
 
 ```text
 src/                      interfaccia React
-  screens/                schermate (ricerca, scheda, cestino, importazione, impostazioni)
+  screens/                schermate (pagina iniziale, ricerca, scheda, cestino, importazione, impostazioni)
   components/             visualizzatore, finestre di dialogo, campo data
   api/                    comandi verso Rust (e archivio simulato per lo sviluppo)
 src-tauri/src/
@@ -150,7 +156,12 @@ Per lavorare solo sull'interfaccia, `npm run dev` apre l'app nel browser con un 
 ```powershell
 cd src-tauri; cargo test     # crittografia, database, migrazioni, comandi, backup
 cd ..; npm test              # Vitest: date, formati, avvisi
+npm run e2e                  # Playwright sull'interfaccia con l'archivio simulato
 ```
+
+Le migrazioni si provano anche su archivi **veri** delle release pubblicate (`src-tauri/fixtures/archivi`, vedi il suo LEGGIMI): a ogni release con una migrazione se ne aggiunge uno.
+
+Gli stessi controlli, più `cargo audit`, girano su GitHub a ogni pull request e a ogni push su `main` (`.github/workflows/controlli.yml`).
 
 ### Release
 

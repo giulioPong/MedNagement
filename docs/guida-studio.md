@@ -1,0 +1,132 @@
+# MedNagement: guida per lo studio
+
+Questa guida è per chi usa MedNagement ogni giorno: segreteria, assistenti, dentisti. Non serve
+nessuna conoscenza di informatica.
+
+MedNagement tiene schede dei pazienti, anamnesi, diario clinico, odontogramma e documenti
+(radiografie, consensi, preventivi) **solo sul computer dello studio**, tutto cifrato. Nessun dato
+dei pazienti va su internet.
+
+---
+
+## 1. Primo avvio
+
+1. Installa MedNagement e aprilo.
+2. Scegli la **password dell'archivio**: almeno 10 caratteri. Meglio una frase facile da ricordare
+   e difficile da indovinare, per esempio tre o quattro parole a caso.
+3. Subito dopo compare la **chiave di recupero**: 32 lettere e cifre a gruppi di quattro.
+   **Stampala** con "Stampa il foglio" (o trascrivila a mano) e conserva il foglio in un posto
+   sicuro, per esempio in cassaforte, lontano dal computer.
+
+> **Importante.** Se si dimenticano sia la password sia la chiave di recupero, l'archivio non si
+> può più aprire, da nessuno: nemmeno da chi ha scritto il programma. È il prezzo della
+> cifratura. Il foglio con la chiave di recupero è l'unica via d'uscita.
+
+4. In **Impostazioni → Studio** scrivi il nome dello studio: compare nella schermata della password
+   e sui moduli stampati.
+
+## 2. Ogni giorno
+
+- **Aprire l'archivio**: scrivi la password e premi Invio.
+- **Cercare un paziente**: scrivi cognome, nome o codice fiscale nella casella di ricerca.
+- **Nuovo paziente**: "Nuovo paziente". Bastano cognome, nome e data di nascita; il codice
+  fiscale si calcola da solo se indichi sesso e luogo di nascita.
+- **Documenti**: trascina i file (o intere cartelle) nella scheda, sezione Documenti.
+- **Visite**: nel Diario clinico, "Registra una visita". Se indichi la data del richiamo, il
+  paziente comparirà tra i richiami nella pagina iniziale.
+- **Stampa**: nella scheda, "Stampa", per la scheda del paziente, il consenso informato o
+  l'informativa privacy già compilati. Per un PDF scegli la stampante "Microsoft Print to PDF".
+
+### Il blocco automatico
+
+L'archivio si blocca da solo dopo alcuni minuti di inattività (di serie 15) e subito quando
+blocchi il computer (Win+L) o lo metti in sospensione. Per riprendere basta la password. Il
+tempo si cambia in **Impostazioni → Blocco automatico, testo e sfondo**.
+
+Se ti allontani dal computer, premi **Win+L**: chi passa non vede i dati dei pazienti.
+
+### Il cestino
+
+Schede e documenti eliminati vanno nel **Cestino** e si ripristinano in qualsiasi momento. Di
+serie nulla viene cancellato per sempre da solo: la documentazione clinica va conservata per
+anni. L'eliminazione definitiva chiede conferma e password.
+
+## 3. Backup: la cosa più importante
+
+Il backup parte da solo ogni sera (di serie alle 19:00, oppure appena il computer si riaccende).
+Copia tutto, già cifrato, nella cartella `MedNagement-backup`.
+
+**Di serie la cartella del backup è sullo stesso computer.** Protegge dagli errori (un documento
+cancellato, un archivio danneggiato), ma **non** da un disco rotto, un furto o un ransomware. Per
+questo:
+
+1. Collega al computer un **disco esterno** (o usa un disco di rete dello studio) e lascialo
+   collegato.
+2. In **Impostazioni → Backup** scegli quel disco come cartella del backup.
+3. Ogni tanto premi **"Verifica che si riapra"**: apre la copia in prova, senza toccare
+   l'archivio in uso, e ti dice se è integra.
+4. Se puoi, tieni un **secondo disco** fuori dallo studio e scambiali ogni settimana o ogni
+   mese.
+
+In **Impostazioni → Backup** vedi anche l'esito dell'ultimo backup. Un **allarme rosso** vuol dire
+che l'ultimo backup è fallito o ha più di 48 ore: controlla che il disco sia collegato e premi
+"Esegui backup adesso".
+
+Il backup non contiene la password: senza la password (o la chiave di recupero) nessuno può
+leggerlo, nemmeno chi trova il disco.
+
+## 4. Se qualcosa va storto
+
+### Ho dimenticato la password
+
+Nella schermata della password: **"Password dimenticata? Usa la chiave di recupero"**. Scrivi la
+chiave del foglio stampato e scegli una password nuova. Schede e documenti restano come sono.
+
+Dopo, conviene stampare una **chiave di recupero nuova** da **Impostazioni → Chiave di recupero**.
+
+### Il computer si è rotto, o cambio computer
+
+Serve una copia: il disco del backup, oppure uno ZIP dell'archivio (vedi sotto).
+
+1. Installa MedNagement sul computer nuovo.
+2. Nella schermata della password scegli **"Hai un backup? Ripristina da una copia"**.
+3. Scegli la cartella del backup (basta il disco esterno: la cartella `MedNagement-backup` si
+   trova da sola) oppure il file ZIP.
+4. Scrivi la password che l'archivio aveva quando è stata fatta la copia e premi
+   **"Controlla la copia"**: vedrai quante schede e documenti contiene.
+5. Conferma. Fatto: si apre l'archivio ripristinato.
+6. Sul computer nuovo, in **Impostazioni → Backup**, scegli di nuovo il disco esterno.
+
+Se il computer vecchio funziona ancora, puoi anche usare **Impostazioni → Disinstalla
+MedNagement → "Salva una copia in un file ZIP"**: lo ZIP contiene l'intero archivio, cifrato, e si
+porta sul computer nuovo con una chiavetta.
+
+### Un paziente chiede i suoi dati
+
+Nella scheda del paziente c'è l'esportazione in **ZIP**: scheda completa (anagrafica, anamnesi,
+diario clinico) e tutti i documenti. Serve per le richieste di accesso e di portabilità dei dati
+(GDPR, articoli 15 e 20). Non salvarlo in una cartella sincronizzata con OneDrive, Dropbox o Google
+Drive: l'app ti avvisa se lo stai facendo.
+
+### All'apertura compare un avviso sul registro degli accessi
+
+MedNagement registra ogni apertura, modifica ed esportazione in un registro protetto. Se dopo lo
+sblocco segnala in alto che il registro non risulta integro, i file dell'archivio sono stati
+modificati fuori dal programma, oppure è stato ripristinato un backup incompleto. Puoi continuare a
+lavorare, ma non ignorarlo: annota l'avviso e fai controllare l'archivio da chi vi assiste per
+l'informatica.
+
+## 5. Aggiornamenti
+
+MedNagement controlla se c'è una versione nuova dopo lo sblocco. L'aggiornamento si installa solo
+quando lo scegli tu, ed è firmato: se la firma non corrisponde viene scartato. Prima di cambiare la
+struttura dell'archivio l'aggiornamento mette da parte una copia cifrata di com'era.
+
+## 6. Regole d'oro
+
+- La **password** non si scrive su un post-it attaccato allo schermo e non si manda per email.
+- Il **foglio della chiave di recupero** sta in cassaforte, non nel cassetto della scrivania.
+- Il **disco del backup** resta collegato, e l'allarme rosso del backup non si ignora.
+- **Win+L** quando ci si allontana dal computer.
+- Gli **ZIP esportati** contengono dati sanitari in chiaro: consegnali al paziente e poi
+  cancellali dal computer.

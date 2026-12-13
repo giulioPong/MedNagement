@@ -1,0 +1,92 @@
+# Controlli automatici a ogni pull request e a ogni push su main: gli stessi che si lanciano a
+# mano prima di una release (test Rust e frontend, tipi generati, end-to-end, cargo audit).
+# Le release restano manuali (scripts/release.ps1): qui non si firma e non si pubblica nulla.
+
+name: Controlli
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: controlli-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Frontend (tipi, build, Vitest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build # tsc + vite build
+      - run: npm test
+
+  e2e:
+    name: End-to-end (Playwright, API simulata)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-tracce
+          path: test-results/
+          retention-days: 7
+
+  rust:
+    # Windows come l'app vera: SQLCipher con OpenSSL incluso si compila con lo Strawberry Perl
+    # già presente sui runner Windows di GitHub.
+    name: Rust (test, migrazioni, tipi generati)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # tauri::generate_context! vuole la cartella dist anche per compilare i test
+      - run: npm run build
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: cargo test
+        working-directory: src-tauri
+        run: cargo test --locked
+      - name: Tipi TypeScript allineati alle DTO di Rust
+        run: npm run check:types
+
+  audit:
+    name: cargo audit (vulnerabilità note)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      # dalla cartella src-tauri, come scripts/release.ps1: legge .cargo/audit.toml
+      - name: cargo audit
+        working-directory: src-tauri
+        run: cargo audit
