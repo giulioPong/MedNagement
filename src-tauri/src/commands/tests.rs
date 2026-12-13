@@ -1217,7 +1217,6 @@ fn preferenze_validate_e_applicate_subito() {
         studio_name: String::new(),
         patient_tab: PatientTab::Documents,
         lock_on_session_events: false,
-        support_email: String::new(),
     };
     assert_eq!(code(c.set_preferences(p.clone())), ErrorCode::Locked);
     c.setup_vault(PW).unwrap();
@@ -2246,32 +2245,13 @@ fn spazio_libero_anche_su_percorsi_di_rete() {
 }
 
 #[test]
-fn email_dell_assistenza_validata() {
-    let (dir, c) = core();
-    c.setup_vault(PW).unwrap();
-    let ok = |e: &str| c.set_preferences(Preferences { support_email: e.into(), ..Preferences::default() });
-    assert_eq!(ok("  Assistenza.Studio+mn@Esempio-it.example.com ").unwrap().support_email, "assistenza.studio+mn@esempio-it.example.com");
-    assert_eq!(ok("").unwrap().support_email, "");
-    // niente che nel link mailto: possa aggiungere destinatari o parametri
-    for bad in ["senza-chiocciola", "a@b", "a@@b.it", "a b@c.it", "a@b.it?cc=x@y.it", "a@b.it&bcc=x@y.it", "a@b.it,c@d.it", ".a@b.it", "a@-b.it", "a@b..it", "è@b.it"] {
-        assert_eq!(code(ok(bad)), ErrorCode::InvalidInput, "{bad}");
-    }
-    assert_eq!(code(ok(&format!("{}@b.it", "a".repeat(250)))), ErrorCode::InvalidInput);
-    // un valore non valido scritto a mano nel file si ignora
-    fs::write(dir.join(PREFERENCES_FILE), br#"{"supportEmail":"x@y.it?bcc=z@w.it"}"#).unwrap();
-    assert_eq!(c.get_preferences().support_email, "");
-    fs::remove_dir_all(dir).ok();
-}
-
-#[test]
 fn segnalazione_di_un_problema() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
-    c.set_preferences(Preferences { support_email: "assistenza@example.com".into(), ..Preferences::default() }).unwrap();
     let r = c
         .problem_report("Si blocca quando\r\napro una radiografia", Some(r"C:\Users\Mario Rossi\Desktop\log-mednagement.zip"), Some("131.0.2903.112"))
         .unwrap();
-    assert_eq!(r.to.as_deref(), Some("assistenza@example.com"));
+    assert_eq!(r.to, SUPPORT_EMAIL);
     assert_eq!(r.subject, format!("MedNagement {}: segnalazione di un problema", env!("CARGO_PKG_VERSION")));
     assert!(r.body.contains("Si blocca quando\napro una radiografia"));
     assert!(r.body.contains("Allego i log dell'app: log-mednagement.zip"));
@@ -2282,7 +2262,7 @@ fn segnalazione_di_un_problema() {
     c.lock().unwrap();
     let r = c.problem_report("", None, None).unwrap();
     assert!(r.body.contains("(da scrivere)") && r.body.contains("archivio bloccato") && r.body.contains("Non ho allegato i log"));
-    assert_eq!(r.to.as_deref(), Some("assistenza@example.com"), "l'indirizzo si legge anche da bloccato");
+    assert_eq!(r.to, SUPPORT_EMAIL, "sempre lo stesso destinatario, anche da bloccato");
     assert_eq!(code(c.problem_report(&"x".repeat(MAX_PROBLEM_CHARS + 1), None, None)), ErrorCode::InvalidInput);
     fs::remove_dir_all(dir).ok();
 }

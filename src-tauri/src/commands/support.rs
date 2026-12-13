@@ -10,6 +10,9 @@
 use super::*;
 
 /// Lunghezza massima della descrizione (caratteri).
+/// Unico destinatario delle segnalazioni: chi sviluppa MedNagement. Non si cambia dall'app,
+/// così una segnalazione (con i dati tecnici) non può finire a un indirizzo sbagliato.
+pub const SUPPORT_EMAIL: &str = "giuliopongetti@gmail.com";
 pub const MAX_PROBLEM_CHARS: usize = 1500;
 /// Oltre questa lunghezza alcuni programmi di posta (Outlook) troncano o rifiutano il link:
 /// allora nell'email resta il resto e la descrizione si incolla dagli appunti.
@@ -20,8 +23,8 @@ const MAX_LOGS_NAME_CHARS: usize = 120;
 #[ts(export, rename = "ProblemReport")]
 #[serde(rename_all = "camelCase")]
 pub struct ProblemReportDto {
-    /// Email dell'assistenza dalle preferenze; `None` se non è indicata.
-    pub to: Option<String>,
+    /// Sempre `SUPPORT_EMAIL`: le segnalazioni arrivano solo a chi sviluppa MedNagement.
+    pub to: String,
     pub subject: String,
     /// Testo completo, da copiare negli appunti.
     pub body: String,
@@ -69,8 +72,8 @@ fn percent_encode(text: &str) -> String {
 
 /// `mailto:` con oggetto e testo. Se è troppo lungo, il testo perde la descrizione (che sta
 /// negli appunti): l'esito dice se il testo è completo.
-fn mailto(to: Option<&str>, subject: &str, full: &str, short: &str) -> (String, bool) {
-    let base = format!("mailto:{}?subject={}&body=", to.unwrap_or(""), percent_encode(subject));
+fn mailto(to: &str, subject: &str, full: &str, short: &str) -> (String, bool) {
+    let base = format!("mailto:{to}?subject={}&body=", percent_encode(subject));
     let url = format!("{base}{}", percent_encode(full));
     if url.chars().count() <= MAX_MAILTO_CHARS {
         return (url, true);
@@ -89,7 +92,7 @@ impl AppCore {
     /// Apre il programma di posta con la segnalazione già scritta.
     pub fn open_problem_email(&self, description: &str, logs_file: Option<&str>, webview: Option<&str>) -> Res<ProblemEmailDto> {
         let (report, short) = self.problem_texts(description, logs_file, webview)?;
-        let (url, complete) = mailto(report.to.as_deref(), &report.subject, &report.body, &short);
+        let (url, complete) = mailto(&report.to, &report.subject, &report.body, &short);
         open_mailto(&url)?;
         tracing::info!(complete, "segnalazione: programma di posta aperto");
         Ok(ProblemEmailDto { complete })
@@ -98,7 +101,7 @@ impl AppCore {
     /// Segnalazione completa e versione corta (senza descrizione) per un link troppo lungo.
     fn problem_texts(&self, description: &str, logs_file: Option<&str>, webview: Option<&str>) -> Res<(ProblemReportDto, String)> {
         let description = clean_description(description)?;
-        let to = Some(self.get_preferences().support_email).filter(|e| !e.is_empty());
+        let to = SUPPORT_EMAIL.to_string();
         let version = env!("CARGO_PKG_VERSION");
         let archive = match self.with_db(|db| db.schema_version()) {
             Ok(v) => format!("archivio versione {v}"),
@@ -234,12 +237,14 @@ mod tests {
 
     #[test]
     fn link_troppo_lungo_senza_descrizione() {
-        let (url, complete) = mailto(Some("a@b.it"), "Oggetto", "breve", "corto");
+        // il destinatario fisso va nel link così com'è: deve essere un indirizzo semplice
+        assert!(SUPPORT_EMAIL.bytes().all(|b| b.is_ascii_alphanumeric() || b".@_+-".contains(&b)));
+        let (url, complete) = mailto("a@b.it", "Oggetto", "breve", "corto");
         assert!(complete);
         assert_eq!(url, "mailto:a@b.it?subject=Oggetto&body=breve");
-        let (url, complete) = mailto(None, "Oggetto", &"è".repeat(600), "corto");
+        let (url, complete) = mailto("a@b.it", "Oggetto", &"è".repeat(600), "corto");
         assert!(!complete);
-        assert_eq!(url, "mailto:?subject=Oggetto&body=corto");
+        assert_eq!(url, "mailto:a@b.it?subject=Oggetto&body=corto");
     }
 
     #[test]

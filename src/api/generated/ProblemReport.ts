@@ -2,9 +2,9 @@
 
 export type ProblemReport = { 
 /**
- * Email dell'assistenza dalle preferenze; `None` se non è indicata.
+ * Sempre `SUPPORT_EMAIL`: le segnalazioni arrivano solo a chi sviluppa MedNagement.
  */
-to: string | null, subject: string, 
+to: string, subject: string, 
 /**
  * Testo completo, da copiare negli appunti.
  */

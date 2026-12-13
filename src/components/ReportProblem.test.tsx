@@ -78,15 +78,13 @@ describe("ReportProblemDialog", () => {
     expect(await clipboardText()).toContain("(da scrivere)");
   });
 
-  it("senza email dell'assistenza dice dove indicarla; Copia il testo non apre la posta", async () => {
+  it("mostra il destinatario fisso; Copia il testo non apre la posta", async () => {
     const open = vi.spyOn(api, "openProblemEmail");
     const user = userEvent.setup();
     render(
       <ReportProblemDialog onClose={() => {}} initialText="Testo iniziale" />,
     );
-    expect(
-      await screen.findByText(/Non è indicata l'email dell'assistenza/),
-    ).toBeTruthy();
+    expect(await screen.findByText("giuliopongetti@gmail.com")).toBeTruthy();
     expect(
       (
         screen.getByLabelText(
