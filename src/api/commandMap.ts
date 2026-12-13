@@ -38,6 +38,8 @@ import type {
   QuarantinedFile,
   Recall,
   StatsReport,
+  ProblemEmail,
+  ProblemReport,
   RestoreReport,
   Sex,
   Status,
@@ -130,6 +132,8 @@ export interface CommandMap {
   open_quarantined: Cmd<{ name: string }, ArrayBuffer>;
   restore_quarantined: Cmd<{ name: string; patientId: string; filename: string; category: CategoryTag }, string>;
   export_logs: Cmd<{ destPath: string }, number>;
+  problem_report: Cmd<{ description: string; logsFile: string | null }, ProblemReport>;
+  open_problem_email: Cmd<{ description: string; logsFile: string | null }, ProblemEmail>;
   export_archive_zip: Cmd<{ password: string; destPath: string }, ArchiveExport>;
   uninstall_app: Cmd<{ deleteData: boolean; password: string | null }, void>;
   check_update: Cmd<NoArgs, UpdateInfo | null>;

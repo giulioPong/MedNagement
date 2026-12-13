@@ -61,6 +61,7 @@ mod backup_config;
 mod restore;
 mod dental;
 mod trash_settings;
+mod support;
 mod ts_types;
 
 pub use dto::*;
@@ -72,6 +73,7 @@ pub use backup_config::*;
 pub use restore::*;
 pub use dental::*;
 pub use trash_settings::*;
+pub use support::*;
 use throttle::*;
 use util::*;
 

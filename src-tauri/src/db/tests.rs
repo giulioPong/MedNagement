@@ -733,7 +733,8 @@ fn audit_tampered_indica_la_riga() {
 #[test]
 fn audit_entries_filtra_per_data_e_actor_ha_default() {
     let d = db_with_audit();
-    let today: String = d.conn.query_row("SELECT strftime('%Y-%m-%d','now')", [], |r| r.get(0)).unwrap();
+    // il filtro usa la data locale (quella dello studio), non UTC: dopo mezzanotte sono diverse
+    let today: String = d.conn.query_row("SELECT strftime('%Y-%m-%d','now','localtime')", [], |r| r.get(0)).unwrap();
     assert_eq!(d.audit_entries(None, None).unwrap().len(), 4);
     assert_eq!(d.audit_entries(Some(&today), Some(&today)).unwrap().len(), 4);
     assert_eq!(d.audit_entries(Some("2100-01-01"), None).unwrap().len(), 0);

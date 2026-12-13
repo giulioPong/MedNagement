@@ -24,4 +24,8 @@ patientTab: PatientTab,
  * Blocco con Win+L, blocco dello schermo e sospensione (di serie sì). Se no, l'archivio
  * si chiude solo a mano, per inattività (se impostata) o allo spegnimento.
  */
-lockOnSessionEvents: boolean, };
+lockOnSessionEvents: boolean, 
+/**
+ * Email di chi fa assistenza, per "Segnala un problema". Vuota = non indicata.
+ */
+supportEmail: string, };

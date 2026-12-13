@@ -116,6 +116,25 @@ modificati fuori dal programma, oppure è stato ripristinato un backup incomplet
 lavorare, ma non ignorarlo: annota l'avviso e fai controllare l'archivio da chi vi assiste per
 l'informatica.
 
+### Il programma dà un errore o non funziona come dovrebbe
+
+Usa **Impostazioni → Assistenza → Segnala un problema** (oppure il pulsante "Segnala il problema"
+nella schermata d'errore):
+
+1. Scrivi cosa stavi facendo e cosa è successo. **Niente nomi né dati dei pazienti**: basta "aprendo
+   una radiografia dalla scheda, la finestra resta bianca".
+2. Lascia la spunta su **Salva i log**: è un file ZIP con gli errori dell'app, senza dati dei
+   pazienti. Si salva dove scegli tu (va bene la cartella Download).
+3. Premi **Prepara l'email**: si apre il programma di posta con l'email già scritta, compresa la
+   versione dell'app e di Windows. **Allega il file dei log** e invia.
+
+Se usate la posta nel browser (Gmail, Outlook sul web), il testo è già negli appunti: apri una
+nuova email, incollalo con Ctrl+V e allega i log. L'indirizzo a cui scrivere si indica una volta
+sola in Impostazioni → Assistenza.
+
+Se vuoi mandare uno **screenshot**, fallo con l'archivio bloccato (pulsante "Blocca archivio" in alto) o
+su una schermata senza pazienti aperti.
+
 ## 5. Aggiornamenti
 
 MedNagement controlla se c'è una versione nuova dopo lo sblocco. L'aggiornamento si installa solo
