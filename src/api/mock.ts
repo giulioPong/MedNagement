@@ -111,7 +111,7 @@ withPatient.add("d8");
 documents.find((d) => d.id === "d3")!.deletedAt = daysAgo(25);
 
 const prefs: Preferences = {
-  idleTimeoutMinutes: 15, fontScale: "normal", checkUpdatesOnStart: true, theme: "dark", studioName: "", patientTab: "overview", lockOnSessionEvents: true,
+  idleTimeoutMinutes: 15, fontScale: "normal", checkUpdatesOnStart: true, theme: "dark", studioName: "", patientTab: "overview", lockOnSessionEvents: true, supportEmail: "",
 };
 const dayIso = (n: number) => daysAgo(-n).slice(0, 10);
 const templates: PrintTemplates = { consent: null, privacy: null };
@@ -454,6 +454,10 @@ const handlers: MockHandlers = {
   set_preferences: async (a) => {
     const p = a.preferences;
     if (![5, 10, 15, 30, 0].includes(p.idleTimeoutMinutes)) fail("INVALID_INPUT", "Tempo di blocco non valido.");
+    p.supportEmail = p.supportEmail.trim().toLowerCase();
+    if (p.supportEmail && !/^[a-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(p.supportEmail)) {
+      fail("INVALID_INPUT", "L'email dell'assistenza non sembra valida: controlla di averla scritta tutta.");
+    }
     Object.assign(prefs, p);
     return { ...prefs };
   },
@@ -737,6 +741,12 @@ const handlers: MockHandlers = {
     await wait(300);
     return 12;
   },
+  problem_report: async (a) => mockProblemReport(a.description, a.logsFile),
+  open_problem_email: async (a) => {
+    const r = mockProblemReport(a.description, a.logsFile);
+    console.info("[simulazione] email a", r.to ?? "(nessuno)", r.subject);
+    return { complete: r.body.length < 1500 };
+  },
   open_document: async (a) => {
     const d = documents.find((x) => x.id === a.id && !x.deletedAt) ?? fail("NOT_FOUND", "Elemento non trovato.");
     return (d.mimeType === "application/pdf" ? fakePdf(d.originalFilename) : await fakeRadiograph(d.originalFilename));
@@ -745,7 +755,7 @@ const handlers: MockHandlers = {
 
 export async function mockInvoke<K extends Command>(cmd: K, a?: ArgsOf<K>): Promise<RetOf<K>> {
   await wait(cmd === "unlock" || cmd === "setup_vault" ? 450 : cmd === "export_patient_zip" ? 900 : 60);
-  if (!["status", "setup_vault", "unlock", "lock_vault", "recover_vault", "get_preferences", "read_license", "verify_backup", "restore_backup"].includes(cmd)) requireUnlocked();
+  if (!["status", "setup_vault", "unlock", "lock_vault", "recover_vault", "get_preferences", "read_license", "verify_backup", "restore_backup", "problem_report", "open_problem_email"].includes(cmd)) requireUnlocked();
   return handlers[cmd]((a ?? {}) as ArgsOf<K>);
 }
 
@@ -808,4 +818,15 @@ export async function mockListen<T>(event: string, handler: (payload: T) => void
   set.add(handler as (p: unknown) => void);
   listeners.set(event, set);
   return () => set.delete(handler as (p: unknown) => void);
+}
+
+/** Come `problem_texts` in Rust (`commands/support.rs`), con dati tecnici finti. */
+function mockProblemReport(description: string, logsFile: string | null) {
+  const what = description.trim() || "(da scrivere)";
+  const name = logsFile?.split(/[\\/]/).pop()?.trim();
+  const logs = name ? `Allego i log dell'app: ${name} (senza dati dei pazienti).` : "Non ho allegato i log dell'app.";
+  const body =
+    `Buongiorno,\nho un problema con MedNagement.\n\nCosa stavo facendo e cosa è successo:\n${what}\n\n${logs}\n\n` +
+    "—\nDati tecnici (senza dati dei pazienti)\nMedNagement 0.4.0 (simulazione), archivio versione 11\nWindows 11 (simulazione)\nWebView2 non nota\nData e ora: adesso\n";
+  return { to: prefs.supportEmail || null, subject: "MedNagement 0.4.0: segnalazione di un problema", body };
 }

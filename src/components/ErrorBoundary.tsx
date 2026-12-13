@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
-import { reportError } from "../errorReporting";
+import { reportError, scrub } from "../errorReporting";
+import { ReportProblemDialog } from "./ReportProblem";
 
 /**
  * Un errore di rendering non deve lasciare una finestra bianca: si mostra cosa è successo e
@@ -8,16 +9,24 @@ import { reportError } from "../errorReporting";
  */
 export class ErrorBoundary extends Component<
   { children: ReactNode; resetKey?: string; onReset?: () => void },
-  { error: Error | null; key?: string }
+  { error: Error | null; key?: string; reporting?: boolean }
 > {
-  state: { error: Error | null; key?: string } = { error: null, key: this.props.resetKey };
+  state: { error: Error | null; key?: string; reporting?: boolean } = {
+    error: null,
+    key: this.props.resetKey,
+  };
 
   static getDerivedStateFromError(error: Error) {
     return { error };
   }
 
-  static getDerivedStateFromProps(props: { resetKey?: string }, state: { error: Error | null; key?: string }) {
-    return props.resetKey !== state.key ? { error: null, key: props.resetKey } : null;
+  static getDerivedStateFromProps(
+    props: { resetKey?: string },
+    state: { error: Error | null; key?: string },
+  ) {
+    return props.resetKey !== state.key
+      ? { error: null, key: props.resetKey, reporting: false }
+      : null;
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
@@ -31,8 +40,9 @@ export class ErrorBoundary extends Component<
       <section className="crash" role="alert">
         <h1>Questa schermata non si è caricata</h1>
         <p>
-          Si è verificato un errore nell'interfaccia. I dati dell'archivio non sono stati toccati. Puoi riprovare o tornare
-          alla ricerca dei pazienti.
+          Si è verificato un errore nell'interfaccia. I dati dell'archivio non
+          sono stati toccati. Puoi riprovare o tornare alla ricerca dei
+          pazienti.
         </p>
         <p className="hint">Dettaglio tecnico: {this.state.error.message}</p>
         <div className="row">
@@ -46,7 +56,21 @@ export class ErrorBoundary extends Component<
           >
             {this.props.onReset ? "Torna alla ricerca" : "Riprova"}
           </button>
+          <button
+            type="button"
+            className="button"
+            onClick={() => this.setState({ reporting: true })}
+          >
+            Segnala il problema…
+          </button>
         </div>
+        {this.state.reporting && (
+          <ReportProblemDialog
+            // il messaggio dell'errore, ripulito come nei log: niente dati dei pazienti
+            initialText={`Si è aperta la schermata "Questa schermata non si è caricata" (${scrub(this.state.error.message, 300)}).\nStavo: `}
+            onClose={() => this.setState({ reporting: false })}
+          />
+        )}
       </section>
     );
   }

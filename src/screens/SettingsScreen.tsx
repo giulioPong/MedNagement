@@ -13,6 +13,7 @@ import { UninstallBlock } from "./settings/UninstallBlock";
 import { TemplatesBlock } from "./settings/TemplatesBlock";
 import { TrashSettingsBlock } from "./settings/TrashSettingsBlock";
 import { UpdatesBlock } from "./settings/UpdatesBlock";
+import { SupportBlock } from "./settings/SupportBlock";
 
 const MIN_CHARS = 10;
 
@@ -250,6 +251,7 @@ const SECTIONS: { id: string; label: string }[] = [
   { id: "templates-title", label: "Moduli da stampare" },
   { id: "audit-title", label: "Registro degli accessi" },
   { id: "updates-title", label: "Aggiornamenti" },
+  { id: "support-title", label: "Assistenza" },
   { id: "import-title", label: "Importa un archivio" },
   { id: "advanced-title", label: "Avanzate" },
   { id: "uninstall-title", label: "Disinstalla" },
@@ -296,6 +298,7 @@ export function SettingsScreen({ onOpenPatient, onImport }: { onOpenPatient: (id
           <TemplatesBlock />
           <AuditExport />
           <UpdatesBlock />
+          <SupportBlock />
           <ImportBlock onImport={onImport} />
           <details className="advanced settings-block">
             <summary>
