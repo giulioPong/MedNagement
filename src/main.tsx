@@ -21,6 +21,9 @@ installGlobalErrorReporting();
 // Dimensione del testo scelta nelle Impostazioni: vale anche per la schermata della password.
 void import("./preferences").then((m) => m.applySavedPreferences());
 
+// Demo pubblica (npm run build:demo): avviso fisso con la password dell'archivio simulato.
+if (__DEMO__) void import("./demoBanner").then((m) => m.showDemoBanner());
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <App />

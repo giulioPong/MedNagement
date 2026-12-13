@@ -46,12 +46,13 @@ In uno studio dentistico le radiografie finiscono spesso in cartelle sparse, i c
 
 ## Per lo studio
 
+- [Sito e demo nel browser](https://giulioPong.github.io/MedNagement/): presentazione per gli studi e prova dell'interfaccia con dati inventati.
 - [Guida per lo studio](docs/guida-studio.md): primo avvio, chiave di recupero, backup, cambio di computer, richieste dei pazienti.
 - [Scheda tecnica per il registro dei trattamenti](docs/privacy-scheda-tecnica.md): come il programma tratta e protegge i dati, da allegare al registro (art. 30 GDPR) e alla documentazione delle misure di sicurezza (art. 32).
 
 ## Sicurezza
 
-MedNagement tratta dati sanitari: la sicurezza non è un'aggiunta, è il modo in cui è costruito.
+MedNagement tratta dati sanitari: la sicurezza non è un'aggiunta, è il modo in cui è costruito. Gerarchia delle chiavi, formato dei file cifrati e modello delle minacce sono in [docs/sicurezza.md](docs/sicurezza.md).
 
 | Livello | Come |
 |---|---|

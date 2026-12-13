@@ -7,6 +7,9 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:demo": "tsc && vite build --mode demo",
+    "build:site": "npm run build:demo && node scripts/build-site.mjs",
+    "screenshots": "node scripts/screenshots.mjs",
     "preview": "vite preview",
     "test": "vitest run",
     "tauri": "tauri",
