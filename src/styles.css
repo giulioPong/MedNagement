@@ -613,7 +613,15 @@ input.search {
 }
 
 .patient-head .clinical-summary {
-  margin-top: 0.6rem;
+  margin-top: 0.75rem;
+  gap: 0.5rem;
+}
+
+/* nella scheda le etichette sono il colpo d'occhio: più grandi che nell'elenco */
+.patient-head .cs-item {
+  max-width: 36rem;
+  padding: 0.3rem 0.85rem;
+  font-size: 1rem;
 }
 
 .cs-item {
@@ -738,7 +746,9 @@ input.search {
 }
 
 .guardian-data {
-  margin-top: 1.25rem;
+  margin-top: 1.1rem;
+  padding-top: 1rem;
+  border-top: 2px solid var(--linea);
 }
 
 .guardian-data h3 {
@@ -752,7 +762,7 @@ input.search {
 
 .record-dates {
   max-width: none;
-  margin: 1rem 0 0;
+  margin: 0.9rem 0 0;
   color: var(--inchiostro-tenue);
   font-size: 0.9rem;
 }
@@ -890,29 +900,6 @@ input.search {
 .patient-sub {
   margin: 0;
   font-size: 1.15rem;
-  color: var(--inchiostro-tenue);
-}
-
-.facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem 2.5rem;
-  margin: 0;
-}
-
-.facts dt {
-  font-size: 0.85rem;
-  color: var(--inchiostro-tenue);
-}
-
-.facts dd {
-  margin: 0;
-  font-size: 1.1rem;
-  font-weight: 700;
-}
-
-.facts dd.unset {
-  font-weight: 400;
   color: var(--inchiostro-tenue);
 }
 
@@ -1557,10 +1544,11 @@ details.advanced[open] {
 }
 
 details.advanced .settings-block {
-  padding-left: 1.25rem;
+  padding: 0 0 0 1.25rem;
+  border: 0;
   border-left: 3px solid var(--linea);
-  border-bottom: 0;
-  margin-bottom: 0.5rem;
+  border-radius: 0;
+  margin: 1rem 0 0.5rem;
 }
 
 details.advanced .settings-block > :last-child {
@@ -2121,9 +2109,108 @@ dialog.import-running[open] {
 
 /* ───── impostazioni ───── */
 
+/* ogni argomento è un riquadro, come nella pagina iniziale */
 .settings-block {
-  padding-bottom: 1.5rem;
-  border-bottom: 2px solid var(--linea);
+  padding: 1.25rem 1.5rem;
+  margin-bottom: 1.25rem;
+  border: 1px solid var(--linea);
+  border-radius: var(--raggio);
+  background: var(--superficie);
+}
+
+.settings-block > h2:first-child,
+.settings-body > .settings-block > h2 {
+  margin-top: 0;
+}
+
+.settings-block > :last-child {
+  margin-bottom: 0;
+}
+
+.settings-block h2 {
+  scroll-margin-top: 1.5rem;
+}
+
+/* indice a lato, fermo mentre si scorre; nella finestra stretta va sopra, su più righe */
+.settings-layout {
+  display: grid;
+  grid-template-columns: 13.5rem minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.settings-nav {
+  position: sticky;
+  top: 1rem;
+}
+
+.settings-nav ul {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-nav button {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.45rem 0.8rem;
+  border: 0;
+  border-left: 3px solid var(--linea);
+  background: none;
+  color: var(--inchiostro-tenue);
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.settings-nav button:hover {
+  border-left-color: var(--sala);
+  background: var(--sala-velo);
+  color: var(--inchiostro);
+}
+
+@media (max-width: 900px) {
+  .settings-layout {
+    display: block;
+  }
+
+  .settings-nav {
+    position: static;
+    margin-bottom: 1.25rem;
+  }
+
+  .settings-nav ul {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .settings-nav button {
+    width: auto;
+    border: 2px solid var(--linea);
+    border-radius: 999px;
+    background: var(--superficie);
+    padding: 0.3rem 1rem;
+  }
+}
+
+.placeholders {
+  margin: 0 0 1rem;
+}
+
+.placeholders > summary {
+  min-height: 44px;
+  padding: 0.5rem 0;
+  color: var(--sala);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.placeholders .hint {
+  max-width: none;
 }
 
 .stack.narrow {
@@ -2221,14 +2308,14 @@ dialog.import-running[open] {
 }
 
 details.advanced {
-  margin-top: 1.5rem;
+  margin-top: 0;
 }
 
 details.advanced > summary {
   cursor: pointer;
   list-style: none;
   display: block;
-  padding: 0.75rem 0;
+  padding: 0;
 }
 
 details.advanced > summary .hint {
@@ -2577,49 +2664,182 @@ input.recovery-input {
   margin-bottom: 0.75rem;
 }
 
-.section-head h2,
-.personal h2 {
+.section-head h2 {
   margin: 0;
   font-size: 1.3rem;
 }
 
-.personal {
-  margin-bottom: 2rem;
+/* ───── panoramica della scheda: riquadri ───── */
+
+/* due colonne: a sinistra la parte clinica, a destra contatti e anagrafica */
+.overview-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 1.25rem;
+  align-items: start;
 }
 
-.personal h2 {
-  margin-bottom: 0.75rem;
+.overview-col {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  min-width: 0;
+}
+
+/* finestra stretta: una colonna sola, con prima anamnesi e contatti */
+@media (max-width: 900px) {
+  .overview-grid {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .overview-col {
+    display: contents;
+  }
+
+  .overview-grid .anamnesis { order: 1; }
+  .overview-grid .overview-contacts { order: 2; }
+  .overview-grid .privacy-panel { order: 3; }
+  .overview-grid .personal { order: 4; }
+}
+
+.panel-title {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  margin: 0 0 0.9rem;
+  font-size: 1.25rem;
+}
+
+.section-head .panel-title {
+  margin: 0;
+}
+
+.panel-icon {
+  display: grid;
+  place-items: center;
+  width: 2.3rem;
+  height: 2.3rem;
+  flex: none;
+  border-radius: 50%;
+  background: var(--sala-velo);
+  color: var(--sala);
+}
+
+.panel-icon .icon {
+  width: 1.3rem;
+  height: 1.3rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* righe "etichetta → valore", allineate a sinistra: l'occhio non deve attraversare lo schermo */
+.info-rows {
+  margin: 0;
+}
+
+.info-rows > div {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  gap: 0.25rem 1rem;
+  align-items: baseline;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--linea);
+}
+
+.info-rows > div:first-child {
+  padding-top: 0;
+}
+
+.info-rows > div:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.info-rows dt {
+  color: var(--inchiostro-tenue);
+}
+
+.info-rows dd {
+  margin: 0;
+  min-width: 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+  overflow-wrap: break-word;
+}
+
+.info-rows dd.unset {
+  font-size: 1rem;
+  font-weight: 400;
+  color: var(--inchiostro-tenue);
+}
+
+/* riquadro stretto (o testo grande): l'etichetta va sopra il valore, che resta su una riga */
+@container (max-width: 24rem) {
+  .info-rows > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.overview-grid .panel {
+  container-type: inline-size;
+  padding: 1.25rem 1.4rem;
 }
 
 /* ───── anamnesi ───── */
 
 .anamnesis-view {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
-  gap: 0.75rem;
+  display: flex;
+  flex-direction: column;
   margin: 0;
 }
 
 .an-item {
-  padding: 0.75rem 1rem;
-  background: var(--superficie);
-  border: 1px solid var(--linea);
-  border-radius: var(--raggio-piccolo);
+  padding: 0.7rem 0;
+  border-bottom: 1px solid var(--linea);
 }
 
+.an-item:first-child {
+  padding-top: 0;
+}
+
+.an-item:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+/* allergie indicate: in rosso, staccate dalle altre righe */
 .an-item.an-alert {
-  border-color: var(--allarme);
+  margin-bottom: 0.7rem;
+  padding: 0.7rem 1rem;
+  border: 0;
+  border-left: 4px solid var(--allarme);
+  border-radius: var(--raggio-piccolo);
   background: var(--allarme-velo);
 }
 
+.an-item.an-alert dt,
+.an-item.an-alert dd {
+  color: var(--allarme);
+}
+
+.an-item.an-alert dd {
+  font-weight: 700;
+}
+
 .an-item dt {
-  font-size: 0.9rem;
+  font-size: 0.95rem;
   font-weight: 700;
   color: var(--inchiostro-tenue);
 }
 
 .an-item dd {
-  margin: 0.25rem 0 0;
+  margin: 0.2rem 0 0;
+  font-size: 1.05rem;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -3114,7 +3334,7 @@ input.recovery-input {
 /* ───── disinstallazione (in fondo alle Impostazioni) ───── */
 
 .uninstall {
-  margin-top: 2.5rem;
+  margin-top: 0;
 }
 
 .uninstall-form {
@@ -3589,15 +3809,30 @@ input.recovery-input {
 }
 
 .privacy-panel {
-  margin-top: 2rem;
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
 }
 
 .privacy-panel .status-badge,
-.privacy-panel .callout {
+.privacy-panel .callout,
+.privacy-panel .panel-title {
   margin: 0;
+}
+
+.privacy-panel .status-badge {
+  display: block;
+}
+
+/* le due azioni principali, larghe uguali: affiancate o una sopra l'altra, mai sfalsate */
+.privacy-panel > .row:not(.privacy-more) > .button {
+  flex: 1 1 14rem;
+}
+
+/* azioni di rado usate: più piccole, sotto quelle principali */
+.privacy-panel .privacy-more {
+  gap: 0.25rem;
+  margin: -0.25rem 0 0 -0.6rem;
 }
 
 .privacy-date {

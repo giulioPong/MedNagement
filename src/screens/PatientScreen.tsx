@@ -17,7 +17,7 @@ import { PrintMenu } from "../components/PrintMenu";
 import { confirmDiscard, hasUnsavedChanges } from "../unsaved";
 import { ErrorCallout } from "../components/ErrorCallout";
 import { DocumentsTab, type DocFilter } from "./patient/DocumentsTab";
-import { FeedbackCallout, PersonalData } from "./patient/PatientParts";
+import { ContactData, FeedbackCallout, PersonalData } from "./patient/PatientParts";
 import { pendingKey, usePatientActions } from "./patient/usePatientActions";
 
 const TABS: { id: PatientTab; label: string }[] = [
@@ -29,7 +29,8 @@ const TABS: { id: PatientTab; label: string }[] = [
 
 /**
  * Scheda del paziente: intestazione fissa (nome, azioni, allergie) e quattro tab: Panoramica
- * (dati, anamnesi, informativa privacy), Odontogramma, Diario clinico (visite) e Documenti.
+ * (riquadri di anamnesi, informativa privacy, contatti e dati anagrafici), Odontogramma, Diario
+ * clinico (visite) e Documenti.
  * Si riapre sull'ultima tab usata. "Stampa" prepara scheda e moduli da firmare.
  * Aprirla registra VIEW_PATIENT (una volta ogni 5 minuti per paziente, lo decide Rust).
  */
@@ -191,22 +192,29 @@ export function PatientScreen(props: {
 
       {tab === "overview" && (
         <div className="tab-panel" role="tabpanel" id="panel-overview" aria-labelledby="tab-overview">
-          <PersonalData patient={patient} />
-          <AnamnesisPanel
-            patientId={patient.id}
-            value={patient.anamnesis}
-            readOnly={patient.inTrash}
-            onSaved={(a) => p.setPatient((x) => (x ? { ...x, anamnesis: a } : x))}
-          />
-          <PrivacyPanel
-            patient={patient}
-            docs={docs}
-            readOnly={patient.inTrash}
-            onChanged={(privacy) => p.setPatient((x) => (x ? { ...x, privacy } : x))}
-            onPrint={() => void p.startPrint("privacy")}
-            onUploadSigned={() => void p.uploadSigned("privacy")}
-            onOpenDocument={(d) => openViewer([d], 0)}
-          />
+          <div className="overview-grid">
+            <div className="overview-col">
+              <AnamnesisPanel
+                patientId={patient.id}
+                value={patient.anamnesis}
+                readOnly={patient.inTrash}
+                onSaved={(a) => p.setPatient((x) => (x ? { ...x, anamnesis: a } : x))}
+              />
+              <PrivacyPanel
+                patient={patient}
+                docs={docs}
+                readOnly={patient.inTrash}
+                onChanged={(privacy) => p.setPatient((x) => (x ? { ...x, privacy } : x))}
+                onPrint={() => void p.startPrint("privacy")}
+                onUploadSigned={() => void p.uploadSigned("privacy")}
+                onOpenDocument={(d) => openViewer([d], 0)}
+              />
+            </div>
+            <div className="overview-col">
+              <ContactData patient={patient} />
+              <PersonalData patient={patient} />
+            </div>
+          </div>
         </div>
       )}
 
