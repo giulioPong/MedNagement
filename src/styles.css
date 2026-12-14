@@ -468,7 +468,8 @@ main.content:focus {
    (--hidden, animazione legata allo scorrimento); avvicinando il mouse al bordo alto, o passando
    col Tab sui suoi pulsanti, scende di nuovo (--peek, con transizione) e risale quando il mouse
    si allontana. Senza mouse o senza animazioni legate allo scorrimento resta com'era, in cima
-   alla pagina; con "meno movimento" compare e scompare senza scivolare. */
+   alla pagina. Scivola anche con "meno movimento" attivo in Windows: è una scelta voluta, il
+   movimento è breve e solo verticale. */
 @property --hidden { syntax: "<number>"; inherits: true; initial-value: 0; }
 @property --peek { syntax: "<number>"; inherits: true; initial-value: 0; }
 @keyframes topbar-hide { from { --hidden: 0; } to { --hidden: 1; } }
@@ -493,7 +494,6 @@ main.content:focus {
     .topbar:hover,
     .topbar:focus-within { --peek: 1; }
   }
-  @media (prefers-reduced-motion: reduce) { .topbar { transition: none; } }
 }
 
 .brand {
