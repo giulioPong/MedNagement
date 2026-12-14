@@ -22,7 +22,9 @@ export default defineConfig({
     trace: "retain-on-failure",
   },
   webServer: {
-    command: `npx vite --port ${PORT} --strictPort`,
+    // --bypass-lock: Vite 8 rifiuta un secondo server di sviluppo nello stesso progetto, e
+    // spesso `npm run tauri dev` è già aperto sulla 1420. Questo usa una porta sua.
+    command: `npx vite --port ${PORT} --strictPort --bypass-lock`,
     url: `http://localhost:${PORT}`,
     reuseExistingServer: false,
     timeout: 60_000,

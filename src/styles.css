@@ -4005,3 +4005,120 @@ input.recovery-input {
   }
 }
 
+/* ───── animazioni ─────
+   Brevi (sotto un quarto di secondo, i grafici poco di più) e solo a schermo: rendono i
+   passaggi più morbidi senza mai far aspettare. Restano attive anche con "meno movimento" di
+   Windows, come la barra in alto; lì però le entrate più ampie (riquadri della pagina iniziale e
+   barre dei grafici) diventano una semplice dissolvenza. Le entrate usano `backwards`: finita
+   l'animazione non resta nessun transform, che cambierebbe il posizionamento dei figli. */
+@keyframes fade-in { from { opacity: 0; } }
+@keyframes screen-in { from { opacity: 0; transform: translateY(6px); } }
+@keyframes dialog-in { from { opacity: 0; transform: translateY(8px) scale(0.97); } }
+@keyframes notice-in { from { opacity: 0; transform: translateY(-8px); } }
+@keyframes rise-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes bar-grow { from { transform: scaleY(0); } }
+
+@media screen {
+  :root {
+    --morbido: cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+
+  /* cambio di schermata */
+  .screen {
+    animation: screen-in 0.22s var(--morbido) backwards;
+  }
+
+  /* finestre e conferme: compaiono con un piccolo zoom, lo sfondo si scurisce piano */
+  .dialog[open] {
+    animation: dialog-in 0.2s var(--morbido) backwards;
+  }
+  dialog[open]::backdrop {
+    animation: fade-in 0.2s ease-out backwards;
+  }
+  dialog.viewer[open],
+  dialog.import-running[open] {
+    animation: fade-in 0.18s ease-out backwards;
+  }
+
+  /* pulsanti, voci di menu, schede e righe dei risultati: colori che cambiano senza scatti */
+  .button,
+  .nav-link,
+  .patient-tab,
+  .result {
+    transition:
+      background-color 0.15s ease,
+      border-color 0.15s ease,
+      color 0.15s ease,
+      transform 0.1s ease;
+  }
+  .button:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  /* avvisi e messaggi dopo un'azione: scendono dall'alto */
+  .notices > li,
+  .callout[role="status"],
+  .callout[role="alert"] {
+    animation: notice-in 0.25s var(--morbido) backwards;
+  }
+
+  /* pagina iniziale: i numeri arrivano uno dopo l'altro, le barre crescono dal basso */
+  .figures > li {
+    animation: rise-in 0.35s var(--morbido) backwards;
+  }
+  .figures > li:nth-child(2) { animation-delay: 0.05s; }
+  .figures > li:nth-child(3) { animation-delay: 0.1s; }
+  .figures > li:nth-child(4) { animation-delay: 0.15s; }
+  .bar {
+    transform-origin: bottom;
+    animation: bar-grow 0.6s var(--morbido) backwards;
+  }
+  .bar-col:nth-child(n + 4) .bar { animation-delay: 0.06s; }
+  .bar-col:nth-child(n + 7) .bar { animation-delay: 0.12s; }
+  .bar-col:nth-child(n + 10) .bar { animation-delay: 0.18s; }
+
+  /* scheda del paziente: la sezione nuova entra in dissolvenza */
+  .tab-panel {
+    animation: fade-in 0.18s ease-out backwards;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .figures > li,
+    .bar {
+      animation-name: fade-in;
+    }
+  }
+}
+
+/* La riga sotto la voce attiva (menu in alto e sezioni della scheda) si allarga dal centro.
+   Non con i colori a contrasto elevato di Windows, dove lo sfondo della riga sparirebbe: lì
+   resta il bordo di sempre. */
+@media screen and (forced-colors: none) {
+  .nav-link,
+  .patient-tab {
+    position: relative;
+  }
+  .nav-link[aria-current="page"],
+  .patient-tab.on {
+    border-bottom-color: transparent;
+  }
+  .nav-link::after,
+  .patient-tab::after {
+    content: "";
+    position: absolute;
+    inset: auto 0.5rem -3px;
+    height: 3px;
+    border-radius: 3px 3px 0 0;
+    background: var(--sala);
+    transform: scaleX(0);
+    transition: transform 0.25s var(--morbido);
+  }
+  .patient-tab::after {
+    bottom: -4px;
+    height: 4px;
+  }
+  .nav-link[aria-current="page"]::after,
+  .patient-tab.on::after {
+    transform: scaleX(1);
+  }
+}
