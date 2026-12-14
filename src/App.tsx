@@ -184,7 +184,10 @@ function UnlockedApp() {
       <main className="content" id="contenuto" tabIndex={-1} ref={mainRef}>
         <Notices />
         <ErrorBoundary resetKey={screenKey} onReset={() => setView({ kind: "stats" })}>
-          {content}
+          {/* la chiave rimonta il contenitore a ogni schermata nuova: così parte la sua entrata */}
+          <div className="screen" key={screenKey}>
+            {content}
+          </div>
         </ErrorBoundary>
       </main>
       {pendingRecoveryKey && <RecoveryKeyDialog recoveryKey={pendingRecoveryKey} onConfirm={confirmRecoveryKey} />}
