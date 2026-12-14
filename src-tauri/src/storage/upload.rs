@@ -40,12 +40,7 @@ impl Storage {
         }
         let _guard = self.read_lock();
         let id = new_uuid();
-        let info = match self.store_encrypted(keys, &id, source) {
-            Ok(i) => i,
-            // store_encrypted ripulisce da sé il proprio .part; un eventuale .enc già
-            // rinominato resta come orfano (innocuo) e non si cancella qui.
-            Err(e) => return Err(e),
-        };
+        let info = self.store_encrypted(keys, &id, source)?;
         let res = db.add_document(&NewDocument {
             id: &id,
             patient_id: req.patient_id,

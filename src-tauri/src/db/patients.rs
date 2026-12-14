@@ -26,17 +26,17 @@ impl Db {
             return Err(DbError::InvalidInput("nome e cognome obbligatori"));
         }
         let cf = normalize_fiscal_code(fiscal_code);
-        if let Some(cf) = &cf {
-            if cf.len() != 16 || !cf.chars().all(|c| c.is_ascii_alphanumeric()) {
-                return Err(DbError::InvalidInput("codice fiscale non valido"));
-            }
+        if let Some(cf) = &cf
+            && (cf.len() != 16 || !cf.chars().all(|c| c.is_ascii_alphanumeric()))
+        {
+            return Err(DbError::InvalidInput("codice fiscale non valido"));
         }
         self.tx(|c| {
             check_birth_date(c, birth)?;
-            if let Some(cf) = &cf {
-                if let Some(existing_id) = active_patient_by_cf(c, cf, None)? {
-                    return Err(DbError::DuplicateFiscalCode { existing_id });
-                }
+            if let Some(cf) = &cf
+                && let Some(existing_id) = active_patient_by_cf(c, cf, None)?
+            {
+                return Err(DbError::DuplicateFiscalCode { existing_id });
             }
             let id = new_uuid();
             c.execute(
@@ -103,10 +103,10 @@ impl Db {
             let cleared = clear_fiscal_code && cf.is_some();
             if cleared {
                 c.execute("UPDATE patients SET fiscal_code = NULL WHERE id = ?1", params![id])?;
-            } else if let Some(cf) = cf {
-                if let Some(existing_id) = active_patient_by_cf(c, &cf, Some(id))? {
-                    return Err(DbError::DuplicateFiscalCode { existing_id });
-                }
+            } else if let Some(cf) = cf
+                && let Some(existing_id) = active_patient_by_cf(c, &cf, Some(id))?
+            {
+                return Err(DbError::DuplicateFiscalCode { existing_id });
             }
             let n = c.execute(
                 "UPDATE documents SET deleted_at = NULL, trashed_with_patient = 0
@@ -138,10 +138,10 @@ impl Db {
                 Some(None) => {}
             }
             check_birth_date(c, birth)?;
-            if let Some(cf) = &cf {
-                if let Some(existing_id) = active_patient_by_cf(c, cf, Some(id))? {
-                    return Err(DbError::DuplicateFiscalCode { existing_id });
-                }
+            if let Some(cf) = &cf
+                && let Some(existing_id) = active_patient_by_cf(c, cf, Some(id))?
+            {
+                return Err(DbError::DuplicateFiscalCode { existing_id });
             }
             c.execute(
                 "UPDATE patients SET first_name = ?1, last_name = ?2, birth_date = ?3, fiscal_code = ?4,
@@ -196,18 +196,18 @@ impl Db {
         }
         let mut args: Vec<Value> = Vec::new();
         let mut sql = String::from("SELECT p.id, p.first_name, p.last_name, p.birth_date ");
-        let order;
-        if long.is_empty() {
+        
+        let order = if long.is_empty() {
             sql.push_str("FROM patients p WHERE p.deleted_at IS NULL");
-            order = "ORDER BY p.last_name COLLATE NOCASE, p.first_name COLLATE NOCASE";
+            "ORDER BY p.last_name COLLATE NOCASE, p.first_name COLLATE NOCASE"
         } else {
             sql.push_str(
                 "FROM patients_fts JOIN patients p ON p.rowid = patients_fts.rowid
                  WHERE patients_fts MATCH ? AND p.deleted_at IS NULL",
             );
             args.push(Value::Text(long.join(" ")));
-            order = "ORDER BY rank";
-        }
+            "ORDER BY rank"
+        };
         for t in &short {
             sql.push_str(" AND (p.last_name LIKE ? OR p.first_name LIKE ?)");
             let pat = format!("{t}%");
@@ -535,10 +535,10 @@ pub fn normalize_guardian(g: Option<GuardianFields>) -> Result<Option<Guardian>>
     if !GUARDIAN_ROLES.contains(&role.as_str()) {
         return Err(DbError::InvalidInput("ruolo del genitore o tutore non valido"));
     }
-    if let Some(cf) = &cf {
-        if cf.len() != 16 || !cf.chars().all(|c| c.is_ascii_alphanumeric()) {
-            return Err(DbError::InvalidInput("codice fiscale del genitore o tutore non valido"));
-        }
+    if let Some(cf) = &cf
+        && (cf.len() != 16 || !cf.chars().all(|c| c.is_ascii_alphanumeric()))
+    {
+        return Err(DbError::InvalidInput("codice fiscale del genitore o tutore non valido"));
     }
     Ok(Some(Guardian { role, name, fiscal_code: cf, phone, email }))
 }

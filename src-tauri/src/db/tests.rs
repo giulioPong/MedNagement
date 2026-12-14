@@ -471,16 +471,16 @@ fn modifica_paziente_e_lettura_documenti() {
     let d2 = doc(&d, &a, "Endorale");
     d.soft_delete_document(&d2).unwrap();
     assert_eq!(d.get_document(&d1).unwrap().size_bytes, 1234);
-    assert_eq!(d.get_document(&d2).unwrap().deleted_at.is_some(), true);
+    assert!(d.get_document(&d2).unwrap().deleted_at.is_some());
     assert!(matches!(d.get_document(&new_uuid()), Err(DbError::NotFound)));
     assert_eq!(d.list_documents(&a, None).unwrap().len(), 1);
     assert_eq!(d.list_documents(&a, Some("Endorale")).unwrap().len(), 0);
     assert_eq!(d.list_documents(&a, Some("Panoramica")).unwrap().len(), 1);
     assert_eq!(d.all_documents().unwrap().len(), 2);
-    assert_eq!(d.patient_active(&a).unwrap(), true);
-    assert_eq!(d.patient_active(&b).unwrap(), false);
+    assert!(d.patient_active(&a).unwrap());
+    assert!(!d.patient_active(&b).unwrap());
     assert!(matches!(d.patient_active(&new_uuid()), Err(DbError::NotFound)));
-    assert_eq!(d.verify_audit_chain(None).unwrap() > 0, true);
+    assert!(d.verify_audit_chain(None).unwrap() > 0);
 }
 
 #[test]

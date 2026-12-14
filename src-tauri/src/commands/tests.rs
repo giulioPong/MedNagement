@@ -126,7 +126,7 @@ fn blocco_per_inattivita_con_e_senza_watcher() {
 
     c.unlock(PW).unwrap();
     std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(c.status().unlocked, false); // anche status() chiude la sessione scaduta
+    assert!(!c.status().unlocked); // anche status() chiude la sessione scaduta
     assert!(c.lock_session().is_none());
     fs::remove_dir_all(dir).ok();
 }
@@ -1080,7 +1080,7 @@ fn eliminazione_manuale_dal_cestino_con_password() {
     assert!(!enc(&ids[0]).exists() && enc(&ids[1]).exists());
 
     // la scheda di un paziente si porta via i suoi documenti
-    let r = c.purge_trash(Some(PW), &[], &[b.clone()]).unwrap();
+    let r = c.purge_trash(Some(PW), &[], std::slice::from_ref(&b)).unwrap();
     assert_eq!((r.documents, r.patients), (2, 1));
     assert!(!enc(&ids[2]).exists() && !enc(&ids[3]).exists());
     assert_eq!(code(c.get_patient(&b)), ErrorCode::NotFound);
@@ -1559,7 +1559,7 @@ fn note_veloci_aggiunta_modifica_eliminazione() {
     assert_eq!(c.list_notes(&a).unwrap().len(), 1);
     assert_eq!(code(c.add_note(&a, &note("no"))), ErrorCode::PatientInTrash);
     assert_eq!(code(c.update_note(&n1.id, &note("no"))), ErrorCode::PatientInTrash);
-    c.purge_trash(Some(PW), &[], &[a.clone()]).unwrap();
+    c.purge_trash(Some(PW), &[], std::slice::from_ref(&a)).unwrap();
     let left: i64 = c
         .with_db(|db| Ok(db.conn().query_row("SELECT count(*) FROM patient_notes", [], |r| r.get(0)).unwrap()))
         .unwrap();
@@ -1770,7 +1770,7 @@ fn elenco_aperte_di_recente_senza_leggere_il_registro() {
     assert_eq!(ids(&c), vec![a.clone(), b.clone()]);
     // eliminata definitivamente: sparisce anche la sua ultima apertura
     c.delete_patient(&a).unwrap();
-    c.purge_trash(Some(PW), &[], &[a.clone()]).unwrap();
+    c.purge_trash(Some(PW), &[], std::slice::from_ref(&a)).unwrap();
     let left: i64 = c
         .with_db(|db| Ok(db.conn().query_row("SELECT count(*) FROM patient_opened", [], |r| r.get(0)).unwrap()))
         .unwrap();
@@ -2067,7 +2067,7 @@ fn cestino_senza_password_e_svuotamento_automatico() {
     // cambiare le impostazioni chiede sempre la password; solo le scelte offerte
     assert_eq!(code(c.set_trash_settings("sbagliata!!", Some(90), false)), ErrorCode::WrongPassword);
     assert_eq!(code(c.set_trash_settings(PW, Some(7), true)), ErrorCode::InvalidInput);
-    assert_eq!(c.trash_settings().unwrap().require_password, true, "nulla cambiato");
+    assert!(c.trash_settings().unwrap().require_password, "nulla cambiato");
 
     // senza password: si elimina con la sola conferma
     c.set_trash_settings(PW, None, false).unwrap();

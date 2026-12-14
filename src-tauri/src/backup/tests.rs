@@ -549,7 +549,7 @@ fn i_documenti_eliminati_lasciano_il_backup_con_lo_storico() {
     c.unlock(PW).unwrap();
     let id = c.list_documents(&pid, None).unwrap()[0].id.clone();
     c.delete_document(&id).unwrap();
-    c.purge_trash(Some(PW), &[id.clone()], &[]).unwrap();
+    c.purge_trash(Some(PW), std::slice::from_ref(&id), &[]).unwrap();
     c.lock().unwrap();
     drop(c);
 
@@ -692,7 +692,7 @@ fn con_l_app_aperta_un_documento_eliminato_lascia_il_backup_un_giro_dopo() {
     let before = fs::read(&snap).unwrap();
     let id = c.list_documents(&pid, None).unwrap()[0].id.clone();
     c.delete_document(&id).unwrap();
-    c.purge_trash(Some(PW), &[id.clone()], &[]).unwrap();
+    c.purge_trash(Some(PW), std::slice::from_ref(&id), &[]).unwrap();
     assert_ne!(fs::read(&snap).unwrap(), before, "snapshot riscritto dopo l'eliminazione definitiva");
 
     // primo giro ad app aperta: il file resta nel backup, annotato per il giro dopo

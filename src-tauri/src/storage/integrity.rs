@@ -183,7 +183,7 @@ impl Storage {
                 let take = data.len().min(512 - self.0.len());
                 self.0.extend_from_slice(&data[..take]);
                 if self.0.len() >= 512 {
-                    return Err(io::Error::new(io::ErrorKind::Other, "basta così"));
+                    return Err(io::Error::other("basta così"));
                 }
                 Ok(data.len())
             }

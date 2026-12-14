@@ -66,15 +66,15 @@ fn install_panic_hook() {
         let location = info.location().map(|l| format!("{}:{}", l.file(), l.line())).unwrap_or_else(|| "?".into());
         let thread = std::thread::current().name().unwrap_or("senza nome").to_string();
         tracing::error!(%location, %thread, "panic");
-        if let Some(path) = CRASH_PATH.get() {
-            if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
-                let secs = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map(|d| d.as_secs())
-                    .unwrap_or(0);
-                let _ = writeln!(f, "unix={secs} panic thread={thread} at {location}");
-                let _ = f.sync_all();
-            }
+        if let Some(path) = CRASH_PATH.get()
+            && let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path)
+        {
+            let secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let _ = writeln!(f, "unix={secs} panic thread={thread} at {location}");
+            let _ = f.sync_all();
         }
         if cfg!(debug_assertions) {
             default(info); // in sviluppo il messaggio completo serve, e resta sulla console

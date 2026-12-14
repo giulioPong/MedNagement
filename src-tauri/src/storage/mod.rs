@@ -125,10 +125,10 @@ impl Storage {
             if !entry.file_type()?.is_file() {
                 continue;
             }
-            if let Some(name) = entry.file_name().to_str() {
-                if is_enc_name(name) {
-                    ids.push(name[..36].to_string());
-                }
+            if let Some(name) = entry.file_name().to_str()
+                && is_enc_name(name)
+            {
+                ids.push(name[..36].to_string());
             }
         }
         ids.sort();

@@ -44,7 +44,7 @@ struct FailingReader(usize);
 impl Read for FailingReader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if self.0 == 0 {
-            return Err(io::Error::new(io::ErrorKind::Other, "disco USB scollegato"));
+            return Err(io::Error::other("disco USB scollegato"));
         }
         let n = buf.len().min(self.0).min(1000);
         buf[..n].fill(7);

@@ -30,12 +30,12 @@ pub(super) fn check_plain_dest(data_dir: &Path, dest: &Path) -> Res<()> {
         _ => PathBuf::from("."),
     };
     let parent_canon = fs::canonicalize(&parent).map_err(|_| CommandError::invalid("La cartella di destinazione non esiste."))?;
-    if let Ok(data) = fs::canonicalize(data_dir) {
-        if parent_canon.starts_with(&data) {
-            return Err(CommandError::invalid(
-                "Scegli una cartella fuori da quella dei dati di MedNagement: un file in chiaro lì finirebbe nei backup.",
-            ));
-        }
+    if let Ok(data) = fs::canonicalize(data_dir)
+        && parent_canon.starts_with(&data)
+    {
+        return Err(CommandError::invalid(
+            "Scegli una cartella fuori da quella dei dati di MedNagement: un file in chiaro lì finirebbe nei backup.",
+        ));
     }
     if inside_backup_folder(&parent_canon) {
         return Err(CommandError::invalid(

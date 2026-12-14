@@ -181,10 +181,10 @@ impl AppCore {
         }
         check_len(filename, 200)?;
         let mut filename = filename.to_string();
-        if !filename.contains('.') {
-            if let Some(ext) = self.storage.quarantined_head(&keys, name)?.as_deref().and_then(crate::preview::sniff_ext) {
-                filename = format!("{filename}.{ext}");
-            }
+        if !filename.contains('.')
+            && let Some(ext) = self.storage.quarantined_head(&keys, name)?.as_deref().and_then(crate::preview::sniff_ext)
+        {
+            filename = format!("{filename}.{ext}");
         }
         let mime = mime_for(&filename);
         let db = self.heavy_db(&keys)?;

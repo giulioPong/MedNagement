@@ -11,6 +11,15 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
   un'email all'assistenza con la descrizione, la versione dell'app e di Windows, e salva i log da
   allegare, senza dati dei pazienti. Non parte nulla da solo: l'email la manda chi la scrive.
   Le segnalazioni arrivano sempre all'assistenza di MedNagement: l'indirizzo non si cambia.
+- Nella scheda del paziente, sotto il nome, compare anche il numero di visite registrate.
+
+**Correzioni**
+- Nella demo online le finestre per salvare e scegliere i file non si bloccano più nei browser
+  che non permettono `prompt()`.
+
+**Sotto il cofano**
+- Tauri 2.13 (con la WebView `wry` 0.58) e Playwright 1.66.
+- Codice Rust ripulito da tutti gli avvisi di `clippy`.
 
 ## 0.4.0
 
