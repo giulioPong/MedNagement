@@ -16,10 +16,10 @@ name = "mednagement_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { version = "2.8", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2.13", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 aes-gcm = { version = "0.10", features = ["stream", "zeroize"] }
@@ -32,8 +32,8 @@ zeroize = "1"
 rand = "0.8"
 rusqlite = { version = "0.32", features = ["bundled-sqlcipher-vendored-openssl", "backup"] }
 zip = { version = "9", default-features = false, features = ["deflate"] }
-tauri-plugin-dialog = "2"
-tauri-plugin-updater = "2"
+tauri-plugin-dialog = "2.9"
+tauri-plugin-updater = "2.14"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt", "std"] }
 tracing-appender = "0.2"
