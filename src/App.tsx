@@ -74,6 +74,12 @@ function UnlockedApp() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+  // Ogni schermata nuova parte dall'alto: con la barra a scomparsa si può cambiare sezione anche
+  // a metà pagina, e la schermata nuova non deve aprirsi alla stessa altezza della precedente.
+  const screenKey = view.kind === "patient" ? `patient-${view.id}` : view.kind;
+  useEffect(() => {
+    document.documentElement.scrollTop = 0;
+  }, [screenKey]);
   const openPatient = (id: string) => navigate({ kind: "patient", id });
   /** Dopo il salvataggio del modulo: niente domanda, le modifiche sono salvate. */
   const showSaved = (id: string) => setView({ kind: "patient", id });
@@ -145,6 +151,7 @@ function UnlockedApp() {
       >
         Salta al contenuto
       </a>
+      <div className="peek-zone" aria-hidden="true" />
       <header className="topbar">
         <button
           type="button"
@@ -176,7 +183,7 @@ function UnlockedApp() {
       <AuditBanner />
       <main className="content" id="contenuto" tabIndex={-1} ref={mainRef}>
         <Notices />
-        <ErrorBoundary resetKey={view.kind === "patient" ? `patient-${view.id}` : view.kind} onReset={() => setView({ kind: "stats" })}>
+        <ErrorBoundary resetKey={screenKey} onReset={() => setView({ kind: "stats" })}>
           {content}
         </ErrorBoundary>
       </main>

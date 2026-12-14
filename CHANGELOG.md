@@ -12,6 +12,8 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
   allegare, senza dati dei pazienti. Non parte nulla da solo: l'email la manda chi la scrive.
   Le segnalazioni arrivano sempre all'assistenza di MedNagement: l'indirizzo non si cambia.
 - Nella scheda del paziente, sotto il nome, compare anche il numero di visite registrate.
+- La barra in alto si nasconde scorrendo la pagina verso il basso e riappare avvicinando il
+  mouse al bordo superiore della finestra. Cambiando sezione la pagina nuova parte dall'alto.
 
 **Correzioni**
 - Nella demo online le finestre per salvare e scegliere i file non si bloccano più nei browser

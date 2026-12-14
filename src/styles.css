@@ -464,6 +464,38 @@ main.content:focus {
   border-bottom: 2px solid var(--linea);
 }
 
+/* Barra a scomparsa, come nel sito. Scorrendo verso il basso la barra sale fuori dalla finestra
+   (--hidden, animazione legata allo scorrimento); avvicinando il mouse al bordo alto, o passando
+   col Tab sui suoi pulsanti, scende di nuovo (--peek, con transizione) e risale quando il mouse
+   si allontana. Senza mouse o senza animazioni legate allo scorrimento resta com'era, in cima
+   alla pagina; con "meno movimento" compare e scompare senza scivolare. */
+@property --hidden { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --peek { syntax: "<number>"; inherits: true; initial-value: 0; }
+@keyframes topbar-hide { from { --hidden: 0; } to { --hidden: 1; } }
+.peek-zone { display: none; }
+
+@media screen and (hover: hover) and (pointer: fine) {
+  @supports (animation-timeline: scroll()) {
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      animation: topbar-hide linear both;
+      animation-timeline: scroll(root);
+      animation-range: 80px 160px;
+      transform: translateY(calc(-100% * var(--hidden) * (1 - var(--peek))));
+      box-shadow: 0 10px 28px rgba(0, 0, 0, calc(0.22 * var(--peek) * var(--hidden)));
+      transition: --peek 0.55s cubic-bezier(0.32, 0.72, 0, 1);
+    }
+    /* sotto la barra: quando è visibile la copre, quando è salita resta in cima alla finestra */
+    .peek-zone { display: block; position: fixed; inset: 0 0 auto; height: 28px; z-index: 9; }
+    body:has(.peek-zone:hover) .topbar,
+    .topbar:hover,
+    .topbar:focus-within { --peek: 1; }
+  }
+  @media (prefers-reduced-motion: reduce) { .topbar { transition: none; } }
+}
+
 .brand {
   display: flex;
   flex-direction: column;
