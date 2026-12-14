@@ -129,8 +129,7 @@ nella schermata d'errore):
    versione dell'app e di Windows. **Allega il file dei log** e invia.
 
 Se usate la posta nel browser (Gmail, Outlook sul web), il testo è già negli appunti: apri una
-nuova email, incollalo con Ctrl+V e allega i log. L'indirizzo a cui scrivere si indica una volta
-sola in Impostazioni → Assistenza.
+nuova email all'indirizzo che compare nella finestra, incollalo con Ctrl+V e allega i log.
 
 Se vuoi mandare uno **screenshot**, fallo con l'archivio bloccato (pulsante "Blocca archivio" in alto) o
 su una schermata senza pazienti aperti.

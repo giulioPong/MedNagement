@@ -11,7 +11,7 @@ type Outcome =
   | { kind: "opened"; complete: boolean; logs: string | null }
   | {
       kind: "copied";
-      to: string | null;
+      to: string;
       logs: string | null;
       noMailApp: boolean;
     };
@@ -50,7 +50,8 @@ export function ReportProblemDialog({
   const savePath = useSafeSavePath();
   const [text, setText] = useState(initialText.slice(0, MAX_PROBLEM_CHARS));
   const [attach, setAttach] = useState(true);
-  const [to, setTo] = useState<string | null | undefined>(undefined);
+  // destinatario fisso, deciso in Rust: si mostra per dire a chi arriverà
+  const [to, setTo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -63,7 +64,7 @@ export function ReportProblemDialog({
   useEffect(() => {
     api.problemReport("", null).then(
       (r) => setTo(r.to),
-      () => setTo(null),
+      () => {},
     );
   }, []);
 
@@ -163,25 +164,15 @@ export function ReportProblemDialog({
         <div className="dialog-body stack">
           <p>
             Scrivi cosa stavi facendo e cosa è successo: si prepara un'email
-            {to ? (
+            per l'assistenza di MedNagement
+            {to && (
               <>
                 {" "}
-                a <strong>{to}</strong>
+                (<strong>{to}</strong>)
               </>
-            ) : (
-              " per chi vi fa assistenza"
             )}{" "}
             con i dati tecnici dell'app. La mandi tu, dopo averla letta.
           </p>
-          {to === null && (
-            <p className="callout info">
-              <span>
-                Non è indicata l'email dell'assistenza: puoi scriverla in
-                Impostazioni → Assistenza, oppure aggiungere il destinatario
-                nell'email.
-              </span>
-            </p>
-          )}
           <div className="field">
             <label htmlFor="report-text">
               Cosa stavi facendo e cosa è successo
@@ -239,16 +230,8 @@ export function ReportProblemDialog({
                   {outcome.noMailApp &&
                     "Su questo computer non c'è un programma di posta. "}
                   Il testo è negli appunti: incollalo con Ctrl+V in una nuova
-                  email
-                  {outcome.to ? (
-                    <>
-                      {" "}
-                      a <strong>{outcome.to}</strong>
-                    </>
-                  ) : (
-                    " per chi vi fa assistenza"
-                  )}
-                  .{logsNote(outcome.logs)}
+                  email a <strong>{outcome.to}</strong>.
+                  {logsNote(outcome.logs)}
                 </span>
               </p>
             )}

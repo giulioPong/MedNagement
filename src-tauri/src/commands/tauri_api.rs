@@ -469,7 +469,7 @@ pub async fn problem_report(core: Core<'_>, description: String, logs_file: Opti
     blocking("problem_report", move || core.problem_report(&description, logs_file.as_deref(), webview.as_deref())).await
 }
 
-/// Apre il programma di posta con la segnalazione verso l'email dell'assistenza salvata.
+/// Apre il programma di posta con la segnalazione verso l'assistenza di MedNagement (indirizzo fisso).
 #[tauri::command]
 pub async fn open_problem_email(core: Core<'_>, description: String, logs_file: Option<String>) -> Res<ProblemEmailDto> {
     let core = core.inner().clone();

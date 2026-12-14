@@ -111,7 +111,7 @@ withPatient.add("d8");
 documents.find((d) => d.id === "d3")!.deletedAt = daysAgo(25);
 
 const prefs: Preferences = {
-  idleTimeoutMinutes: 15, fontScale: "normal", checkUpdatesOnStart: true, theme: "dark", studioName: "", patientTab: "overview", lockOnSessionEvents: true, supportEmail: "",
+  idleTimeoutMinutes: 15, fontScale: "normal", checkUpdatesOnStart: true, theme: "dark", studioName: "", patientTab: "overview", lockOnSessionEvents: true,
 };
 const dayIso = (n: number) => daysAgo(-n).slice(0, 10);
 const templates: PrintTemplates = { consent: null, privacy: null };
@@ -454,10 +454,6 @@ const handlers: MockHandlers = {
   set_preferences: async (a) => {
     const p = a.preferences;
     if (![5, 10, 15, 30, 0].includes(p.idleTimeoutMinutes)) fail("INVALID_INPUT", "Tempo di blocco non valido.");
-    p.supportEmail = p.supportEmail.trim().toLowerCase();
-    if (p.supportEmail && !/^[a-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(p.supportEmail)) {
-      fail("INVALID_INPUT", "L'email dell'assistenza non sembra valida: controlla di averla scritta tutta.");
-    }
     Object.assign(prefs, p);
     return { ...prefs };
   },
@@ -828,5 +824,5 @@ function mockProblemReport(description: string, logsFile: string | null) {
   const body =
     `Buongiorno,\nho un problema con MedNagement.\n\nCosa stavo facendo e cosa è successo:\n${what}\n\n${logs}\n\n` +
     "—\nDati tecnici (senza dati dei pazienti)\nMedNagement 0.4.0 (simulazione), archivio versione 11\nWindows 11 (simulazione)\nWebView2 non nota\nData e ora: adesso\n";
-  return { to: prefs.supportEmail || null, subject: "MedNagement 0.4.0: segnalazione di un problema", body };
+  return { to: "giuliopongetti@gmail.com", subject: "MedNagement 0.4.0: segnalazione di un problema", body };
 }

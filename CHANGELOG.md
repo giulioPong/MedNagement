@@ -10,7 +10,7 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 - **Segnala un problema** (Impostazioni → Assistenza, e nella schermata d'errore): prepara
   un'email all'assistenza con la descrizione, la versione dell'app e di Windows, e salva i log da
   allegare, senza dati dei pazienti. Non parte nulla da solo: l'email la manda chi la scrive.
-  L'indirizzo dell'assistenza si indica nelle Impostazioni.
+  Le segnalazioni arrivano sempre all'assistenza di MedNagement: l'indirizzo non si cambia.
 
 ## 0.4.0
 

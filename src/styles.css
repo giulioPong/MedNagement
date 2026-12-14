@@ -2410,6 +2410,11 @@ details.advanced > summary::-webkit-details-marker {
   width: min(94vw, 56rem);
 }
 
+/* Impostazioni → Assistenza */
+.support-report {
+  margin-top: 1rem;
+}
+
 /* Segnala un problema: un po' più larga del normale, per la descrizione */
 .report-dialog {
   width: min(94vw, 40rem);
