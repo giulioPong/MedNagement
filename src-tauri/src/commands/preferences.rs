@@ -62,11 +62,13 @@ pub struct Preferences {
     /// Blocco con Win+L, blocco dello schermo e sospensione (di serie sì). Se no, l'archivio
     /// si chiude solo a mano, per inattività (se impostata) o allo spegnimento.
     pub lock_on_session_events: bool,
+    /// Animazioni dell'interfaccia (di serie sì). Se no, tutto compare e cambia senza movimento.
+    pub animations: bool,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
-        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal, check_updates_on_start: true, theme: Theme::Dark, studio_name: String::new(), patient_tab: PatientTab::Overview, lock_on_session_events: true }
+        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal, check_updates_on_start: true, theme: Theme::Dark, studio_name: String::new(), patient_tab: PatientTab::Overview, lock_on_session_events: true, animations: true }
     }
 }
 

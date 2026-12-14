@@ -24,4 +24,8 @@ patientTab: PatientTab,
  * Blocco con Win+L, blocco dello schermo e sospensione (di serie sì). Se no, l'archivio
  * si chiude solo a mano, per inattività (se impostata) o allo spegnimento.
  */
-lockOnSessionEvents: boolean, };
+lockOnSessionEvents: boolean, 
+/**
+ * Animazioni dell'interfaccia (di serie sì). Se no, tutto compare e cambia senza movimento.
+ */
+animations: boolean, };

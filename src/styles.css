@@ -4122,3 +4122,17 @@ input.recovery-input {
     transform: scaleX(1);
   }
 }
+
+/* Animazioni disattivate in Impostazioni: niente movimenti né transizioni. Restano la rotella
+   di caricamento, che dice che il programma sta lavorando, e la barra in alto a scomparsa, che
+   però compare e sparisce di colpo. */
+:root[data-animations="off"] *:not(.spinner, .topbar),
+:root[data-animations="off"] *::before,
+:root[data-animations="off"] *::after,
+:root[data-animations="off"] *::backdrop {
+  animation: none !important;
+  transition: none !important;
+}
+:root[data-animations="off"] .topbar {
+  transition: none !important;
+}

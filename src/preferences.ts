@@ -17,6 +17,11 @@ export function applyTheme(theme: Theme) {
   document.documentElement.dataset.theme = theme === "light" ? "light" : "dark";
 }
 
+/** Animazioni attive o spente: con `:root[data-animations="off"]` il CSS le toglie tutte. */
+export function applyAnimations(on: boolean) {
+  document.documentElement.dataset.animations = on ? "on" : "off";
+}
+
 /** Da chiamare dopo un salvataggio: aggiorna chi mostra le preferenze (es. il nome dello studio). */
 export function preferencesChanged(p: Preferences) {
   current = p;
@@ -29,6 +34,7 @@ export async function applySavedPreferences() {
     const p = await api.getPreferences();
     applyFontScale(p.fontScale);
     applyTheme(p.theme);
+    applyAnimations(p.animations);
     preferencesChanged(p);
   } catch {
     // preferenze non leggibili: valori di serie

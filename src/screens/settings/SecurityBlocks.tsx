@@ -2,7 +2,7 @@ import { errorMessage } from "../../api/client";
 import { useEffect, useState } from "react";
 import { api } from "../../api/commands";
 import { IDLE_TIMEOUT_CHOICES, type FontScale, type Preferences, type Theme } from "../../api/types";
-import { applyFontScale, applyTheme, preferencesChanged } from "../../preferences";
+import { applyAnimations, applyFontScale, applyTheme, preferencesChanged } from "../../preferences";
 import { useUnsavedChanges } from "../../unsaved";
 import { ErrorCallout } from "../../components/ErrorCallout";
 
@@ -37,6 +37,7 @@ export function PreferencesBlock() {
   function apply(p: Preferences) {
     applyFontScale(p.fontScale);
     applyTheme(p.theme);
+    applyAnimations(p.animations);
   }
 
   async function save(next: Preferences, what: string) {
@@ -136,6 +137,28 @@ export function PreferencesBlock() {
                     value={v}
                     checked={prefs.theme === v}
                     onChange={() => save({ ...prefs, theme: v }, `Sfondo ${label.toLowerCase()}.`)}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="choice-group">
+            <legend>Animazioni</legend>
+            <div className="choices">
+              {(
+                [
+                  [true, "Attive"],
+                  [false, "Disattivate"],
+                ] as [boolean, string][]
+              ).map(([v, label]) => (
+                <label key={label} className={`choice${prefs.animations === v ? " selected" : ""}`}>
+                  <input
+                    type="radio"
+                    name="animations"
+                    value={v ? "on" : "off"}
+                    checked={prefs.animations === v}
+                    onChange={() => save({ ...prefs, animations: v }, `Animazioni ${label.toLowerCase()}.`)}
                   />
                   {label}
                 </label>
