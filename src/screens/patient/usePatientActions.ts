@@ -103,7 +103,7 @@ export function usePatientActions(id: string, opts: { studio: string; onDeleted:
 
   // ultima visita e richiamo nell'intestazione seguono le modifiche del diario
   const onNotesChange = useCallback(
-    (notes: PatientNote[]) => setPatient((p) => (p ? { ...p, summary: { ...p.summary, ...lastVisitOf(notes) } } : p)),
+    (notes: PatientNote[]) => setPatient((p) => (p ? { ...p, summary: { ...p.summary, ...lastVisitOf(notes), visits: notes.length } } : p)),
     [],
   );
 
