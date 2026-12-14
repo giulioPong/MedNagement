@@ -16,7 +16,8 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
   mouse al bordo superiore della finestra. Cambiando sezione la pagina nuova parte dall'alto.
 - Animazioni brevi in tutto il programma: le schermate e le finestre entrano con una
   dissolvenza, i messaggi scendono dall'alto, i numeri e i grafici della pagina iniziale compaiono
-  uno dopo l'altro e la linea sotto la sezione attiva si allarga dal centro.
+  uno dopo l'altro e la linea sotto la sezione attiva si allarga dal centro. Si possono
+  disattivare in Impostazioni → Blocco, testo e sfondo.
 
 **Correzioni**
 - Nella demo online le finestre per salvare e scegliere i file non si bloccano più nei browser
