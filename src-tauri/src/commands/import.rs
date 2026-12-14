@@ -99,10 +99,10 @@ impl AppCore {
             return Err(CommandError::invalid("Scegli una cartella, non un file."));
         }
         let vault = fs::canonicalize(&self.vault_dir).ok();
-        if let (Some(v), Ok(r)) = (&vault, fs::canonicalize(root)) {
-            if r.starts_with(v) || v.starts_with(&r) {
-                return Err(CommandError::invalid("La cartella da importare non può contenere l'archivio né stare al suo interno."));
-            }
+        if let (Some(v), Ok(r)) = (&vault, fs::canonicalize(root))
+            && (r.starts_with(v) || v.starts_with(&r))
+        {
+            return Err(CommandError::invalid("La cartella da importare non può contenere l'archivio né stare al suo interno."));
         }
         let mut entries: Vec<PathBuf> = Vec::new();
         let mut problems = Vec::new();
@@ -155,13 +155,13 @@ impl AppCore {
                     continue;
                 }
             };
-            if existing_id.is_none() {
-                if let Some(cf) = &cf {
-                    let n = crate::db::normalize_fiscal_code(Some(cf)).unwrap_or_default();
-                    if n.len() != 16 || !n.chars().all(|c| c.is_ascii_alphanumeric()) {
-                        problems.push(issue(&folder, None, ErrorCode::InvalidInput, "Codice fiscale non valido."));
-                        continue;
-                    }
+            if existing_id.is_none()
+                && let Some(cf) = &cf
+            {
+                let n = crate::db::normalize_fiscal_code(Some(cf)).unwrap_or_default();
+                if n.len() != 16 || !n.chars().all(|c| c.is_ascii_alphanumeric()) {
+                    problems.push(issue(&folder, None, ErrorCode::InvalidInput, "Codice fiscale non valido."));
+                    continue;
                 }
             }
 
@@ -228,10 +228,10 @@ impl AppCore {
         let mut stopped: Option<CommandError> = None;
 
         for p in planned {
-            if stopped.is_none() {
-                if let Err(e) = self.auth().and_then(|_| if self.still_current(epoch) { Ok(()) } else { Err(CommandError::locked()) }) {
-                    stopped = Some(e);
-                }
+            if stopped.is_none()
+                && let Err(e) = self.auth().and_then(|_| if self.still_current(epoch) { Ok(()) } else { Err(CommandError::locked()) })
+            {
+                stopped = Some(e);
             }
             if let Some(e) = &stopped {
                 // file per file: il wizard deve poter dire esattamente cosa manca
@@ -270,10 +270,10 @@ impl AppCore {
             let mut budget = MAX_UPLOAD_BATCH_BYTES; // per paziente: lo storico intero può superarlo
             for (path, rel, tag) in &p.files {
                 done += 1;
-                if stopped.is_none() {
-                    if let Err(e) = self.auth().and_then(|_| if self.still_current(epoch) { Ok(()) } else { Err(CommandError::locked()) }) {
-                        stopped = Some(e);
-                    }
+                if stopped.is_none()
+                    && let Err(e) = self.auth().and_then(|_| if self.still_current(epoch) { Ok(()) } else { Err(CommandError::locked()) })
+                {
+                    stopped = Some(e);
                 }
                 if let Some(e) = &stopped {
                     report.failed.push(issue(&p.folder, Some(rel), e.code, &e.message));

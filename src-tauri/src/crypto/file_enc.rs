@@ -19,7 +19,7 @@ pub fn hex(bytes: &[u8]) -> String {
 /// senza decifrare nulla. `chunk_size` si legge dal header del file (di default 1 MiB).
 pub fn encrypted_len(plain_len: u64, chunk_size: usize) -> u64 {
     let cs = chunk_size as u64;
-    let chunks = if plain_len == 0 { 1 } else { (plain_len + cs - 1) / cs };
+    let chunks = if plain_len == 0 { 1 } else { plain_len.div_ceil(cs) };
     FH_LEN as u64 + plain_len + chunks * TAG_LEN as u64
 }
 
@@ -213,7 +213,7 @@ impl Write for LimitedVec {
     fn write(&mut self, data: &[u8]) -> io::Result<usize> {
         if self.buf.len() + data.len() > self.max {
             self.exceeded = true;
-            return Err(io::Error::new(io::ErrorKind::Other, "limite di dimensione superato"));
+            return Err(io::Error::other("limite di dimensione superato"));
         }
         self.buf.extend_from_slice(data);
         Ok(data.len())

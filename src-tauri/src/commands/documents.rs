@@ -189,11 +189,11 @@ impl AppCore {
             fail(ErrorCode::InvalidInput, "Collegamento simbolico ignorato.");
             return Ok(());
         }
-        if let (Some(v), Ok(c)) = (vault, fs::canonicalize(path)) {
-            if c.starts_with(v) {
-                fail(ErrorCode::InvalidInput, "File dell'archivio ignorato.");
-                return Ok(());
-            }
+        if let (Some(v), Ok(c)) = (vault, fs::canonicalize(path))
+            && c.starts_with(v)
+        {
+            fail(ErrorCode::InvalidInput, "File dell'archivio ignorato.");
+            return Ok(());
         }
         if meta.is_dir() {
             if depth >= MAX_DIR_DEPTH {

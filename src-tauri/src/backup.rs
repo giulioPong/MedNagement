@@ -304,10 +304,10 @@ pub fn backup_db(data_dir: &Path, staging: &Path) -> Result<BackupOutcome, Strin
         return Err(format!("database {DB_FILE} non trovato nella cartella dati"));
     }
     fs::create_dir_all(staging).map_err(|e| format!("cartella di staging non accessibile: {e}"))?;
-    if let (Ok(s), Ok(d)) = (fs::canonicalize(staging), fs::canonicalize(data_dir)) {
-        if s == d || s.starts_with(d.join(VAULT_DIR)) {
-            return Err("la cartella di staging non può essere la cartella dati né stare dentro vault/".into());
-        }
+    if let (Ok(s), Ok(d)) = (fs::canonicalize(staging), fs::canonicalize(data_dir))
+        && (s == d || s.starts_with(d.join(VAULT_DIR)))
+    {
+        return Err("la cartella di staging non può essere la cartella dati né stare dentro vault/".into());
     }
 
     let lock = InstanceLock::try_acquire(data_dir).map_err(|e| format!("lock di istanza non accessibile: {e}"))?;
@@ -415,10 +415,10 @@ pub fn backup_full(data_dir: &Path, dest_root: &Path) -> Result<FullBackupOutcom
     if !dest_root.is_dir() {
         return Err("cartella del backup non trovata: il disco del backup è collegato?".into());
     }
-    if let (Ok(r), Ok(d)) = (fs::canonicalize(dest_root), fs::canonicalize(data_dir)) {
-        if r.starts_with(&d) {
-            return Err("la cartella del backup non può stare dentro la cartella dei dati".into());
-        }
+    if let (Ok(r), Ok(d)) = (fs::canonicalize(dest_root), fs::canonicalize(data_dir))
+        && r.starts_with(&d)
+    {
+        return Err("la cartella del backup non può stare dentro la cartella dei dati".into());
     }
     let dest = dest_root.join(BACKUP_FOLDER);
     let vault_src = data_dir.join(VAULT_DIR);
@@ -426,13 +426,13 @@ pub fn backup_full(data_dir: &Path, dest_root: &Path) -> Result<FullBackupOutcom
     // Mai sovrascrivere la copia di un ALTRO archivio: succederebbe con un archivio creato da
     // capo (dopo un guasto o una reinstallazione) proprio quando quella copia serve. Le chiavi
     // del vecchio archivio andrebbero perse e il suo storico diventerebbe illeggibile.
-    if let (Some(src), Some(dst)) = (read_archive_id(&vault_src), read_archive_id(&vault_dst)) {
-        if src != dst {
-            return Err("la cartella del backup contiene la copia di un ALTRO archivio, che non è stata toccata: \
-                        per rimetterla in uso scegli \"Ripristina da una copia\" nella schermata della password, \
-                        altrimenti scegli un'altra cartella per il backup"
-                .into());
-        }
+    if let (Some(src), Some(dst)) = (read_archive_id(&vault_src), read_archive_id(&vault_dst))
+        && src != dst
+    {
+        return Err("la cartella del backup contiene la copia di un ALTRO archivio, che non è stata toccata: \
+                    per rimetterla in uso scegli \"Ripristina da una copia\" nella schermata della password, \
+                    altrimenti scegli un'altra cartella per il backup"
+            .into());
     }
     fs::create_dir_all(&vault_dst).map_err(|e| format!("cartella del backup non scrivibile: {e}"))?;
 

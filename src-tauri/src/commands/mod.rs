@@ -540,10 +540,10 @@ impl AppCore {
             };
         }
         let (info, events) = self.audit_verify_full(db, cp.as_ref());
-        if info.audit_ok {
-            if let Err(e) = db.set_setting(crate::db::SETTING_AUDIT_FULL_CHECK_AT, Some(&now_secs.to_string())) {
-                tracing::warn!(code = ?CommandError::from(e).code, "data del controllo completo non salvata");
-            }
+        if info.audit_ok
+            && let Err(e) = db.set_setting(crate::db::SETTING_AUDIT_FULL_CHECK_AT, Some(&now_secs.to_string()))
+        {
+            tracing::warn!(code = ?CommandError::from(e).code, "data del controllo completo non salvata");
         }
         (info, events, true)
     }

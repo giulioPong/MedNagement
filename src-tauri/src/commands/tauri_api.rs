@@ -220,6 +220,9 @@ pub async fn search_patients(core: Core<'_>, query: String, limit: Option<u32>) 
     blocking("search_patients", move || core.search_patients(&query, limit.unwrap_or(20))).await
 }
 
+// I parametri sono il contratto IPC con l'interfaccia (un campo per argomento): raggrupparli
+// in una struct cambierebbe la chiamata da TypeScript.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn create_patient(
     core: Core<'_>,
@@ -251,6 +254,9 @@ pub async fn create_patient(
     .await
 }
 
+// I parametri sono il contratto IPC con l'interfaccia (un campo per argomento): raggrupparli
+// in una struct cambierebbe la chiamata da TypeScript.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn update_patient(
     core: Core<'_>,
@@ -1109,7 +1115,7 @@ pub fn run() {
                         }
                     }
                     ticks = ticks.wrapping_add(1);
-                    if ticks % SNAPSHOT_EVERY_TICKS == 0 {
+                    if ticks.is_multiple_of(SNAPSHOT_EVERY_TICKS) {
                         match core.snapshot_db() {
                             Ok(()) => {}
                             Err(e) if e.code == ErrorCode::Locked => {} // nulla da salvare
@@ -1205,12 +1211,11 @@ pub fn run() {
             RunEvent::Exit => "Exit",
             _ => return,
         };
-        if let RunEvent::Exit = event {
-            if let Some(slot) = handle.try_state::<WatcherSlot>() {
-                if let Some(w) = slot.0.lock().unwrap_or_else(|e| e.into_inner()).take() {
-                    w.stop();
-                }
-            }
+        if let RunEvent::Exit = event
+            && let Some(slot) = handle.try_state::<WatcherSlot>()
+            && let Some(w) = slot.0.lock().unwrap_or_else(|e| e.into_inner()).take()
+        {
+            w.stop();
         }
         if let Some(core) = handle.try_state::<Arc<AppCore>>() {
             let started = std::time::Instant::now();

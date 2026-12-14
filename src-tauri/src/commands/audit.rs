@@ -65,7 +65,7 @@ impl AppCore {
             let mut n = 0u64;
             let rows = db.for_each_audit_entry(date_from, date_to, |e| -> Res<()> {
                 n += 1;
-                if n % CSV_CHECK_EVERY == 0 && !self.still_current(epoch) {
+                if n.is_multiple_of(CSV_CHECK_EVERY) && !self.still_current(epoch) {
                     return Err(CommandError::locked());
                 }
                 let id = e.id.to_string();

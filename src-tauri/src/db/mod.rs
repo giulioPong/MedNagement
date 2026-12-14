@@ -89,7 +89,7 @@ fn apply_key(conn: &Connection, keys: &Keys) -> Result<()> {
     conn.pragma_update(None, "key", k.as_str())?;
     // Senza SQLCipher `PRAGMA key` non fa nulla e il DB resterebbe in chiaro.
     let v: Option<String> = conn.query_row("PRAGMA cipher_version", [], |r| r.get(0)).optional()?;
-    if v.map_or(true, |s| s.is_empty()) {
+    if v.is_none_or(|s| s.is_empty()) {
         return Err(DbError::SqlcipherMissing);
     }
     conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0))
@@ -346,10 +346,10 @@ fn clean_patient_fields(first: &str, last: &str, fiscal_code: Option<&str>) -> R
         return Err(DbError::InvalidInput("nome e cognome obbligatori"));
     }
     let cf = normalize_fiscal_code(fiscal_code);
-    if let Some(cf) = &cf {
-        if cf.len() != 16 || !cf.chars().all(|c| c.is_ascii_alphanumeric()) {
-            return Err(DbError::InvalidInput("codice fiscale non valido"));
-        }
+    if let Some(cf) = &cf
+        && (cf.len() != 16 || !cf.chars().all(|c| c.is_ascii_alphanumeric()))
+    {
+        return Err(DbError::InvalidInput("codice fiscale non valido"));
     }
     Ok((first.to_string(), last.to_string(), cf))
 }

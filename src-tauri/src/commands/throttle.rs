@@ -23,25 +23,24 @@ impl Throttle {
     /// Stato salvato, oppure nessun blocco se il file manca o è illeggibile.
     pub(super) fn load(path: PathBuf) -> Self {
         let mut t = Throttle { failures: 0, blocked_until: None, path };
-        if let Ok(s) = fs::read_to_string(&t.path) {
-            if let Some((f, until)) = s.trim().split_once(':') {
-                if let (Ok(f), Ok(until)) = (f.parse::<u32>(), until.parse::<u64>()) {
-                    t.failures = f;
-                    t.blocked_until = (until > 0).then(|| UNIX_EPOCH + Duration::from_secs(until));
-                }
-            }
+        if let Ok(s) = fs::read_to_string(&t.path)
+            && let Some((f, until)) = s.trim().split_once(':')
+            && let (Ok(f), Ok(until)) = (f.parse::<u32>(), until.parse::<u64>())
+        {
+            t.failures = f;
+            t.blocked_until = (until > 0).then(|| UNIX_EPOCH + Duration::from_secs(until));
         }
         t
     }
 
     pub(super) fn check(&self) -> Res<()> {
-        if let Some(t) = self.blocked_until {
-            if let Ok(left) = t.duration_since(SystemTime::now()) {
-                // tetto all'attesa: un orologio spostato indietro non blocca per giorni
-                let secs = left.as_secs().min(THROTTLE_MAX_SECS) + 1;
-                return Err(CommandError::new(ErrorCode::TooManyAttempts, &format!("Troppi tentativi: riprova tra {secs} secondi."))
-                    .with_detail(secs.to_string()));
-            }
+        if let Some(t) = self.blocked_until
+            && let Ok(left) = t.duration_since(SystemTime::now())
+        {
+            // tetto all'attesa: un orologio spostato indietro non blocca per giorni
+            let secs = left.as_secs().min(THROTTLE_MAX_SECS) + 1;
+            return Err(CommandError::new(ErrorCode::TooManyAttempts, &format!("Troppi tentativi: riprova tra {secs} secondi."))
+                .with_detail(secs.to_string()));
         }
         Ok(())
     }

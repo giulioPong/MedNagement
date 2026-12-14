@@ -120,10 +120,10 @@ impl AppCore {
         if !dir.is_dir() {
             return Err(CommandError::invalid("La cartella non esiste: collega il disco del backup e riprova."));
         }
-        if let (Ok(d), Ok(data)) = (fs::canonicalize(dir), fs::canonicalize(self.data_dir())) {
-            if d.starts_with(&data) {
-                return Err(CommandError::invalid("Scegli una cartella fuori da quella dei dati di MedNagement, meglio su un disco esterno."));
-            }
+        if let (Ok(d), Ok(data)) = (fs::canonicalize(dir), fs::canonicalize(self.data_dir()))
+            && d.starts_with(&data)
+        {
+            return Err(CommandError::invalid("Scegli una cartella fuori da quella dei dati di MedNagement, meglio su un disco esterno."));
         }
         scheduled_task::create(exe, dir, h, m).map_err(task_error)?;
         self.write_backup_config(&BackupConfig { folder: dir.to_string_lossy().into_owned(), time: format!("{h:02}:{m:02}"), enabled: true })?;

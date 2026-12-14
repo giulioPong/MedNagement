@@ -26,10 +26,10 @@ impl AppCore {
 
     pub fn set_trash_settings(&self, password: &str, retention_days: Option<u32>, require_password: bool) -> Res<TrashSettingsDto> {
         self.auth()?;
-        if let Some(d) = retention_days {
-            if !TRASH_RETENTION_CHOICES.contains(&d) {
-                return Err(CommandError::invalid("Tempo di svuotamento non valido."));
-            }
+        if let Some(d) = retention_days
+            && !TRASH_RETENTION_CHOICES.contains(&d)
+        {
+            return Err(CommandError::invalid("Tempo di svuotamento non valido."));
         }
         self.check_password(password)?;
         self.with_db(|db| {
