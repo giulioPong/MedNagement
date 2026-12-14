@@ -4,7 +4,7 @@ Le stesse note, più brevi, accompagnano ogni release su GitHub e l'avviso di ag
 nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 [release su GitHub](https://github.com/giulioPong/MedNagement/releases).
 
-## Prossima versione
+## 0.5.0
 
 **Nuove funzioni**
 - **Segnala un problema** (Impostazioni → Assistenza, e nella schermata d'errore): prepara
@@ -25,7 +25,11 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 
 **Sotto il cofano**
 - Tauri 2.13 (con la WebView `wry` 0.58) e Playwright 1.66.
+- Interfaccia compilata con Vite 8 e TypeScript 7; test con Vitest 5.
 - Codice Rust ripulito da tutti gli avvisi di `clippy`.
+
+**Archivio**
+- Nessun cambiamento al database: l'aggiornamento dalla 0.4.0 non tocca i dati.
 
 ## 0.4.0
 
