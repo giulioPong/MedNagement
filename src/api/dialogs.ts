@@ -1,7 +1,8 @@
 // Finestre native per scegliere file e cartelle. Restituiscono PERCORSI, mai contenuti:
 // i file li legge Rust (capabilities: `dialog:allow-open`, `dialog:allow-save` e, per la
 // domanda sulle modifiche non salvate, `dialog:allow-ask`).
-// Nel browser di sviluppo (`npm run dev` senza Tauri) chiedono un percorso finto con prompt.
+// Nel browser di sviluppo (`npm run dev` senza Tauri) e nella demo chiedono un percorso finto con
+// prompt; dove prompt non c'è (alcuni browser integrati lo rifiutano) usano quello proposto.
 
 import { isTauri } from "@tauri-apps/api/core";
 
@@ -10,12 +11,34 @@ async function dialog() {
 }
 
 /**
+ * Solo simulazione: chiede un percorso con prompt. Se il browser non lo permette (lancia un
+ * errore invece di mostrare la finestra) si prende il valore proposto, così la demo non si
+ * blocca. `null` se l'utente annulla.
+ */
+function simulatedPrompt(message: string, proposed: string): string | null {
+  try {
+    return window.prompt(`[simulazione] ${message}`, proposed);
+  } catch {
+    return proposed;
+  }
+}
+
+/** Solo simulazione: come `simulatedPrompt`, per una domanda sì/no (di serie sì). */
+function simulatedConfirm(message: string): boolean {
+  try {
+    return window.confirm(`[simulazione] ${message}`);
+  } catch {
+    return true;
+  }
+}
+
+/**
  * Dove salvare un file, proponendo la cartella Download: quasi mai sincronizzata con il cloud,
  * a differenza di Desktop e Documenti (spesso dentro OneDrive). `null` se l'utente annulla.
  */
 export async function pickSavePath(defaultName: string, ext: string, label: string): Promise<string | null> {
   const d = await dialog();
-  if (!d) return window.prompt(`[simulazione] Salva ${label} come`, `C:\\Users\\Studio\\Downloads\\${defaultName}`) || null;
+  if (!d) return simulatedPrompt(`Salva ${label} come`, `C:\\Users\\Studio\\Downloads\\${defaultName}`) || null;
   let defaultPath = defaultName;
   try {
     const { downloadDir, join } = await import("@tauri-apps/api/path");
@@ -30,7 +53,7 @@ export async function pickSavePath(defaultName: string, ext: string, label: stri
 export async function askDiscardChanges(): Promise<boolean> {
   const message = "Ci sono modifiche non ancora salvate. Se esci adesso andranno perse.";
   const d = await dialog();
-  if (!d) return window.confirm(`[simulazione] ${message}`);
+  if (!d) return simulatedConfirm(message);
   return d.ask(message, {
     title: "Modifiche non salvate",
     kind: "warning",
@@ -43,7 +66,7 @@ export async function askDiscardChanges(): Promise<boolean> {
 export async function pickFiles(): Promise<string[]> {
   const d = await dialog();
   if (!d) {
-    const p = window.prompt("[simulazione] Percorsi dei file, separati da ;", "C:\\Radiografie\\panoramica.jpg");
+    const p = simulatedPrompt("Percorsi dei file, separati da ;", "C:\\Radiografie\\panoramica.jpg");
     return p ? p.split(";").map((s) => s.trim()).filter(Boolean) : [];
   }
   const r = await d.open({ title: "Scegli i documenti da aggiungere", multiple: true, directory: false });
@@ -53,7 +76,7 @@ export async function pickFiles(): Promise<string[]> {
 /** Un file ZIP. `null` se l'utente annulla. */
 export async function pickZipFile(title: string): Promise<string | null> {
   const d = await dialog();
-  if (!d) return window.prompt(`[simulazione] ${title}`, "E:\\MedNagement-archivio.zip") || null;
+  if (!d) return simulatedPrompt(title, "E:\\MedNagement-archivio.zip") || null;
   const r = await d.open({ title, multiple: false, directory: false, filters: [{ name: "Archivio ZIP", extensions: ["zip"] }] });
   return typeof r === "string" ? r : null;
 }
@@ -61,7 +84,7 @@ export async function pickZipFile(title: string): Promise<string | null> {
 /** Una cartella. `null` se l'utente annulla. */
 export async function pickFolder(title: string): Promise<string | null> {
   const d = await dialog();
-  if (!d) return window.prompt(`[simulazione] ${title}`, "C:\\Archivio vecchio") || null;
+  if (!d) return simulatedPrompt(title, "C:\\Archivio vecchio") || null;
   const r = await d.open({ title, directory: true, multiple: false });
   return typeof r === "string" ? r : null;
 }
