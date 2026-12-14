@@ -88,6 +88,36 @@ nav a:hover { color: var(--text-primary); background: var(--bg-surface); }
 .nav-cta:hover { background: var(--accent-hover) !important; }
 @media (max-width: 760px) { nav a:not(.nav-cta) { display: none; } }
 
+/* Menu a scomparsa, solo CSS (la pagina non ha JavaScript).
+   Scorrendo verso il basso il menu sale fuori dallo schermo (--hidden, animazione legata allo
+   scorrimento); avvicinando il mouse al bordo alto, o passando col Tab sui link, scende
+   (--peek, con transizione; senza, se il sistema chiede meno movimento). Senza mouse (touch) o nei browser senza animazioni legate allo
+   scorrimento resta semplicemente fisso in alto. */
+@property --hidden { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --peek { syntax: "<number>"; inherits: true; initial-value: 0; }
+@keyframes top-hide { from { --hidden: 0; } to { --hidden: 1; } }
+.peek-zone { display: none; }
+
+@media (hover: hover) and (pointer: fine) {
+  @supports (animation-timeline: scroll()) {
+    .top {
+      animation: top-hide linear both;
+      animation-timeline: scroll(root);
+      animation-range: 80px 160px;
+      transform: translateY(calc(-100% * var(--hidden) * (1 - var(--peek))));
+      box-shadow: 0 12px 32px rgba(0, 0, 0, calc(0.45 * var(--peek) * var(--hidden)));
+      transition: --peek 0.55s cubic-bezier(0.32, 0.72, 0, 1);
+    }
+    /* sotto il menu: quando è visibile lo copre, quando è salito resta in cima alla finestra */
+    .peek-zone { display: block; position: fixed; inset: 0 0 auto; height: 28px; z-index: 4; }
+    body:has(.peek-zone:hover) .top,
+    .top:hover,
+    .top:focus-within { --peek: 1; }
+  }
+  /* chi chiede meno movimento: il menu compare e scompare, ma senza scivolare */
+  @media (prefers-reduced-motion: reduce) { .top { transition: none; } }
+}
+
 /* ── Tipografia ── */
 h1, h2, h3 { line-height: 1.15; margin: 0; letter-spacing: -0.01em; }
 h1 { font-size: clamp(2rem, 3.6vw, 2.75rem); font-weight: 700; }
