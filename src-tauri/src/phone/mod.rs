@@ -7,12 +7,15 @@
 //!    quello che segue `#`: chiave e iniziali del paziente non passano dalla rete.
 //! 2. Abbinamento: la prima apertura con il token giusto, entro `PAIRING_WINDOW`, riceve un
 //!    cookie di sessione e consuma il token. Chi fotografa il QR dopo non entra più.
-//! 3. Il telefono prepara il file (foto e documenti fotografati: ridimensionati in JPEG; PDF:
-//!    così come sono), antepone un byte con il tipo (`Kind`), cifra con `nacl.secretbox`
-//!    (XSalsa20-Poly1305, la stessa costruzione di `crypto_secretbox`) e invia `nonce || cifrato`.
-//! 4. Il PC decifra in memoria, controlla che il contenuto sia del tipo dichiarato e lo passa
+//! 3. Il telefono prepara il file (foto e documenti fotografati: ridimensionati in JPEG; altri
+//!    file: così come sono), antepone tipo (`Kind`) e nome scelto sul telefono, cifra con
+//!    `nacl.secretbox` (XSalsa20-Poly1305, la stessa costruzione di `crypto_secretbox`) e invia
+//!    `nonce || cifrato` (vedi `Server::upload`).
+//! 4. Il PC decifra in memoria, controlla che le foto siano davvero JPEG e passa il file
 //!    all'archivio (`Hooks::save`), che lo cifra come ogni altro documento. Niente file
 //!    temporanei in chiaro.
+//! 5. Dal telefono si può anche chiudere il collegamento, e volendo bloccare l'archivio
+//!    (`Server::finish`): stesso cookie, stessa chiave.
 //!
 //! # Cosa protegge e cosa no
 //! Chi ascolta il Wi-Fi vede solo dati cifrati e non può inviare file (non ha la chiave:
@@ -22,7 +25,8 @@
 //!
 //! # Fine
 //! Il server si spegne con "Disconnetti", alla chiusura della finestra, al blocco dell'archivio
-//! (`Hooks::alive`), se nessuno si abbina entro `PAIRING_WINDOW`, dopo `IDLE_LIMIT` senza invii e
+//! (`Hooks::alive`), dal telefono, se nessuno si abbina entro `PAIRING_WINDOW`, dopo
+//! `Limits::idle` senza invii (se c'è un limite: è un'impostazione) e
 //! dopo `MAX_FAILURES` richieste con credenziali o dati non validi. Token, chiave e cookie si
 //! azzerano quando il thread termina.
 
@@ -44,15 +48,19 @@ use zeroize::Zeroizing;
 
 /// Tempo per inquadrare il QR.
 pub const PAIRING_WINDOW: Duration = Duration::from_secs(2 * 60);
-/// Dopo l'abbinamento: senza invii per questo tempo il collegamento si chiude.
+/// Dopo l'abbinamento, di serie: senza invii per questo tempo il collegamento si chiude.
 pub const IDLE_LIMIT: Duration = Duration::from_secs(20 * 60);
 /// Richieste con token, cookie o dati cifrati non validi prima dello spegnimento.
 pub const MAX_FAILURES: u32 = 5;
 /// File in chiaro: una foto di 3500 px pesa pochi MB, un PDF di molte pagine qualche decina.
+/// Il telefono tiene in memoria file, copia cifrata e invio: oltre, i telefoni meno recenti
+/// non ce la fanno.
 pub const MAX_FILE_BYTES: usize = 50 * 1024 * 1024;
 const NONCE_LEN: usize = 24;
 const TAG_LEN: usize = 16;
-const MAX_BODY: usize = 1 + MAX_FILE_BYTES + NONCE_LEN + TAG_LEN;
+/// Tipo, lunghezza del nome (1 byte) e nome.
+const MAX_HEADER: usize = 2 + 255;
+const MAX_BODY: usize = MAX_HEADER + MAX_FILE_BYTES + NONCE_LEN + TAG_LEN;
 /// Ogni quanto il thread ricontrolla spegnimento, blocco e scadenze quando non arriva nulla.
 const POLL: Duration = Duration::from_millis(100);
 /// Una richiesta lenta non tiene occupato il server oltre questo tempo.
@@ -71,11 +79,15 @@ const PAGE_CSP: &str = "default-src 'none'; script-src 'self'; connect-src 'self
 #[ts(export, rename = "PhoneEnd")]
 #[serde(rename_all = "camelCase")]
 pub enum End {
-    /// "Disconnetti", finestra chiusa o un nuovo collegamento.
+    /// "Disconnetti" sul computer, finestra chiusa o un nuovo collegamento.
     Disconnected,
+    /// "Disconnetti" sul telefono.
+    PhoneDisconnected,
+    /// "Disconnetti e blocca l'archivio" sul telefono.
+    PhoneLocked,
     /// Nessun telefono si è abbinato in tempo.
     PairingExpired,
-    /// Nessun invio per `IDLE_LIMIT`.
+    /// Nessun invio per `Limits::idle`.
     Idle,
     /// Archivio bloccato.
     Locked,
@@ -107,12 +119,12 @@ pub enum SaveError {
 /// Cosa arriva dal telefono: primo byte del contenuto cifrato.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    /// Foto scattata o scelta dalla galleria (JPEG).
+    /// Foto scattata o scelta dalla galleria (JPEG ridimensionato sul telefono).
     Photo = 1,
-    /// Documento di carta fotografato (JPEG).
+    /// Documento di carta fotografato (JPEG ridimensionato sul telefono).
     Paper = 2,
-    /// PDF scelto tra i file, per esempio una scansione.
-    Pdf = 3,
+    /// Qualsiasi file scelto sul telefono (PDF, scansioni, referti...), così com'è.
+    File = 3,
 }
 
 impl Kind {
@@ -120,34 +132,30 @@ impl Kind {
         match b {
             1 => Some(Kind::Photo),
             2 => Some(Kind::Paper),
-            3 => Some(Kind::Pdf),
+            3 => Some(Kind::File),
             _ => None,
-        }
-    }
-
-    /// Categoria dell'archivio in cui finisce.
-    pub fn category(self) -> &'static str {
-        match self {
-            Kind::Photo => "Foto",
-            Kind::Paper | Kind::Pdf => "Documenti cartacei",
-        }
-    }
-
-    /// Estensione, come la riconosce `preview::sniff_ext` dal contenuto.
-    pub fn ext(self) -> &'static str {
-        match self {
-            Kind::Photo | Kind::Paper => "jpg",
-            Kind::Pdf => "pdf",
         }
     }
 }
 
-/// Salva un file (già verificato) nella scheda del paziente.
-pub type SaveFn = Box<dyn Fn(Kind, &[u8]) -> Result<(), SaveError> + Send>;
+/// Un file arrivato dal telefono e decifrato.
+#[derive(Debug, Clone, Copy)]
+pub struct Received<'a> {
+    pub kind: Kind,
+    /// Nome scritto sul telefono (per `File` con l'estensione), da ripulire; vuoto = nessuno.
+    pub name: &'a str,
+    /// Per `Photo` e `Paper` già verificato come JPEG.
+    pub file: &'a [u8],
+}
+
+/// Salva un file nella scheda del paziente; restituisce la categoria in cui è finito.
+pub type SaveFn = Box<dyn Fn(Received<'_>) -> Result<&'static str, SaveError> + Send>;
 
 /// Collegamenti con l'archivio, forniti da chi avvia il server.
 pub struct Hooks {
     pub save: SaveFn,
+    /// "Disconnetti e blocca l'archivio" dal telefono. Il collegamento si chiude comunque.
+    pub lock: Box<dyn Fn() + Send>,
     /// Falso appena l'archivio si blocca o la sessione cambia. Non deve contare come attività.
     pub alive: Box<dyn Fn() -> bool + Send>,
     /// A ogni cambiamento di stato (abbinamento, file ricevuto, fine).
@@ -157,12 +165,13 @@ pub struct Hooks {
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
     pub pairing: Duration,
-    pub idle: Duration,
+    /// Dopo l'abbinamento, senza invii; `None` = nessun limite (resta il blocco dell'archivio).
+    pub idle: Option<Duration>,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { pairing: PAIRING_WINDOW, idle: IDLE_LIMIT }
+        Limits { pairing: PAIRING_WINDOW, idle: Some(IDLE_LIMIT) }
     }
 }
 
@@ -308,6 +317,8 @@ enum Outcome {
     Failure,
     /// L'archivio non accetta più file.
     Locked,
+    /// Il telefono ha chiuso il collegamento.
+    End(End),
 }
 
 struct Server {
@@ -338,13 +349,14 @@ impl Server {
             if !paired && self.started.elapsed() > self.limits.pairing {
                 break End::PairingExpired;
             }
-            if paired && self.last_activity.elapsed() > self.limits.idle {
+            if paired && self.limits.idle.is_some_and(|idle| self.last_activity.elapsed() > idle) {
                 break End::Idle;
             }
             match self.listener.accept() {
                 Ok((stream, _)) => match self.handle(stream) {
                     Outcome::Ok => {}
                     Outcome::Locked => break End::Locked,
+                    Outcome::End(why) => break why,
                     Outcome::Failure => {
                         self.failures += 1;
                         if self.failures >= MAX_FAILURES {
@@ -399,7 +411,8 @@ impl Server {
             ("GET", "/") => self.page(&mut stream, &head),
             ("GET", "/app.js") => self.script(&mut stream, APP_JS),
             ("GET", "/nacl.js") => self.script(&mut stream, NACL_JS),
-            ("POST", "/file") => self.photo(&mut stream, &mut head, deadline),
+            ("POST", "/file") => self.upload(&mut stream, &mut head, deadline),
+            ("POST", "/fine") => self.finish(&mut stream, &mut head, deadline),
             _ => self.reply(&mut stream, 404, "Pagina non trovata.", Outcome::Ok),
         }
     }
@@ -458,46 +471,63 @@ impl Server {
         self.reply(stream, 403, msg, if counts { Outcome::Failure } else { Outcome::Ok })
     }
 
-    /// `nonce (24 byte) || secretbox(tipo (1 byte) || file)`, dal telefono abbinato.
-    fn photo(&mut self, stream: &mut TcpStream, head: &mut http::Head, deadline: Instant) -> Outcome {
+    /// Corpo cifrato dal telefono abbinato: `nonce (24 byte) || secretbox(contenuto)`. Cookie,
+    /// chiave e nonce mai visto, altrimenti `Err` con la risposta già inviata.
+    fn open_sealed(
+        &mut self, stream: &mut TcpStream, head: &mut http::Head, deadline: Instant, max: usize,
+    ) -> Result<Zeroizing<Vec<u8>>, Outcome> {
         if self.cookie_ok(head) != Some(true) {
-            return self.refused(stream, true);
+            return Err(self.refused(stream, true));
         }
-        let body = match http::read_body(stream, head, MAX_BODY, deadline) {
+        let body = match http::read_body(stream, head, max, deadline) {
             Ok(b) => b,
-            Err(http::HttpError::BodyTooLarge) => return self.reply(stream, 413, "File troppo grande (massimo 50 MB).", Outcome::Ok),
-            Err(http::HttpError::Io) => return Outcome::Ok,
-            Err(_) => return self.reply(stream, 400, "Richiesta non valida.", Outcome::Ok),
+            Err(http::HttpError::BodyTooLarge) => {
+                return Err(self.reply(stream, 413, "File troppo grande (massimo 50 MB).", Outcome::Ok));
+            }
+            Err(http::HttpError::Io) => return Err(Outcome::Ok),
+            Err(_) => return Err(self.reply(stream, 400, "Richiesta non valida.", Outcome::Ok)),
         };
         if body.len() < NONCE_LEN + TAG_LEN {
-            return self.reply(stream, 400, "File non valido.", Outcome::Failure);
+            return Err(self.reply(stream, 400, "Richiesta non valida.", Outcome::Failure));
         }
         let (nonce, sealed) = body.split_at(NONCE_LEN);
         let nonce: [u8; NONCE_LEN] = nonce.try_into().expect("lunghezza controllata");
         if self.seen_nonces.contains(&nonce) {
-            // lo stesso file cifrato rimandato: qualcuno che ripete il traffico
-            return self.reply(stream, 409, "File già ricevuto.", Outcome::Failure);
+            // la stessa richiesta cifrata rimandata: qualcuno che ripete il traffico
+            return Err(self.reply(stream, 409, "Richiesta già ricevuta.", Outcome::Failure));
         }
         let cipher = XSalsa20Poly1305::new(Key::from_slice(&self.secrets.key[..]));
         let Ok(plain) = cipher.decrypt(Nonce::from_slice(&nonce), sealed).map(Zeroizing::new) else {
-            return self.reply(stream, 400, "File non valido.", Outcome::Failure);
+            return Err(self.reply(stream, 400, "Richiesta non valida.", Outcome::Failure));
         };
         self.seen_nonces.insert(nonce);
-        let Some((kind, file)) = plain.split_first().and_then(|(k, f)| Some((Kind::from_byte(*k)?, f))) else {
+        Ok(plain)
+    }
+
+    /// `secretbox(tipo (1 byte) || lunghezza del nome (1 byte) || nome UTF-8 || file)`.
+    fn upload(&mut self, stream: &mut TcpStream, head: &mut http::Head, deadline: Instant) -> Outcome {
+        let plain = match self.open_sealed(stream, head, deadline, MAX_BODY) {
+            Ok(p) => p,
+            Err(outcome) => return outcome,
+        };
+        let Some(item) = parse_item(&plain) else {
             return self.reply(stream, 400, "Richiesta non valida.", Outcome::Ok);
         };
-        if crate::preview::sniff_ext(file) != Some(kind.ext()) {
-            return self.reply(stream, 415, "Questo tipo di file non si può caricare: solo foto e PDF.", Outcome::Ok);
+        if item.file.len() > MAX_FILE_BYTES {
+            return self.reply(stream, 413, "File troppo grande (massimo 50 MB).", Outcome::Ok);
+        }
+        if matches!(item.kind, Kind::Photo | Kind::Paper) && crate::preview::sniff_ext(item.file) != Some("jpg") {
+            return self.reply(stream, 415, "La foto non è arrivata come immagine JPEG. Riprova.", Outcome::Ok);
         }
         if !(self.hooks.alive)() {
             return self.reply(stream, 423, "Il computer ha bloccato l'archivio: il file non è stato salvato.", Outcome::Locked);
         }
-        match (self.hooks.save)(kind, file) {
-            Ok(()) => {
+        match (self.hooks.save)(item) {
+            Ok(category) => {
                 self.last_activity = Instant::now();
                 self.changed(|s| s.received += 1);
                 let received = guard(&self.state).received;
-                let body = format!("{{\"received\":{received},\"category\":\"{}\"}}", kind.category());
+                let body = format!("{{\"received\":{received},\"category\":\"{category}\"}}");
                 let _ = http::respond(stream, 200, "application/json", &[], body.as_bytes());
                 Outcome::Ok
             }
@@ -507,6 +537,36 @@ impl Server {
             Err(SaveError::Failed) => self.reply(stream, 500, "Il computer non è riuscito a salvare il file. Riprova.", Outcome::Ok),
         }
     }
+
+    /// "Disconnetti" dal telefono: `secretbox(0)`, oppure `secretbox(1)` per bloccare anche
+    /// l'archivio. La risposta parte prima del blocco, così il telefono sa che è andata.
+    fn finish(&mut self, stream: &mut TcpStream, head: &mut http::Head, deadline: Instant) -> Outcome {
+        let plain = match self.open_sealed(stream, head, deadline, NONCE_LEN + TAG_LEN + 1) {
+            Ok(p) => p,
+            Err(outcome) => return outcome,
+        };
+        let lock = match plain.as_slice() {
+            [0] => false,
+            [1] => true,
+            _ => return self.reply(stream, 400, "Richiesta non valida.", Outcome::Ok),
+        };
+        let _ = http::respond(stream, 200, "application/json", &[], b"{}");
+        if lock {
+            tracing::info!("archivio bloccato dal telefono");
+            (self.hooks.lock)();
+            Outcome::End(End::PhoneLocked)
+        } else {
+            Outcome::End(End::PhoneDisconnected)
+        }
+    }
+}
+
+/// Tipo, nome e file da `tipo || lunghezza del nome || nome || file`.
+fn parse_item(plain: &[u8]) -> Option<Received<'_>> {
+    let (&kind, rest) = plain.split_first()?;
+    let (&len, rest) = rest.split_first()?;
+    let (name, file) = rest.split_at_checked(usize::from(len))?;
+    Some(Received { kind: Kind::from_byte(kind)?, name: std::str::from_utf8(name).ok()?, file })
 }
 
 fn hex(bytes: &[u8]) -> String {

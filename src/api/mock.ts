@@ -111,7 +111,7 @@ withPatient.add("d8");
 documents.find((d) => d.id === "d3")!.deletedAt = daysAgo(25);
 
 const prefs: Preferences = {
-  idleTimeoutMinutes: 15, fontScale: "normal", checkUpdatesOnStart: true, theme: "dark", studioName: "", patientTab: "overview", lockOnSessionEvents: true, animations: true,
+  idleTimeoutMinutes: 15, fontScale: "normal", checkUpdatesOnStart: true, theme: "dark", studioName: "", patientTab: "overview", lockOnSessionEvents: true, animations: true, phoneIdleMinutes: 20,
 };
 const dayIso = (n: number) => daysAgo(-n).slice(0, 10);
 const templates: PrintTemplates = { consent: null, privacy: null };
@@ -504,6 +504,7 @@ const handlers: MockHandlers = {
       address: "192.168.1.50:53817",
       qrSize: size,
       qrModules: fakeQr(size),
+      idleMinutes: prefs.phoneIdleMinutes,
     };
   },
   phone_stop: async (a) => {
@@ -518,6 +519,7 @@ const handlers: MockHandlers = {
   set_preferences: async (a) => {
     const p = a.preferences;
     if (![5, 10, 15, 30, 0].includes(p.idleTimeoutMinutes)) fail("INVALID_INPUT", "Tempo di blocco non valido.");
+    if (![10, 20, 30, 60, 0].includes(p.phoneIdleMinutes)) fail("INVALID_INPUT", "Tempo del collegamento con il telefono non valido.");
     Object.assign(prefs, p);
     return { ...prefs };
   },

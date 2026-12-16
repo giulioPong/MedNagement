@@ -97,9 +97,10 @@ Informazioni**.
   computer. Gli aggiornamenti si installano solo su conferma e sono firmati digitalmente: se la
   firma non corrisponde, vengono scartati.
 - **Foto e documenti dal telefono** (facoltativo): solo quando lo si apre dalla scheda di un
-  paziente, il programma accetta foto, documenti fotografati e PDF da un telefono sulla **rete
-  locale** dello studio, senza internet. Viaggiano cifrati, vanno solo nella scheda di quel paziente
-  e il collegamento si chiude da solo (dopo 20 minuti senza invii o al blocco dell'archivio). Il
+  paziente, il programma accetta foto, documenti fotografati e altri file da un telefono sulla
+  **rete locale** dello studio, senza internet. Viaggiano cifrati, vanno solo nella scheda di quel
+  paziente e il collegamento si chiude da solo (al blocco dell'archivio e, se impostato, dopo un
+  tempo senza invii; di serie 20 minuti). Il
   telefono non riceve dati dei pazienti. Le copie rimaste sul telefono (galleria, scansioni, file
   scaricati) vanno cancellate.
 - **Log diagnostici** (per l'assistenza): contengono solo nomi delle operazioni, codici d'errore e

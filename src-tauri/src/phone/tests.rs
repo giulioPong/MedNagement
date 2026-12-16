@@ -47,8 +47,8 @@ fn esadecimale_e_frammento() {
 
 // ───── server vero su 127.0.0.1 ─────
 
-/// Un file salvato: tipo e contenuto.
-type Saved = (Kind, Vec<u8>);
+/// Un file salvato: tipo, nome e contenuto.
+type Saved = (Kind, String, Vec<u8>);
 
 struct Test {
     bridge: PhoneBridge,
@@ -57,6 +57,17 @@ struct Test {
     alive: Arc<AtomicBool>,
     fail_save: Arc<Mutex<Option<SaveError>>>,
     changes: Arc<Mutex<Vec<Snapshot>>>,
+    /// Il telefono ha chiesto di bloccare l'archivio.
+    locked: Arc<AtomicBool>,
+}
+
+/// Categoria finta, come la sceglierebbe l'archivio.
+fn category(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Photo => "Foto",
+        Kind::Paper => "Documenti cartacei",
+        Kind::File => "Altro",
+    }
 }
 
 fn start(limits: Limits) -> Test {
@@ -65,24 +76,26 @@ fn start(limits: Limits) -> Test {
     let alive = Arc::new(AtomicBool::new(true));
     let fail_save = Arc::new(Mutex::new(None));
     let changes = Arc::new(Mutex::new(Vec::new()));
-    let (s, a, f, c) = (saved.clone(), alive.clone(), fail_save.clone(), changes.clone());
+    let locked = Arc::new(AtomicBool::new(false));
+    let (s, a, f, c, l) = (saved.clone(), alive.clone(), fail_save.clone(), changes.clone(), locked.clone());
     let hooks = Hooks {
-        save: Box::new(move |kind, file| match guard(&f).take() {
+        save: Box::new(move |item| match guard(&f).take() {
             Some(e) => Err(e),
             None => {
-                guard(&s).push((kind, file.to_vec()));
-                Ok(())
+                guard(&s).push((item.kind, item.name.to_string(), item.file.to_vec()));
+                Ok(category(item.kind))
             }
         }),
+        lock: Box::new(move || l.store(true, Ordering::SeqCst)),
         alive: Box::new(move || a.load(Ordering::SeqCst)),
         on_change: Box::new(move |snap| guard(&c).push(snap)),
     };
     let link = bridge.start("paziente-1", Ipv4Addr::LOCALHOST, "R. M.", limits, hooks).unwrap();
-    Test { bridge, link, saved, alive, fail_save, changes }
+    Test { bridge, link, saved, alive, fail_save, changes, locked }
 }
 
 fn quick() -> Limits {
-    Limits { pairing: Duration::from_secs(30), idle: Duration::from_secs(30) }
+    Limits { pairing: Duration::from_secs(30), idle: Some(Duration::from_secs(30)) }
 }
 
 impl Test {
@@ -131,9 +144,14 @@ fn seal(key: &[u8; 32], nonce: [u8; 24], plain: &[u8]) -> Vec<u8> {
 const JPEG: &[u8] = &[0xFF, 0xD8, 0xFF, 0xE0, 0, 16, b'J', b'F', b'I', b'F', 0, 1, 2, 3];
 const PDF: &[u8] = b"%PDF-1.7\n1 0 obj\n";
 
-/// Contenuto da cifrare: tipo (`Kind`) e file.
+/// Contenuto da cifrare: tipo (`Kind`), file e nessun nome.
 fn item(kind: Kind, file: &[u8]) -> Vec<u8> {
-    [&[kind as u8][..], file].concat()
+    named(kind, "", file)
+}
+
+/// Contenuto da cifrare: tipo, lunghezza del nome, nome e file.
+fn named(kind: Kind, name: &str, file: &[u8]) -> Vec<u8> {
+    [&[kind as u8, name.len() as u8][..], name.as_bytes(), file].concat()
 }
 
 struct Resp {
@@ -200,7 +218,7 @@ fn abbinamento_una_volta_poi_foto_cifrate() {
     let body = seal(&t.key(), [7; 24], &item(Kind::Photo, JPEG));
     let r = t.post(Some(&cookie), &body);
     assert_eq!((r.status, r.text().as_str()), (200, "{\"received\":1,\"category\":\"Foto\"}"));
-    assert_eq!(*guard(&t.saved), vec![(Kind::Photo, JPEG.to_vec())]);
+    assert_eq!(*guard(&t.saved), vec![(Kind::Photo, String::new(), JPEG.to_vec())]);
 
     // la stessa foto cifrata ripetuta da chi ascolta la rete
     assert_eq!(t.post(Some(&cookie), &body).status, 409);
@@ -208,19 +226,25 @@ fn abbinamento_una_volta_poi_foto_cifrate() {
     assert_eq!(t.post(Some(&cookie), &seal(&[9; 32], [8; 24], &item(Kind::Photo, JPEG))).status, 400);
     // senza cookie non si legge nemmeno il corpo
     assert_eq!(t.post(None, &seal(&t.key(), [10; 24], &item(Kind::Photo, JPEG))).status, 403);
-    // decifrato, ma il contenuto non è quello dichiarato, o il tipo non esiste
+    // decifrato, ma una foto che non è JPEG, un tipo che non esiste, un nome che sfora o non
+    // è UTF-8
     assert_eq!(t.post(Some(&cookie), &seal(&t.key(), [11; 24], &item(Kind::Photo, PDF))).status, 415);
-    assert_eq!(t.post(Some(&cookie), &seal(&t.key(), [12; 24], &item(Kind::Pdf, JPEG))).status, 415);
-    assert_eq!(t.post(Some(&cookie), &seal(&t.key(), [13; 24], &[9, 0xFF, 0xD8, 0xFF])).status, 400);
+    assert_eq!(t.post(Some(&cookie), &seal(&t.key(), [12; 24], &item(Kind::Paper, PDF))).status, 415);
+    assert_eq!(t.post(Some(&cookie), &seal(&t.key(), [13; 24], &[9, 0, 0xFF, 0xD8, 0xFF])).status, 400);
     assert_eq!(t.post(Some(&cookie), &seal(&t.key(), [14; 24], &[])).status, 400);
-    // un documento fotografato e un PDF
-    let r = t.post(Some(&cookie), &seal(&t.key(), [15; 24], &item(Kind::Paper, JPEG)));
+    assert_eq!(t.post(Some(&cookie), &seal(&t.key(), [17; 24], &[3, 10, b'a'])).status, 400);
+    assert_eq!(t.post(Some(&cookie), &seal(&t.key(), [18; 24], &[3, 2, 0xC3, 0x28, 1])).status, 400);
+    // un documento fotografato con un nome e un file qualsiasi, così com'è
+    let r = t.post(Some(&cookie), &seal(&t.key(), [15; 24], &named(Kind::Paper, "Impegnativa", JPEG)));
     assert_eq!((r.status, r.text().as_str()), (200, "{\"received\":2,\"category\":\"Documenti cartacei\"}"));
-    let r = t.post(Some(&cookie), &seal(&t.key(), [16; 24], &item(Kind::Pdf, PDF)));
-    assert_eq!((r.status, r.text().as_str()), (200, "{\"received\":3,\"category\":\"Documenti cartacei\"}"));
-    let kinds: Vec<Kind> = guard(&t.saved).iter().map(|(k, _)| *k).collect();
-    assert_eq!(kinds, vec![Kind::Photo, Kind::Paper, Kind::Pdf]);
-    assert_eq!(guard(&t.saved)[2].1, PDF);
+    let r = t.post(Some(&cookie), &seal(&t.key(), [16; 24], &named(Kind::File, "caffè.zip", b"PK\x03\x04 dati")));
+    assert_eq!((r.status, r.text().as_str()), (200, "{\"received\":3,\"category\":\"Altro\"}"));
+    let saved: Vec<(Kind, String)> = guard(&t.saved).iter().map(|(k, n, _)| (*k, n.clone())).collect();
+    assert_eq!(
+        saved,
+        vec![(Kind::Photo, String::new()), (Kind::Paper, "Impegnativa".into()), (Kind::File, "caffè.zip".into())]
+    );
+    assert_eq!(guard(&t.saved)[2].2, b"PK\x03\x04 dati");
     assert_eq!(t.bridge.snapshot().unwrap().1.received, 3);
     let changes = guard(&t.changes).clone();
     assert_eq!(changes.last().unwrap().received, 3);
@@ -268,13 +292,13 @@ fn troppi_tentativi_spengono_il_server() {
 
 #[test]
 fn senza_abbinamento_scade() {
-    let t = start(Limits { pairing: Duration::from_millis(200), idle: Duration::from_secs(30) });
+    let t = start(Limits { pairing: Duration::from_millis(200), idle: Some(Duration::from_secs(30)) });
     assert_eq!(t.wait_end(), End::PairingExpired);
 }
 
 #[test]
 fn senza_foto_dopo_l_abbinamento_si_chiude() {
-    let t = start(Limits { pairing: Duration::from_secs(30), idle: Duration::from_millis(300) });
+    let t = start(Limits { pairing: Duration::from_secs(30), idle: Some(Duration::from_millis(300)) });
     t.pair();
     assert_eq!(t.wait_end(), End::Idle);
 }
@@ -305,10 +329,55 @@ fn salvataggio_non_riuscito_si_puo_riprovare() {
 }
 
 #[test]
+fn senza_limite_resta_aperto_finche_non_si_disconnette() {
+    let t = start(Limits { pairing: Duration::from_secs(30), idle: None });
+    let cookie = t.pair();
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(t.bridge.snapshot().unwrap().1.ended, None);
+    assert_eq!(t.post(Some(&cookie), &seal(&t.key(), [1; 24], &item(Kind::Photo, JPEG))).status, 200);
+    t.bridge.stop(End::Disconnected);
+    assert_eq!(t.wait_end(), End::Disconnected);
+}
+
+#[test]
+fn disconnetti_dal_telefono_con_o_senza_blocco() {
+    let fine = |t: &Test, cookie: Option<&str>, body: &[u8]| {
+        let c = cookie.map(|c| format!("Cookie: s={c}\r\n")).unwrap_or_default();
+        let mut req =
+            format!("POST /fine HTTP/1.1\r\nHost: {}\r\n{c}Content-Length: {}\r\n\r\n", t.link.address, body.len()).into_bytes();
+        req.extend_from_slice(body);
+        send(&t.link.address, &req).status
+    };
+    let t = start(quick());
+    let cookie = t.pair();
+    // senza cookie, senza chiave o con un comando sconosciuto non chiude nulla
+    assert_eq!(fine(&t, None, &seal(&t.key(), [1; 24], &[1])), 403);
+    assert_eq!(fine(&t, Some(&cookie), &seal(&[9; 32], [2; 24], &[1])), 400);
+    assert_eq!(fine(&t, Some(&cookie), &seal(&t.key(), [3; 24], &[5])), 400);
+    assert_eq!(fine(&t, Some(&cookie), &seal(&t.key(), [4; 24], &[1, 1])), 413);
+    assert_eq!(t.bridge.snapshot().unwrap().1.ended, None);
+    assert!(!t.locked.load(Ordering::SeqCst));
+    assert_eq!(fine(&t, Some(&cookie), &seal(&t.key(), [5; 24], &[0])), 200);
+    assert_eq!(t.wait_end(), End::PhoneDisconnected);
+    assert!(!t.locked.load(Ordering::SeqCst), "solo disconnesso");
+
+    let t = start(quick());
+    let cookie = t.pair();
+    assert_eq!(fine(&t, Some(&cookie), &seal(&t.key(), [1; 24], &[1])), 200);
+    assert_eq!(t.wait_end(), End::PhoneLocked);
+    assert!(t.locked.load(Ordering::SeqCst));
+}
+
+#[test]
 fn nuovo_collegamento_chiude_il_precedente() {
     let t = start(quick());
     let old = t.link.address.clone();
-    let hooks = Hooks { save: Box::new(|_, _| Ok(())), alive: Box::new(|| true), on_change: Box::new(|_| {}) };
+    let hooks = Hooks {
+        save: Box::new(|_| Ok("Foto")),
+        lock: Box::new(|| {}),
+        alive: Box::new(|| true),
+        on_change: Box::new(|_| {}),
+    };
     let link = t.bridge.start("paziente-2", Ipv4Addr::LOCALHOST, "B. A.", quick(), hooks).unwrap();
     assert_ne!(link.address, old);
     assert_eq!(t.bridge.snapshot().unwrap().0, "paziente-2");

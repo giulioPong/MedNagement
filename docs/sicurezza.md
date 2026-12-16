@@ -74,17 +74,25 @@ un paziente (`src-tauri/src/phone/`).
 
 - **Acceso solo mentre serve**: il server ascolta sull'indirizzo della rete dello studio (mai su
   VPN o indirizzi pubblici), su una porta scelta dal sistema, e si spegne chiudendo la finestra,
-  con "Disconnetti", al blocco dell'archivio, se nessuno si collega entro 2 minuti, dopo 20 minuti
-  senza invii e dopo 5 richieste non valide.
+  con "Disconnetti" (sul computer o sul telefono), al blocco dell'archivio, se nessuno si collega
+  entro 2 minuti, dopo 5 richieste non valide e dopo un tempo senza invii scelto nelle
+  Impostazioni (di serie 20 minuti; "Nessun limite" lo toglie, ma resta il blocco dell'archivio
+  per inattività del computer).
 - **Legato a un paziente**: il QR si apre dalla scheda e i file vanno lì: le foto in Foto, i
-  documenti fotografati e i PDF in Documenti cartacei. Il telefono non vede elenchi, nomi né
-  documenti: riceve solo una pagina e invia file. Il PC accetta solo JPEG e PDF, controllati dal
-  contenuto (non dal nome), fino a 50 MB.
+  documenti fotografati e i PDF in Documenti cartacei, gli altri file in Altro, con il nome scelto
+  sul telefono (ripulito dei caratteri non ammessi nei nomi di file). Il telefono non vede elenchi,
+  nomi né documenti: riceve solo una pagina e invia file. Le foto devono essere JPEG (controllato
+  dal contenuto); gli altri file entrano come sono, fino a 50 MB, come quelli importati dal
+  computer: il programma li mostra o li esporta, non li apre mai con altri programmi.
+- **Blocco dal telefono**: "Disconnetti e blocca l'archivio" sul telefono chiude il collegamento e
+  blocca l'archivio sul computer (serve di nuovo la password). Richiede cookie e chiave come un
+  invio; può solo chiudere, non aprire nulla.
 - **Abbinamento**: il QR contiene un token di 128 bit, valido una volta sola; il primo telefono che
   lo usa riceve un cookie di sessione, chi fotografa il codice dopo non entra.
 - **Cifratura applicativa**: la chiave (256 bit) sta nel QR dopo `#`, parte che il browser non
   manda mai al server. Il telefono ridimensiona foto e documenti fotografati in JPEG (perdendo anche
-  i dati nascosti, come la posizione; i PDF partono come sono) e li cifra con `nacl.secretbox`
+  i dati nascosti, come la posizione; gli altri file partono come sono) e li cifra, nome compreso,
+  con `nacl.secretbox`
   (XSalsa20-Poly1305); il PC li decifra in memoria e li cifra nell'archivio come ogni documento.
   Nessun file temporaneo in chiaro.
 - **Sulla rete passano solo dati cifrati**: chi ascolta il Wi-Fi non vede i file, non può inviarne

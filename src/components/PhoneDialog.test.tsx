@@ -36,6 +36,7 @@ describe("PhoneDialog", () => {
 
     await act(() => vi.advanceTimersByTimeAsync(1600));
     expect(within(dialog).getByText("Telefono collegato")).toBeTruthy();
+    expect(within(dialog).getByText(/si chiude da solo dopo 20 minuti senza invii/)).toBeTruthy();
     expect(onReceived).not.toHaveBeenCalled();
 
     await act(() => vi.advanceTimersByTimeAsync(2600));
@@ -47,6 +48,22 @@ describe("PhoneDialog", () => {
     unmount();
     expect(stop).toHaveBeenCalledWith(expect.any(Number));
     expect((await api.phoneStatus()).active).toBe(false);
+  });
+
+  it("senza limite di tempo nelle impostazioni lo dice", async () => {
+    await api.unlock(PASSWORD).catch(() => {});
+    const prefs = await api.getPreferences();
+    await api.setPreferences({ ...prefs, phoneIdleMinutes: 0 });
+    try {
+      const { dialog } = renderDialog();
+      await within(dialog).findByRole("img", { name: /Codice da inquadrare/ });
+      await act(() => vi.advanceTimersByTimeAsync(1600));
+      const hint = within(dialog).getByText(/si chiude da solo/).textContent ?? "";
+      expect(hint).not.toMatch(/minuti/);
+      expect(hint).toMatch(/quando l'archivio si blocca/);
+    } finally {
+      await api.setPreferences(prefs);
+    }
   });
 
   it("archivio bloccato: niente codice, si può riprovare", async () => {

@@ -393,9 +393,17 @@ pub async fn open_document(core: Core<'_>, id: String) -> Res<Response> {
 pub async fn phone_start(app: AppHandle, core: Core<'_>, patient_id: String) -> Res<PhoneLink> {
     let core = core.inner().clone();
     blocking("phone_start", move || {
-        core.phone_start(&patient_id, move |s| {
-            let _ = app.emit("phone-status", s);
-        })
+        let status = app.clone();
+        core.phone_start(
+            &patient_id,
+            move |s| {
+                let _ = status.emit("phone-status", s);
+            },
+            // "Disconnetti e blocca l'archivio" sul telefono: il PC torna alla password
+            move || {
+                let _ = app.emit("vault-locked", ());
+            },
+        )
     })
     .await
 }

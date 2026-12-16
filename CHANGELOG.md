@@ -9,10 +9,13 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 **Nuove funzioni**
 - **Foto e documenti dal telefono**: nella scheda del paziente, sezione Documenti, "Dal telefono"
   apre un codice QR da inquadrare con il telefono collegato al Wi-Fi dello studio. Dal telefono si
-  scattano foto (categoria Foto), si fotografano documenti di carta o si caricano PDF, come le
-  scansioni di più pagine (Documenti cartacei). Arrivano subito nella scheda, senza cavi, app o
-  internet. Viaggiano cifrati, valgono solo per quel paziente e il collegamento si chiude da solo al
-  blocco dell'archivio o dopo 20 minuti senza invii. Dettagli e limiti in `docs/sicurezza.md`.
+  scattano foto (categoria Foto), si fotografano documenti di carta o si carica qualsiasi file, come
+  le scansioni di più pagine in PDF (Documenti cartacei; gli altri file in Altro), dando a ciascuno
+  un nome. Arrivano subito nella scheda, senza cavi, app o internet. Viaggiano cifrati e valgono
+  solo per quel paziente. Dal telefono ci si può disconnettere, anche bloccando l'archivio sul
+  computer. Il collegamento si chiude da solo al blocco dell'archivio e dopo un tempo senza invii
+  scelto nelle Impostazioni (di serie 20 minuti, oppure nessun limite). Dettagli e limiti in
+  `docs/sicurezza.md`.
 
 **Sotto il cofano**
 - Nel registro degli accessi i file arrivati dal telefono sono segnati (`from_phone=1`).

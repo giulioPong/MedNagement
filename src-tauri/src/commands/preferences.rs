@@ -12,6 +12,10 @@ pub const IDLE_TIMEOUT_CHOICES: [u32; 5] = [5, 10, 15, 30, 0];
 const IDLE_MIN: u32 = 5;
 const IDLE_MAX: u32 = 30;
 pub const DEFAULT_IDLE_MINUTES: u32 = 15;
+/// "Dal telefono": minuti senza invii dopo i quali il collegamento si chiude; `0` = nessun
+/// limite (si chiude comunque con "Disconnetti" e al blocco dell'archivio).
+pub const PHONE_IDLE_CHOICES: [u32; 5] = [10, 20, 30, 60, 0];
+pub const DEFAULT_PHONE_IDLE_MINUTES: u32 = 20;
 /// Lunghezza massima del nome dello studio (caratteri).
 pub const MAX_STUDIO_NAME_CHARS: usize = 80;
 
@@ -64,11 +68,13 @@ pub struct Preferences {
     pub lock_on_session_events: bool,
     /// Animazioni dell'interfaccia (di serie sì). Se no, tutto compare e cambia senza movimento.
     pub animations: bool,
+    /// "Dal telefono": minuti senza invii prima della chiusura (`PHONE_IDLE_CHOICES`, 0 = mai).
+    pub phone_idle_minutes: u32,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
-        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal, check_updates_on_start: true, theme: Theme::Dark, studio_name: String::new(), patient_tab: PatientTab::Overview, lock_on_session_events: true, animations: true }
+        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal, check_updates_on_start: true, theme: Theme::Dark, studio_name: String::new(), patient_tab: PatientTab::Overview, lock_on_session_events: true, animations: true, phone_idle_minutes: DEFAULT_PHONE_IDLE_MINUTES }
     }
 }
 
@@ -83,7 +89,18 @@ impl Preferences {
         if p.idle_timeout_minutes != 0 {
             p.idle_timeout_minutes = p.idle_timeout_minutes.clamp(IDLE_MIN, IDLE_MAX);
         }
+        if !PHONE_IDLE_CHOICES.contains(&p.phone_idle_minutes) {
+            p.phone_idle_minutes = DEFAULT_PHONE_IDLE_MINUTES;
+        }
         p
+    }
+
+    /// Limite del collegamento con il telefono; `None` = nessuno.
+    pub fn phone_idle(&self) -> Option<Duration> {
+        match self.phone_idle_minutes {
+            0 => None,
+            m => Some(Duration::from_secs(u64::from(m) * 60)),
+        }
     }
 
     /// `0` (mai) diventa un tempo che non scade.
@@ -124,6 +141,9 @@ impl AppCore {
         self.auth()?;
         if !IDLE_TIMEOUT_CHOICES.contains(&p.idle_timeout_minutes) {
             return Err(CommandError::invalid("Tempo di blocco non valido."));
+        }
+        if !PHONE_IDLE_CHOICES.contains(&p.phone_idle_minutes) {
+            return Err(CommandError::invalid("Tempo del collegamento con il telefono non valido."));
         }
         if p.studio_name.trim().chars().count() > MAX_STUDIO_NAME_CHARS {
             return Err(CommandError::invalid("Il nome dello studio è troppo lungo (massimo 80 caratteri)."));

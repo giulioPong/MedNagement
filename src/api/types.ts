@@ -99,5 +99,9 @@ export const CATEGORY_TAGS = [
 /** Minuti di inattività prima del blocco; 0 = mai (restano Win+L e sospensione). */
 export const IDLE_TIMEOUT_CHOICES = [5, 10, 15, 30, 0] as const;
 
+/** "Dal telefono": minuti senza invii prima che il collegamento si chiuda; 0 = nessun limite
+ * (come `PHONE_IDLE_CHOICES` in Rust). */
+export const PHONE_IDLE_CHOICES = [10, 20, 30, 60, 0] as const;
+
 /** Ordinamento dell'elenco dei pazienti (parametro `sort` di `list_patients`). */
 export type PatientSort = "created" | "lastOpened" | "name" | "youngest" | "oldest";

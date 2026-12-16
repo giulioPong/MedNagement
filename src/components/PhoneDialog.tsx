@@ -5,13 +5,21 @@ import type { PhoneEnd, PhoneLink, PhoneStatus } from "../api/types";
 
 const END_TEXT: Record<PhoneEnd, string> = {
   disconnected: "Collegamento chiuso.",
+  phoneDisconnected: "Il telefono si è disconnesso.",
+  phoneLocked: "Il telefono si è disconnesso e ha bloccato l'archivio.",
   pairingExpired: "Il codice è scaduto: nessun telefono si è collegato entro 2 minuti.",
-  idle: "Collegamento chiuso dopo 20 minuti senza invii.",
+  idle: "Collegamento chiuso: troppo tempo senza invii dal telefono.",
   locked: "Collegamento chiuso: l'archivio è stato bloccato.",
   tooManyFailures:
     "Collegamento chiuso per sicurezza: dalla rete sono arrivate troppe richieste non valide. Se non eri tu a provare, avvisa chi gestisce la rete dello studio.",
   failed: "Il collegamento si è interrotto per un errore di rete.",
 };
+
+/** Quando si chiude da solo, secondo l'impostazione. */
+function closesText(idleMinutes: number): string {
+  const when = idleMinutes === 60 ? "dopo 1 ora senza invii, " : idleMinutes > 0 ? `dopo ${idleMinutes} minuti senza invii, ` : "";
+  return `Il collegamento si chiude da solo ${when}quando l'archivio si blocca o con "Disconnetti" sul telefono.`;
+}
 
 /** QR come un solo tracciato SVG, con il margine bianco che serve ai lettori. */
 export function QrCode(props: { size: number; modules: boolean[]; label: string }) {
@@ -32,7 +40,7 @@ export function QrCode(props: { size: number; modules: boolean[]; label: string 
 /**
  * "Dal telefono": mostra il QR del collegamento per questa scheda e il suo stato. Il
  * collegamento vive quanto la finestra: chiuderla (o lasciare la scheda) lo chiude. Ogni file
- * ricevuto (foto, documento fotografato, PDF) chiama `onReceived`, così l'elenco si aggiorna.
+ * ricevuto (foto, documento fotografato, qualsiasi file) chiama `onReceived`, così l'elenco si aggiorna.
  */
 export function PhoneDialog(props: { patientId: string; patientName: string; onReceived: () => void; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -131,10 +139,7 @@ export function PhoneDialog(props: { patientId: string; patientName: string; onR
             <ol className="phone-steps">
               <li>Collega il telefono alla rete Wi-Fi dello studio.</li>
               <li>Apri la fotocamera e inquadra il codice, poi tocca il collegamento che compare.</li>
-              <li>
-                Scatta foto, fotografa documenti o carica PDF: arrivano qui, le foto in Foto e i documenti in Documenti
-                cartacei.
-              </li>
+              <li>Scatta foto, fotografa documenti o carica file, dando un nome se vuoi: arrivano qui, nella scheda.</li>
             </ol>
             <p className="hint">Il codice vale 2 minuti e per un solo telefono. I file viaggiano cifrati.</p>
             <details className="phone-help">
@@ -156,9 +161,9 @@ export function PhoneDialog(props: { patientId: string; patientName: string; onR
         <div className="phone-live" role="status" aria-live="polite">
           <p className="phone-connected">Telefono collegato</p>
           <p>{count === 0
-              ? "Scatta foto o carica documenti dal telefono: compariranno tra i documenti."
+              ? "Scatta foto o carica file dal telefono: compariranno tra i documenti."
               : `${receivedText} e salvat${count === 1 ? "o" : "i"} nella scheda.`}</p>
-          <p className="hint">Il collegamento si chiude da solo dopo 20 minuti senza invii o quando l'archivio si blocca.</p>
+          <p className="hint">{closesText(link.idleMinutes)}</p>
         </div>
       )}
 
