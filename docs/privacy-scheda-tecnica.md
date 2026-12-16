@@ -101,8 +101,9 @@ Informazioni**.
   **rete locale** dello studio, senza internet. Viaggiano cifrati, vanno solo nella scheda di quel
   paziente e il collegamento si chiude da solo (al blocco dell'archivio e, se impostato, dopo un
   tempo senza invii; di serie 20 minuti). Il
-  telefono non riceve dati dei pazienti. Le copie rimaste sul telefono (galleria, scansioni, file
-  scaricati) vanno cancellate.
+  telefono riceve solo il nome del paziente della scheda aperta, scritto nel codice QR. Le copie
+  rimaste sul telefono (galleria, scansioni, file scaricati, cronologia del browser) vanno
+  cancellate.
 - **Log diagnostici** (per l'assistenza): contengono solo nomi delle operazioni, codici d'errore e
   durate. Niente dati dei pazienti, niente percorsi di file. Sono conservati 30 giorni.
 - Interfaccia isolata: politica di sicurezza dei contenuti restrittiva, nessuna risorsa caricata da

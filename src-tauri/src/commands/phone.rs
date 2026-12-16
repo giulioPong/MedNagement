@@ -57,7 +57,8 @@ impl PhoneStatus {
     }
 }
 
-/// Iniziali da mostrare sul telefono, nell'ordine della scheda ("Rossi Mario" → "R. M.").
+/// Lunghezza massima del nome mostrato sul telefono (caratteri): il QR resta leggibile.
+const MAX_PHONE_LABEL_CHARS: usize = 60;
 /// Lunghezza massima del nome scelto sul telefono (caratteri, estensione compresa).
 const MAX_PHONE_NAME_CHARS: usize = 120;
 
@@ -123,13 +124,10 @@ fn phone_file_type(kind: Kind, name: &str, file: &[u8]) -> (&'static str, &'stat
     }
 }
 
-fn initials(last_name: &str, first_name: &str) -> String {
-    [last_name, first_name]
-        .iter()
-        .filter_map(|n| n.trim().chars().next())
-        .map(|c| format!("{}.", c.to_uppercase()))
-        .collect::<Vec<_>>()
-        .join(" ")
+/// Nome da mostrare sul telefono, nell'ordine della scheda: "Rossi Mario".
+pub(super) fn phone_label(last_name: &str, first_name: &str) -> String {
+    let full = format!("{last_name} {first_name}");
+    full.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_PHONE_LABEL_CHARS).collect()
 }
 
 impl AppCore {
@@ -181,7 +179,7 @@ impl AppCore {
         };
         let link = self
             .phone
-            .start(&id, ip, &initials(&p.last_name, &p.first_name), limits, hooks)
+            .start(&id, ip, &phone_label(&p.last_name, &p.first_name), limits, hooks)
             .map_err(|e| CommandError::new(ErrorCode::IoError, "Impossibile aprire il collegamento con il telefono.").with_detail(e.to_string()))?;
         tracing::info!("collegamento con il telefono aperto");
         let idle_minutes = limits.idle.map_or(0, |d| (d.as_secs() / 60) as u32);

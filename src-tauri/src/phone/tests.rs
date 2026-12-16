@@ -42,6 +42,7 @@ fn esadecimale_e_frammento() {
     assert!(unhex::<3>("000ffg").is_none());
     assert!(unhex::<2>("é0ff").is_none());
     assert_eq!(percent_encode("R. M."), "R.%20M.");
+    assert_eq!(percent_encode("D'Amico Niccolò"), "D%27Amico%20Niccol%C3%B2");
     assert_eq!(percent_encode("À. #&"), "%C3%80.%20%23%26");
 }
 
@@ -90,7 +91,7 @@ fn start(limits: Limits) -> Test {
         alive: Box::new(move || a.load(Ordering::SeqCst)),
         on_change: Box::new(move |snap| guard(&c).push(snap)),
     };
-    let link = bridge.start("paziente-1", Ipv4Addr::LOCALHOST, "R. M.", limits, hooks).unwrap();
+    let link = bridge.start("paziente-1", Ipv4Addr::LOCALHOST, "Rossi Mario", limits, hooks).unwrap();
     Test { bridge, link, saved, alive, fail_save, changes, locked }
 }
 
@@ -189,7 +190,7 @@ fn qr_con_token_e_chiave_solo_dopo_il_cancelletto() {
     let t = start(quick());
     let (before, after) = t.link.url.split_once('#').unwrap();
     assert!(before.starts_with(&format!("http://{}/?t=", t.link.address)));
-    assert!(after.starts_with("k=") && after.ends_with("&n=R.%20M."));
+    assert!(after.starts_with("k=") && after.ends_with("&n=Rossi%20Mario"));
     assert_eq!(t.token().len(), 32);
     assert_eq!(t.link.qr_modules.len(), t.link.qr_size * t.link.qr_size);
     t.bridge.stop(End::Disconnected);

@@ -80,8 +80,8 @@ un paziente (`src-tauri/src/phone/`).
   per inattività del computer).
 - **Legato a un paziente**: il QR si apre dalla scheda e i file vanno lì: le foto in Foto, i
   documenti fotografati e i PDF in Documenti cartacei, gli altri file in Altro, con il nome scelto
-  sul telefono (ripulito dei caratteri non ammessi nei nomi di file). Il telefono non vede elenchi,
-  nomi né documenti: riceve solo una pagina e invia file. Le foto devono essere JPEG (controllato
+  sul telefono (ripulito dei caratteri non ammessi nei nomi di file). Il telefono non vede elenchi
+  né documenti: riceve solo una pagina con il nome del paziente della scheda (dal QR) e invia file. Le foto devono essere JPEG (controllato
   dal contenuto); gli altri file entrano come sono, fino a 50 MB, come quelli importati dal
   computer: il programma li mostra o li esporta, non li apre mai con altri programmi.
 - **Blocco dal telefono**: "Disconnetti e blocca l'archivio" sul telefono chiude il collegamento e
@@ -97,7 +97,9 @@ un paziente (`src-tauri/src/phone/`).
   Nessun file temporaneo in chiaro.
 - **Sulla rete passano solo dati cifrati**: chi ascolta il Wi-Fi non vede i file, non può inviarne
   (senza chiave non si decifrano: contano come tentativi falliti) né rimandare quelle viste (nonce
-  già usato). Le iniziali del paziente mostrate sul telefono stanno anch'esse dopo `#`.
+  già usato). Il nome del paziente mostrato sul telefono sta anch'esso dopo `#`. Resta però
+  nella cronologia del browser del telefono, insieme all'indirizzo (la chiave non serve più a
+  nulla dopo la chiusura del collegamento).
 - **Intestazioni**: Host verificato (contro il DNS rebinding), CSP che permette solo risorse dello
   stesso server, niente cache, niente referrer.
 - I file dal telefono non contano come attività: un PC lasciato sbloccato si blocca comunque, e con lui si
@@ -133,7 +135,7 @@ studio, non quella data ai pazienti.
 - **Lo ZIP esportato** per il paziente è in chiaro, per scelta: va consegnato e poi cancellato.
 - **Chi controlla la rete dello studio** mentre è aperta "Dal telefono" (vedi sopra).
 - **Il telefono stesso**: se la fotocamera salva anche nella galleria, la copia sul telefono è
-  fuori dall'archivio.
+  fuori dall'archivio; il nome del paziente resta nella cronologia del browser del telefono.
 
 ### Requisiti operativi
 

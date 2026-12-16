@@ -3,8 +3,8 @@
 //!
 //! # Flusso
 //! 1. Il PC genera in memoria un token (128 bit) e una chiave (256 bit) e mostra un QR con
-//!    `http://IP:PORTA/?t=<token>#k=<chiave>&n=<iniziali>`. Il browser non manda MAI al server
-//!    quello che segue `#`: chiave e iniziali del paziente non passano dalla rete.
+//!    `http://IP:PORTA/?t=<token>#k=<chiave>&n=<nome>`. Il browser non manda MAI al server
+//!    quello che segue `#`: chiave e nome del paziente non passano dalla rete.
 //! 2. Abbinamento: la prima apertura con il token giusto, entro `PAIRING_WINDOW`, riceve un
 //!    cookie di sessione e consuma il token. Chi fotografa il QR dopo non entra più.
 //! 3. Il telefono prepara il file (foto e documenti fotografati: ridimensionati in JPEG; altri
@@ -205,9 +205,10 @@ fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl PhoneBridge {
     /// Avvia un collegamento su `ip` (porta scelta dal sistema), chiudendo quello precedente.
-    /// `owner` identifica chi l'ha aperto (il paziente) per `snapshot`; `initials` finisce
+    /// `owner` identifica chi l'ha aperto (il paziente) per `snapshot`; `label` (il nome del
+    /// paziente) finisce
     /// solo nel QR, dopo `#`.
-    pub fn start(&self, owner: &str, ip: Ipv4Addr, initials: &str, limits: Limits, hooks: Hooks) -> io::Result<Link> {
+    pub fn start(&self, owner: &str, ip: Ipv4Addr, label: &str, limits: Limits, hooks: Hooks) -> io::Result<Link> {
         self.stop(End::Disconnected);
         let session = {
             let mut n = guard(&self.sessions);
@@ -223,7 +224,7 @@ impl PhoneBridge {
             "http://{address}/?t={}#k={}&n={}",
             hex(&secrets.token[..]),
             hex(&secrets.key[..]),
-            percent_encode(initials)
+            percent_encode(label)
         );
         let qr = qrcode::QrCode::with_error_correction_level(url.as_bytes(), qrcode::EcLevel::M)
             .map_err(|_| io::Error::other("indirizzo troppo lungo per il QR"))?;

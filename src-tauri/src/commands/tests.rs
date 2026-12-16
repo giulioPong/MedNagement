@@ -2355,7 +2355,7 @@ fn foto_dal_telefono_nella_scheda_e_chiusura_al_blocco() {
     let events = Arc::new(Mutex::new(Vec::new()));
     let ev = events.clone();
     let link = c.phone_start(&pid, move |s| ev.lock().unwrap().push(s), || {}).unwrap();
-    assert!(link.url.ends_with("&n=R.%20M."), "{}", link.url);
+    assert!(link.url.ends_with("&n=Rossi%20Mario"), "{}", link.url);
     assert_eq!(link.idle_minutes, 20, "di serie 20 minuti");
     assert!(c.phone_status().active);
 
@@ -2422,6 +2422,14 @@ fn foto_dal_telefono_nella_scheda_e_chiusura_al_blocco() {
     assert_eq!((st.active, st.ended), (false, Some(crate::phone::End::Locked)));
     assert_eq!(events.lock().unwrap().last().unwrap().ended, Some(crate::phone::End::Locked));
     assert!(std::net::TcpStream::connect(&link.address).is_err(), "porta ancora aperta dopo il blocco");
+}
+
+#[test]
+fn nome_del_paziente_sul_telefono() {
+    use super::phone::phone_label;
+    assert_eq!(phone_label("  De  Luca ", "Anna Maria"), "De Luca Anna Maria");
+    assert_eq!(phone_label("Rossi", ""), "Rossi");
+    assert_eq!(phone_label(&"à".repeat(50), &"è".repeat(50)).chars().count(), 60);
 }
 
 #[test]
