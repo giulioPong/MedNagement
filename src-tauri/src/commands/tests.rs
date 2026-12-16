@@ -1218,6 +1218,7 @@ fn preferenze_validate_e_applicate_subito() {
         patient_tab: PatientTab::Documents,
         lock_on_session_events: false,
         animations: false,
+        phone_idle_minutes: 30,
     };
     assert_eq!(code(c.set_preferences(p.clone())), ErrorCode::Locked);
     c.setup_vault(PW).unwrap();
@@ -2267,4 +2268,238 @@ fn segnalazione_di_un_problema() {
     assert_eq!(r.to, SUPPORT_EMAIL, "sempre lo stesso destinatario, anche da bloccato");
     assert_eq!(code(c.problem_report(&"x".repeat(MAX_PROBLEM_CHARS + 1), None, None)), ErrorCode::InvalidInput);
     fs::remove_dir_all(dir).ok();
+}
+
+// ───── foto dal telefono ─────
+
+use std::sync::Arc;
+
+/// Un telefono finto: si abbina con il token del QR e cifra con la chiave del frammento.
+struct PhoneClient {
+    address: String,
+    cookie: String,
+    cipher: crypto_secretbox::XSalsa20Poly1305,
+    nonce: u8,
+}
+
+impl PhoneClient {
+    fn pair(link: &PhoneLink) -> Self {
+        use crypto_secretbox::aead::KeyInit;
+        let token = link.url.split("?t=").nth(1).unwrap().split('#').next().unwrap();
+        let key_hex = link.url.split("#k=").nth(1).unwrap().split('&').next().unwrap();
+        let key: Vec<u8> = (0..32).map(|i| u8::from_str_radix(&key_hex[2 * i..2 * i + 2], 16).unwrap()).collect();
+        let page = Self::http(&link.address, format!("GET /?t={token} HTTP/1.1\r\nHost: {}\r\n\r\n", link.address).as_bytes());
+        let cookie = page.lines().find_map(|l| l.strip_prefix("Set-Cookie: ")).unwrap().split(';').next().unwrap().to_string();
+        PhoneClient {
+            address: link.address.clone(),
+            cookie,
+            cipher: crypto_secretbox::XSalsa20Poly1305::new_from_slice(&key).unwrap(),
+            nonce: 0,
+        }
+    }
+
+    fn http(addr: &str, req: &[u8]) -> String {
+        use std::io::{Read, Write};
+        let mut s = std::net::TcpStream::connect(addr).unwrap();
+        s.write_all(req).unwrap();
+        let mut out = Vec::new();
+        let _ = s.read_to_end(&mut out);
+        String::from_utf8_lossy(&out).into_owned()
+    }
+
+    /// Stato HTTP di una richiesta cifrata.
+    fn post(&mut self, path: &str, plain: &[u8]) -> u16 {
+        use crypto_secretbox::aead::Aead;
+        self.nonce += 1;
+        let nonce = [self.nonce; 24];
+        let sealed = self.cipher.encrypt(crypto_secretbox::Nonce::from_slice(&nonce), plain).unwrap();
+        let body = [&nonce[..], &sealed].concat();
+        let mut req = format!(
+            "POST {path} HTTP/1.1\r\nHost: {}\r\nCookie: {}\r\nContent-Length: {}\r\n\r\n",
+            self.address,
+            self.cookie,
+            body.len()
+        )
+        .into_bytes();
+        req.extend_from_slice(&body);
+        Self::http(&self.address, &req).split(' ').nth(1).unwrap().parse().unwrap()
+    }
+
+    /// Invia un file (tipo come `phone::Kind`) con il nome scritto sul telefono.
+    fn send(&mut self, kind: u8, name: &str, file: &[u8]) -> u16 {
+        let plain = [&[kind, name.len() as u8][..], name.as_bytes(), file].concat();
+        self.post("/file", &plain)
+    }
+}
+
+fn phone_wait_end(c: &AppCore) -> PhoneStatus {
+    for _ in 0..100 {
+        let s = c.phone_status();
+        if s.ended.is_some() {
+            return s;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("collegamento con il telefono ancora aperto");
+}
+
+#[test]
+fn foto_dal_telefono_nella_scheda_e_chiusura_al_blocco() {
+    let (_dir, c) = core();
+    let c = Arc::new(c.with_phone_ip(std::net::Ipv4Addr::LOCALHOST));
+    assert_eq!(code(c.phone_start("x", |_| {}, || {})), ErrorCode::Locked);
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    assert_eq!(c.phone_status(), PhoneStatus { session: 0, patient_id: None, active: false, paired: false, received: 0, ended: None });
+
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let ev = events.clone();
+    let link = c.phone_start(&pid, move |s| ev.lock().unwrap().push(s), || {}).unwrap();
+    assert!(link.url.ends_with("&n=Rossi%20Mario"), "{}", link.url);
+    assert_eq!(link.idle_minutes, 20, "di serie 20 minuti");
+    assert!(c.phone_status().active);
+
+    let jpeg = [&[0xFF, 0xD8, 0xFF, 0xE0][..], &data(3000)].concat();
+    let pdf = [&b"%PDF-1.7\n"[..], &data(2000)].concat();
+    let stl = [&b"solid dente\n"[..], &data(500)].concat();
+    let mut phone = PhoneClient::pair(&link);
+    let sent = [
+        phone.send(1, "", &jpeg),
+        phone.send(2, "Impegnativa ASL.JPG", &jpeg),
+        phone.send(3, "scansione.pdf", &pdf),
+        phone.send(3, "", &pdf),
+        phone.send(3, "arcata superiore.stl", &stl),
+        phone.send(3, "note: a/b?.txt", b"testo"),
+        phone.send(3, "senza estensione", &jpeg),
+        // le foto devono essere JPEG; un tipo sconosciuto o un nome che sfora non passano
+        phone.send(1, "", &pdf),
+        phone.send(9, "", &jpeg),
+        phone.post("/file", &[3, 200, b'a']),
+    ];
+    assert_eq!(sent, [200, 200, 200, 200, 200, 200, 200, 415, 400, 400]);
+    let mut got: Vec<(String, String, String)> = c
+        .list_documents(&pid, None)
+        .unwrap()
+        .into_iter()
+        .map(|d| {
+            // l'ora cambia: resta solo l'inizio dei nomi automatici
+            let name = match d.original_filename.split_once(" dal telefono 20") {
+                Some((what, rest)) => format!("{what} dal telefono (ora){}", &rest[rest.len() - 4..]),
+                None => d.original_filename,
+            };
+            (name, d.category_tag, d.mime_type)
+        })
+        .collect();
+    got.sort();
+    let want = [
+        ("File dal telefono (ora).pdf", "Documenti cartacei", "application/pdf"),
+        ("Foto dal telefono (ora).jpg", "Foto", "image/jpeg"),
+        ("Impegnativa ASL.jpg", "Documenti cartacei", "image/jpeg"),
+        ("arcata superiore.stl", "Altro", "model/stl"),
+        ("note a b.txt", "Altro", "text/plain"),
+        ("scansione.pdf", "Documenti cartacei", "application/pdf"),
+        ("senza estensione", "Foto", "image/jpeg"),
+    ];
+    let want: Vec<(String, String, String)> = want.iter().map(|(a, b, m)| (a.to_string(), b.to_string(), m.to_string())).collect();
+    assert_eq!(got, want);
+    let docs = c.list_documents(&pid, None).unwrap();
+    let scan = docs.iter().find(|d| d.original_filename == "scansione.pdf").unwrap();
+    assert_eq!(&c.open_document(&scan.id).unwrap().1[..], &pdf[..]);
+    let from_phone: i64 = c
+        .with_db(|db| {
+            Ok(db
+                .conn()
+                .query_row("SELECT count(*) FROM audit_log WHERE action = 'UPLOAD_FILE' AND details = 'from_phone=1'", [], |r| r.get(0))
+                .unwrap())
+        })
+        .unwrap();
+    assert_eq!(from_phone, 7);
+    let st = c.phone_status();
+    assert_eq!((st.patient_id.as_deref(), st.paired, st.received), (Some(pid.as_str()), true, 7));
+
+    c.lock().unwrap();
+    let st = phone_wait_end(&c);
+    assert_eq!((st.active, st.ended), (false, Some(crate::phone::End::Locked)));
+    assert_eq!(events.lock().unwrap().last().unwrap().ended, Some(crate::phone::End::Locked));
+    assert!(std::net::TcpStream::connect(&link.address).is_err(), "porta ancora aperta dopo il blocco");
+}
+
+#[test]
+fn nome_del_paziente_sul_telefono() {
+    use super::phone::phone_label;
+    assert_eq!(phone_label("  De  Luca ", "Anna Maria"), "De Luca Anna Maria");
+    assert_eq!(phone_label("Rossi", ""), "Rossi");
+    assert_eq!(phone_label(&"à".repeat(50), &"è".repeat(50)).chars().count(), 60);
+}
+
+#[test]
+fn nomi_dal_telefono_ripuliti() {
+    use super::phone::clean_phone_name;
+    assert_eq!(clean_phone_name("  Referto\tpanoramica  "), "Referto panoramica");
+    assert_eq!(clean_phone_name(r#"a\b/c:d*e?f"g<h>i|j"#), "a b c d e f g h i j");
+    assert_eq!(clean_phone_name("nome. . ."), "nome");
+    assert_eq!(clean_phone_name("esame?.pdf"), "esame.pdf");
+    assert_eq!(clean_phone_name("riga\nnuova\u{0}"), "riga nuova");
+    assert_eq!(clean_phone_name(&"è".repeat(300)).chars().count(), 120);
+    assert_eq!(clean_phone_name(" ... "), "");
+}
+
+#[test]
+fn telefono_disconnette_o_blocca_l_archivio() {
+    let (_dir, c) = core();
+    let c = Arc::new(c.with_phone_ip(std::net::Ipv4Addr::LOCALHOST));
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Anna", "Bianchi", "1990-01-01", None)).unwrap();
+    let locked = Arc::new(AtomicBool::new(false));
+
+    // "Disconnetti" sul telefono: l'archivio resta aperto
+    let mut phone = PhoneClient::pair(&c.phone_start(&pid, |_| {}, || {}).unwrap());
+    assert_eq!(phone.post("/fine", &[7]), 400);
+    assert_eq!(phone.post("/fine", &[0]), 200);
+    assert_eq!(phone_wait_end(&c).ended, Some(crate::phone::End::PhoneDisconnected));
+    assert!(c.list_documents(&pid, None).is_ok());
+
+    // "Disconnetti e blocca l'archivio"
+    let l = locked.clone();
+    let link = c.phone_start(&pid, |_| {}, move || l.store(true, Ordering::SeqCst)).unwrap();
+    let mut phone = PhoneClient::pair(&link);
+    assert_eq!(phone.post("/fine", &[1]), 200);
+    assert_eq!(phone_wait_end(&c).ended, Some(crate::phone::End::PhoneLocked));
+    assert!(locked.load(Ordering::SeqCst));
+    assert_eq!(code(c.list_documents(&pid, None)), ErrorCode::Locked);
+}
+
+#[test]
+fn tempo_del_collegamento_con_il_telefono_nelle_impostazioni() {
+    let (_dir, c) = core();
+    let c = Arc::new(c.with_phone_ip(std::net::Ipv4Addr::LOCALHOST));
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Anna", "Bianchi", "1990-01-01", None)).unwrap();
+    let p = c.get_preferences();
+    assert_eq!(p.phone_idle_minutes, 20);
+    assert_eq!(code(c.set_preferences(Preferences { phone_idle_minutes: 7, ..p.clone() })), ErrorCode::InvalidInput);
+    c.set_preferences(Preferences { phone_idle_minutes: 0, ..p.clone() }).unwrap();
+    assert_eq!(c.phone_start(&pid, |_| {}, || {}).unwrap().idle_minutes, 0, "nessun limite");
+    c.set_preferences(Preferences { phone_idle_minutes: 60, ..p }).unwrap();
+    assert_eq!(c.phone_start(&pid, |_| {}, || {}).unwrap().idle_minutes, 60);
+    c.phone_stop(c.phone_status().session);
+}
+
+#[test]
+fn foto_dal_telefono_non_per_pazienti_nel_cestino_e_disconnetti() {
+    let (_dir, c) = core();
+    let c = Arc::new(c.with_phone_ip(std::net::Ipv4Addr::LOCALHOST));
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Anna", "Bianchi", "1990-01-01", None)).unwrap();
+    let first = c.phone_start(&pid, |_| {}, || {}).unwrap();
+    let second = c.phone_start(&pid, |_| {}, || {}).unwrap();
+    assert_eq!(second.session, first.session + 1);
+    // la chiusura del primo (arrivata in ritardo) non chiude il secondo
+    c.phone_stop(first.session);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(c.phone_status().active);
+    c.phone_stop(second.session);
+    assert_eq!(phone_wait_end(&c).ended, Some(crate::phone::End::Disconnected));
+    c.delete_patient(&pid).unwrap();
+    assert_eq!(code(c.phone_start(&pid, |_| {}, || {})), ErrorCode::InvalidState);
 }

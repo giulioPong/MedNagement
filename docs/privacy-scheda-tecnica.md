@@ -96,6 +96,14 @@ Informazioni**.
   dei pazienti né dello studio.** Come ogni connessione, rende visibile a GitHub l'indirizzo IP del
   computer. Gli aggiornamenti si installano solo su conferma e sono firmati digitalmente: se la
   firma non corrisponde, vengono scartati.
+- **Foto e documenti dal telefono** (facoltativo): solo quando lo si apre dalla scheda di un
+  paziente, il programma accetta foto, documenti fotografati e altri file da un telefono sulla
+  **rete locale** dello studio, senza internet. Viaggiano cifrati, vanno solo nella scheda di quel
+  paziente e il collegamento si chiude da solo (al blocco dell'archivio e, se impostato, dopo un
+  tempo senza invii; di serie 20 minuti). Il
+  telefono riceve solo il nome del paziente della scheda aperta, scritto nel codice QR. Le copie
+  rimaste sul telefono (galleria, scansioni, file scaricati, cronologia del browser) vanno
+  cancellate.
 - **Log diagnostici** (per l'assistenza): contengono solo nomi delle operazioni, codici d'errore e
   durate. Niente dati dei pazienti, niente percorsi di file. Sono conservati 30 giorni.
 - Interfaccia isolata: politica di sicurezza dei contenuti restrittiva, nessuna risorsa caricata da

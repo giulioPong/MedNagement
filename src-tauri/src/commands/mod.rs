@@ -62,6 +62,7 @@ mod restore;
 mod dental;
 mod trash_settings;
 mod support;
+mod phone;
 mod ts_types;
 
 pub use dto::*;
@@ -74,6 +75,7 @@ pub use restore::*;
 pub use dental::*;
 pub use trash_settings::*;
 pub use support::*;
+pub use phone::*;
 use throttle::*;
 use util::*;
 
@@ -141,6 +143,10 @@ pub struct AppCore {
     audit_check: Mutex<Option<AuditStatusDto>>,
     /// Preferenza `lock_on_session_events`, letta dal watcher di Win+L e sospensione.
     lock_on_session: AtomicBool,
+    /// "Dal telefono": il collegamento si chiude con la sessione (`close_session`).
+    phone: crate::phone::PhoneBridge,
+    /// Solo nei test: indirizzo su cui aprire il collegamento invece di quello della rete.
+    phone_ip: Option<std::net::Ipv4Addr>,
 }
 
 struct OpGuard<'a>(&'a AppCore);
@@ -176,6 +182,8 @@ impl AppCore {
             view_audit_interval: VIEW_AUDIT_INTERVAL,
             audit_check: Mutex::new(None),
             lock_on_session: AtomicBool::new(true),
+            phone: crate::phone::PhoneBridge::default(),
+            phone_ip: None,
         })
     }
 
@@ -187,6 +195,11 @@ impl AppCore {
     #[cfg(test)]
     pub fn with_kdf_params(mut self, p: KdfParams) -> Self {
         self.kdf = p;
+        self
+    }
+    #[cfg(test)]
+    pub fn with_phone_ip(mut self, ip: std::net::Ipv4Addr) -> Self {
+        self.phone_ip = Some(ip);
         self
     }
     #[cfg(test)]
@@ -406,6 +419,8 @@ impl AppCore {
     /// ogni caso, dopo aver tentato checkpoint dell'audit e snapshot. `Ok(false)` se non
     /// c'era nessuna sessione; il primo errore di salvataggio viene restituito.
     fn close_session(&self) -> Res<bool> {
+        // anche senza sessione (già scaduta): il collegamento non sopravvive al blocco
+        self.phone.stop(crate::phone::End::Locked);
         let Some(s) = self.lock_session().take() else {
             return Ok(false);
         };

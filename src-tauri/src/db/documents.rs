@@ -33,6 +33,7 @@ pub(super) fn check_trash_room(c: &Connection) -> Result<()> {
 impl Db {
     /// Va chiamata DOPO che il file `<id>.enc` è stato scritto e sincronizzato su disco:
     /// il caso peggiore in un blackout è un `.enc` orfano, non una riga senza file.
+    #[cfg(test)]
     pub fn add_document(&self, d: &NewDocument) -> Result<()> {
         self.add_document_with_details(d, None)
     }

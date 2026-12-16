@@ -14,7 +14,7 @@
 //! `upload-progress` e `import-progress` `{ done, total }` e `backup-error` `{ message }` (archivio bloccato,
 //! ma checkpoint o snapshot non salvati: va mostrato un avviso), `maintenance-report`
 //! (esito della manutenzione dopo lo sblocco) e
-//! `maintenance-error` `{ message }`.
+//! `maintenance-error` `{ message }`, `phone-status` (`PhoneStatus`, "Dal telefono").
 //!
 //! Upload: il frontend NON legge i file in JavaScript. Ottiene i percorsi dal drag-and-drop
 //! nativo (`getCurrentWebview().onDragDropEvent`) o da `open()` di `@tauri-apps/plugin-dialog`
@@ -385,6 +385,43 @@ pub async fn open_document(core: Core<'_>, id: String) -> Res<Response> {
         Ok(Response::new(std::mem::take(&mut *bytes)))
     })
     .await
+}
+
+/// "Dal telefono": apre il collegamento per la scheda; lo stato arriva con l'evento
+/// `phone-status` fino alla chiusura.
+#[tauri::command]
+pub async fn phone_start(app: AppHandle, core: Core<'_>, patient_id: String) -> Res<PhoneLink> {
+    let core = core.inner().clone();
+    blocking("phone_start", move || {
+        let status = app.clone();
+        core.phone_start(
+            &patient_id,
+            move |s| {
+                let _ = status.emit("phone-status", s);
+            },
+            // "Disconnetti e blocca l'archivio" sul telefono: il PC torna alla password
+            move || {
+                let _ = app.emit("vault-locked", ());
+            },
+        )
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn phone_stop(core: Core<'_>, session: u32) -> Res<()> {
+    let core = core.inner().clone();
+    blocking("phone_stop", move || {
+        core.phone_stop(session);
+        Ok(())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn phone_status(core: Core<'_>) -> Res<PhoneStatus> {
+    let core = core.inner().clone();
+    blocking("phone_status", move || Ok(core.phone_status())).await
 }
 
 #[tauri::command]
@@ -1148,6 +1185,9 @@ pub fn run() {
             update_document_category,
             list_trash,
             upload_documents,
+            phone_start,
+            phone_stop,
+            phone_status,
             open_document,
             export_patient_zip,
             list_patients,

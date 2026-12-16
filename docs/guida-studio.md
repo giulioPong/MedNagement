@@ -32,6 +32,14 @@ dei pazienti va su internet.
 - **Nuovo paziente**: "Nuovo paziente". Bastano cognome, nome e data di nascita; il codice
   fiscale si calcola da solo se indichi sesso e luogo di nascita.
 - **Documenti**: trascina i file (o intere cartelle) nella scheda, sezione Documenti.
+- **Foto e documenti dal telefono**: nella sezione Documenti, "Dal telefono", poi inquadra il codice
+  con la fotocamera del telefono collegato al Wi-Fi dello studio. Dal telefono puoi scattare foto
+  (categoria Foto), fotografare un documento di carta o caricare un file qualsiasi, per esempio la
+  scansione di più pagine in PDF (Documenti cartacei); prima dell'invio puoi dargli un nome.
+  Quando hai finito premi "Disconnetti", sul computer o sul telefono; dal telefono puoi anche
+  bloccare l'archivio. Quanto resta aperto il collegamento senza invii si sceglie nelle
+  Impostazioni. Se il telefono non si collega, la
+  rete dello studio in Windows deve risultare **privata** (Impostazioni → Rete e Internet).
 - **Visite**: nel Diario clinico, "Registra una visita". Se indichi la data del richiamo, il
   paziente comparirà tra i richiami nella pagina iniziale.
 - **Stampa**: nella scheda, "Stampa", per la scheda del paziente, il consenso informato o

@@ -44,6 +44,11 @@ dicom-dictionary-std = "0.10"
 # "native" = JPEG e RLE, "openjp2" = JPEG 2000: tutto in Rust, niente librerie C
 dicom-pixeldata = { version = "0.10", default-features = false, features = ["image", "native", "openjp2"] }
 ts-rs = "12"
+# Foto e documenti dal telefono (phone/): nacl.secretbox come tweetnacl nella pagina, confronto a tempo
+# costante di token e cookie, QR disegnato dall'interfaccia (niente immagini né SVG del crate)
+crypto_secretbox = "0.1"
+subtle = "2"
+qrcode = { version = "0.15", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 # Blocco con Win+L e sospensione (session_watcher.rs) e spazio libero sul disco del backup

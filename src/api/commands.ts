@@ -109,6 +109,11 @@ export const api = {
     call("set_trash_settings", { password, retentionDays, requirePassword }),
   /** Percorsi reali su disco (drag-and-drop nativo o dialog), anche cartelle. */
   uploadDocuments: (patientId: string, items: UploadItem[]) => call("upload_documents", { patientId, items }),
+  /** "Dal telefono": apre il collegamento per la scheda (QR); lo stato arriva con `EVENTS.phoneStatus`. */
+  phoneStart: (patientId: string) => call("phone_start", { patientId }),
+  /** "Disconnetti" o finestra chiusa, per quel collegamento (`PhoneLink.session`). */
+  phoneStop: (session: number) => call("phone_stop", { session }),
+  phoneStatus: () => call("phone_status"),
   /** Byte in chiaro: tenerli solo in un Blob e scartarli alla chiusura. */
   openDocument: (id: string) => call("open_document", { id }),
   /** Scarica in chiaro un solo documento; restituisce i byte scritti. */
@@ -175,4 +180,5 @@ export const EVENTS = {
   importProgress: "import-progress",
   verifyProgress: "verify-progress",
   updateProgress: "update-progress",
+  phoneStatus: "phone-status",
 } as const;

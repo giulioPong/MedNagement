@@ -95,6 +95,15 @@ export function usePatientActions(id: string, opts: { studio: string; onDeleted:
     void load();
   }, [load]);
 
+  /** Solo l'elenco dei documenti (es. arrivato un file dal telefono): niente nuovo VIEW_PATIENT. */
+  const reloadDocs = useCallback(async () => {
+    try {
+      setDocs(await api.listDocuments(id));
+    } catch (e) {
+      setFeedback({ tone: "danger", text: errorMessage(e) });
+    }
+  }, [id]);
+
   /** "Riprova" dopo un caricamento non riuscito: di nuovo lo stato di caricamento, poi i dati. */
   const retryLoad = useCallback(() => {
     setLoadError(null);
@@ -308,6 +317,7 @@ export function usePatientActions(id: string, opts: { studio: string; onDeleted:
     saveDocumentTeeth,
     trashDocument,
     afterUpload,
+    reloadDocs,
     deletePatient,
     restorePatient,
   };

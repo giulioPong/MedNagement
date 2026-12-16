@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="color-scheme" content="light dark" />
+    <title>MedNagement: dal telefono</title>
+    <style>
+      :root {
+        --bg: #f6f7f9;
+        --fg: #1d232b;
+        --muted: #5a6573;
+        --accent: #1f5fbf;
+        --ok: #1d7a46;
+        --bad: #b3261e;
+        --card: #ffffff;
+        --line: #d9dee5;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #12161b;
+          --fg: #e8ecf1;
+          --muted: #a3adb9;
+          --accent: #6ea4ff;
+          --ok: #5fcf8f;
+          --bad: #ff8a80;
+          --card: #1b2128;
+          --line: #2e3742;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font: 17px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--fg);
+      }
+      main {
+        max-width: 32rem;
+        margin: 0 auto;
+        padding: 1.25rem 1rem 3rem;
+      }
+      h1 {
+        font-size: 1.35rem;
+        margin: 0.25rem 0 0.5rem;
+      }
+      p {
+        margin: 0 0 1rem;
+        color: var(--muted);
+      }
+      .button {
+        display: block;
+        width: 100%;
+        padding: 1.1rem 1rem;
+        margin: 0 0 0.75rem;
+        border-radius: 0.75rem;
+        border: 2px solid var(--accent);
+        font-size: 1.15rem;
+        font-weight: 600;
+        text-align: center;
+        cursor: pointer;
+        color: var(--accent);
+        background: var(--card);
+      }
+      .button.primary {
+        background: var(--accent);
+        color: var(--card);
+      }
+      .hint {
+        margin: -0.25rem 0 1rem;
+        font-size: 0.95rem;
+      }
+      .button input {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+      }
+      .button.off {
+        opacity: 0.45;
+        pointer-events: none;
+      }
+      #status {
+        min-height: 1.5rem;
+        font-weight: 600;
+        color: var(--fg);
+      }
+      #status.bad {
+        color: var(--bad);
+      }
+      ol {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+      }
+      li {
+        padding: 0.6rem 0.75rem;
+        margin: 0 0 0.5rem;
+        border: 1px solid var(--line);
+        border-radius: 0.5rem;
+        background: var(--card);
+      }
+      li.ok {
+        color: var(--ok);
+      }
+      li.bad {
+        color: var(--bad);
+      }
+      .button.danger {
+        border-color: var(--bad);
+        color: var(--bad);
+      }
+      button.button {
+        font: inherit;
+        font-size: 1.15rem;
+        font-weight: 600;
+      }
+      #end {
+        margin-top: 2rem;
+        padding-top: 1rem;
+        border-top: 1px solid var(--line);
+      }
+      #confirm h2 {
+        font-size: 1.15rem;
+        margin: 0 0 0.75rem;
+        overflow-wrap: anywhere;
+      }
+      #preview {
+        display: block;
+        max-width: 100%;
+        max-height: 40vh;
+        margin: 0 auto 0.75rem;
+        border-radius: 0.5rem;
+      }
+      #confirm label {
+        display: block;
+        font-weight: 600;
+        margin: 0 0 0.35rem;
+      }
+      .name-row {
+        display: flex;
+        align-items: center;
+        gap: 0.4rem;
+        margin: 0 0 0.75rem;
+      }
+      #name {
+        flex: 1;
+        min-width: 0;
+        padding: 0.8rem;
+        font: inherit;
+        color: var(--fg);
+        background: var(--card);
+        border: 2px solid var(--line);
+        border-radius: 0.6rem;
+      }
+      #name:focus {
+        outline: none;
+        border-color: var(--accent);
+      }
+      #ext {
+        color: var(--muted);
+      }
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+    <script src="/nacl.js" defer></script>
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <h1>Per <span id="who">il paziente</span></h1>
+      <p>Foto e file vanno nella scheda aperta sul computer. Viaggiano cifrati sulla rete dello studio.</p>
+      <div id="choose">
+        <label class="button primary" id="take-button">
+          <input id="take" type="file" accept="image/*" capture="environment" />
+          Scatta una foto
+        </label>
+        <label class="button" id="paper-button">
+          <input id="paper" type="file" accept="image/*" capture="environment" />
+          Fotografa un documento
+        </label>
+        <label class="button" id="pick-button">
+          <input id="pick" type="file" accept="image/*" multiple />
+          Scegli dalla galleria
+        </label>
+        <label class="button" id="file-button">
+          <input id="file" type="file" multiple />
+          Carica un file
+        </label>
+        <p class="hint">
+          Le foto vanno in Foto, i documenti fotografati e i PDF in Documenti cartacei, gli altri file in Altro. Per un
+          documento di più pagine fai prima la scansione con il telefono (su iPhone: app File, "Scansiona documenti"),
+          poi caricala con "Carica un file". Massimo 50 MB per file.
+        </p>
+      </div>
+      <section id="confirm" hidden aria-labelledby="confirm-what">
+        <h2 id="confirm-what">Foto</h2>
+        <img id="preview" alt="Anteprima" hidden />
+        <label for="name">Nome del file</label>
+        <div class="name-row">
+          <input id="name" type="text" maxlength="100" autocomplete="off" enterkeyhint="send" />
+          <span id="ext" hidden></span>
+        </div>
+        <p class="hint" id="name-hint"></p>
+        <p class="hint" id="confirm-many" hidden>Con più file si aggiunge un numero: "Nome (1)", "Nome (2)"…</p>
+        <button type="button" class="button primary" id="send">Invia</button>
+        <button type="button" class="button" id="cancel">Annulla</button>
+      </section>
+      <p id="status" role="status" aria-live="polite"></p>
+      <ol id="log"></ol>
+      <div id="end">
+        <button type="button" class="button" id="finish">Disconnetti</button>
+        <button type="button" class="button danger" id="finish-lock">Disconnetti e blocca l'archivio</button>
+        <p class="hint">Bloccando l'archivio, sul computer servirà di nuovo la password.</p>
+      </div>
+    </main>
+  </body>
+</html>

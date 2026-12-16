@@ -67,6 +67,50 @@ identificativi, mai nomi o dati clinici.
   aggiornamento con firma non valida viene scartato.
 - **Log diagnostici** con soli nomi dei comandi, codici d'errore e durate.
 
+### Foto e documenti dal telefono
+
+L'unica porta aperta sulla rete locale, e solo su richiesta: "Dal telefono" nella scheda di
+un paziente (`src-tauri/src/phone/`).
+
+- **Acceso solo mentre serve**: il server ascolta sull'indirizzo della rete dello studio (mai su
+  VPN o indirizzi pubblici), su una porta scelta dal sistema, e si spegne chiudendo la finestra,
+  con "Disconnetti" (sul computer o sul telefono), al blocco dell'archivio, se nessuno si collega
+  entro 2 minuti, dopo 5 richieste non valide e dopo un tempo senza invii scelto nelle
+  Impostazioni (di serie 20 minuti; "Nessun limite" lo toglie, ma resta il blocco dell'archivio
+  per inattività del computer).
+- **Legato a un paziente**: il QR si apre dalla scheda e i file vanno lì: le foto in Foto, i
+  documenti fotografati e i PDF in Documenti cartacei, gli altri file in Altro, con il nome scelto
+  sul telefono (ripulito dei caratteri non ammessi nei nomi di file). Il telefono non vede elenchi
+  né documenti: riceve solo una pagina con il nome del paziente della scheda (dal QR) e invia file. Le foto devono essere JPEG (controllato
+  dal contenuto); gli altri file entrano come sono, fino a 50 MB, come quelli importati dal
+  computer: il programma li mostra o li esporta, non li apre mai con altri programmi.
+- **Blocco dal telefono**: "Disconnetti e blocca l'archivio" sul telefono chiude il collegamento e
+  blocca l'archivio sul computer (serve di nuovo la password). Richiede cookie e chiave come un
+  invio; può solo chiudere, non aprire nulla.
+- **Abbinamento**: il QR contiene un token di 128 bit, valido una volta sola; il primo telefono che
+  lo usa riceve un cookie di sessione, chi fotografa il codice dopo non entra.
+- **Cifratura applicativa**: la chiave (256 bit) sta nel QR dopo `#`, parte che il browser non
+  manda mai al server. Il telefono ridimensiona foto e documenti fotografati in JPEG (perdendo anche
+  i dati nascosti, come la posizione; gli altri file partono come sono) e li cifra, nome compreso,
+  con `nacl.secretbox`
+  (XSalsa20-Poly1305); il PC li decifra in memoria e li cifra nell'archivio come ogni documento.
+  Nessun file temporaneo in chiaro.
+- **Sulla rete passano solo dati cifrati**: chi ascolta il Wi-Fi non vede i file, non può inviarne
+  (senza chiave non si decifrano: contano come tentativi falliti) né rimandare quelle viste (nonce
+  già usato). Il nome del paziente mostrato sul telefono sta anch'esso dopo `#`. Resta però
+  nella cronologia del browser del telefono, insieme all'indirizzo (la chiave non serve più a
+  nulla dopo la chiusura del collegamento).
+- **Intestazioni**: Host verificato (contro il DNS rebinding), CSP che permette solo risorse dello
+  stesso server, niente cache, niente referrer.
+- I file dal telefono non contano come attività: un PC lasciato sbloccato si blocca comunque, e con lui si
+  chiude il collegamento.
+
+**Limite dichiarato**: senza TLS (un certificato valido per un indirizzo di rete locale non si può
+avere senza installazioni sul telefono), chi si mette **attivamente** in mezzo sulla rete dello
+studio può alterare la pagina servita in HTTP e leggere la chiave. La protezione vale contro chi
+ascolta, non contro chi controlla la rete. Per questo la rete del telefono dev'essere quella dello
+studio, non quella data ai pazienti.
+
 ## Modello delle minacce
 
 | Minaccia | Difesa |
@@ -78,6 +122,7 @@ identificativi, mai nomi o dati clinici.
 | Esfiltrazione dalla WebView | CSP restrittiva, nessuna risorsa remota, permessi Tauri minimi. |
 | Aggiornamento contraffatto | Firma minisign verificata prima dell'installazione. |
 | Postazione lasciata aperta | Blocco dopo 5–30 minuti di inattività e subito con Win+L, cambio utente o sospensione. |
+| Foto e documenti dal telefono intercettati sul Wi-Fi | Cifrate sul telefono con la chiave del QR, che non passa dalla rete; collegamento legato a un paziente e a un telefono, spento al blocco. |
 
 ### Fuori dal perimetro
 
@@ -88,6 +133,9 @@ identificativi, mai nomi o dati clinici.
 - **L'attribuzione alle persone**: c'è una sola password per lo studio. Il registro dice *cosa* e
   *quando*, non *quale persona*.
 - **Lo ZIP esportato** per il paziente è in chiaro, per scelta: va consegnato e poi cancellato.
+- **Chi controlla la rete dello studio** mentre è aperta "Dal telefono" (vedi sopra).
+- **Il telefono stesso**: se la fotocamera salva anche nella galleria, la copia sul telefono è
+  fuori dall'archivio; il nome del paziente resta nella cronologia del browser del telefono.
 
 ### Requisiti operativi
 

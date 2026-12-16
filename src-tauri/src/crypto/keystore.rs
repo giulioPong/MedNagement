@@ -62,6 +62,20 @@ impl KeyStore {
         Ok(s.keys.clone())
     }
 
+    /// Come `keys`, ma NON conta come attività: per il lavoro che arriva da fuori (le foto
+    /// dal telefono), che non deve tenere aperto un computer lasciato incustodito.
+    pub fn keys_quiet(&self) -> Result<Keys> {
+        let mut g = self.guard();
+        match g.as_ref() {
+            Some(s) if s.last_activity.elapsed() < self.idle_timeout() => Ok(s.keys.clone()),
+            Some(_) => {
+                *g = None;
+                Err(CryptoError::Locked)
+            }
+            None => Err(CryptoError::Locked),
+        }
+    }
+
     /// Non conta come attività.
     pub fn is_unlocked(&self) -> bool {
         let mut g = self.guard();

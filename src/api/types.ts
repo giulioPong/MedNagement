@@ -31,6 +31,9 @@ export type { PatientHit } from "./generated/PatientHit";
 export type { PatientList } from "./generated/PatientList";
 export type { PatientListItem } from "./generated/PatientListItem";
 export type { PatientNote } from "./generated/PatientNote";
+export type { PhoneEnd } from "./generated/PhoneEnd";
+export type { PhoneLink } from "./generated/PhoneLink";
+export type { PhoneStatus } from "./generated/PhoneStatus";
 export type { PatientTab } from "./generated/PatientTab";
 export type { Preferences } from "./generated/Preferences";
 export type { PrintTemplates } from "./generated/PrintTemplates";
@@ -95,6 +98,10 @@ export const CATEGORY_TAGS = [
 
 /** Minuti di inattività prima del blocco; 0 = mai (restano Win+L e sospensione). */
 export const IDLE_TIMEOUT_CHOICES = [5, 10, 15, 30, 0] as const;
+
+/** "Dal telefono": minuti senza invii prima che il collegamento si chiuda; 0 = nessun limite
+ * (come `PHONE_IDLE_CHOICES` in Rust). */
+export const PHONE_IDLE_CHOICES = [10, 20, 30, 60, 0] as const;
 
 /** Ordinamento dell'elenco dei pazienti (parametro `sort` di `list_patients`). */
 export type PatientSort = "created" | "lastOpened" | "name" | "youngest" | "oldest";

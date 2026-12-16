@@ -7,7 +7,7 @@
 // archivio da creare, `?audit` simula il registro alterato.
 
 import type { ArgsOf, Command, RetOf } from "./commandMap";
-import type { ClinicalSummary, CommandError, DocumentInfo, Guardian, GuardianInput, NoteInput, Patient, PatientNote, Preferences, PrintTemplates, RestoreReport, ToothCondition } from "./types";
+import type { ClinicalSummary, CommandError, DocumentInfo, Guardian, GuardianInput, NoteInput, Patient, PatientNote, PhoneEnd, PhoneStatus, Preferences, PrintTemplates, RestoreReport, ToothCondition } from "./types";
 import { isTooth } from "../teeth";
 import { lastVisitOf } from "../components/ClinicalSummaryLine";
 
@@ -111,7 +111,7 @@ withPatient.add("d8");
 documents.find((d) => d.id === "d3")!.deletedAt = daysAgo(25);
 
 const prefs: Preferences = {
-  idleTimeoutMinutes: 15, fontScale: "normal", checkUpdatesOnStart: true, theme: "dark", studioName: "", patientTab: "overview", lockOnSessionEvents: true, animations: true,
+  idleTimeoutMinutes: 15, fontScale: "normal", checkUpdatesOnStart: true, theme: "dark", studioName: "", patientTab: "overview", lockOnSessionEvents: true, animations: true, phoneIdleMinutes: 20,
 };
 const dayIso = (n: number) => daysAgo(-n).slice(0, 10);
 const templates: PrintTemplates = { consent: null, privacy: null };
@@ -156,6 +156,40 @@ function fail(code: CommandError["code"], message: string, detail?: string): nev
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 function requireUnlocked() {
   if (!state.unlocked) fail("LOCKED", "Archivio bloccato.");
+}
+
+// "Dal telefono" simulato: il telefono si collega dopo poco e invia una foto.
+let phone: PhoneStatus = { session: 0, patientId: null, active: false, paired: false, received: 0, ended: null };
+let phoneTimers: ReturnType<typeof setTimeout>[] = [];
+function phoneEmit(next: Partial<PhoneStatus>) {
+  phone = { ...phone, ...next };
+  listeners.get("phone-status")?.forEach((h) => h({ ...phone }));
+}
+function phoneEnd(why: PhoneEnd) {
+  phoneTimers.forEach(clearTimeout);
+  phoneTimers = [];
+  if (phone.active) phoneEmit({ active: false, ended: why });
+}
+/** Disegno che somiglia a un QR (tre quadrati agli angoli), ma non porta da nessuna parte. */
+function fakeQr(size: number): boolean[] {
+  const out: boolean[] = [];
+  let seed = 7;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const corner = (cx: number, cy: number) => {
+        const dx = x - cx;
+        const dy = y - cy;
+        if (dx < 0 || dy < 0 || dx > 6 || dy > 6) return null;
+        const ring = Math.max(Math.abs(dx - 3), Math.abs(dy - 3));
+        return ring !== 2;
+      };
+      const c = corner(0, 0) ?? corner(size - 7, 0) ?? corner(0, size - 7);
+      seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+      const nearCorner = (x < 8 && y < 8) || (x >= size - 8 && y < 8) || (x < 8 && y >= size - 8);
+      out.push(c ?? (nearCorner ? false : seed % 3 === 0));
+    }
+  }
+  return out;
 }
 function checkNote(raw: unknown): NoteInput {
   const n = raw as NoteInput;
@@ -226,6 +260,7 @@ const handlers: MockHandlers = {
       : { auditOk: true, auditMessage: null, auditRowId: null });
   },
   lock_vault: async (a) => {
+    phoneEnd("locked");
     state.unlocked = false;
     listeners.get("vault-locked")?.forEach((h) => h(null));
     return;
@@ -448,12 +483,43 @@ const handlers: MockHandlers = {
     }
     return report;
   },
+  phone_start: async (a) => {
+    requireUnlocked();
+    const patientId = String(a.patientId);
+    if (!patients.some((p) => p.id === patientId && !p.inTrash)) fail("INVALID_STATE", "Il paziente è nel cestino: ripristinalo prima di aggiungere foto.");
+    phoneEnd("disconnected");
+    phone = { session: phone.session + 1, patientId, active: true, paired: false, received: 0, ended: null };
+    phoneTimers = [
+      setTimeout(() => phoneEmit({ paired: true }), 1500),
+      setTimeout(() => {
+        const name = `Foto dal telefono ${new Date().toISOString().slice(0, 19).replace("T", " ").replaceAll(":", ".")}.jpg`;
+        documents.push(doc(`d${Date.now()}-tel`, patientId, name, "image/jpeg", "Foto", 2_400_000, new Date().toISOString()));
+        phoneEmit({ received: phone.received + 1 });
+      }, 4000),
+    ];
+    const size = 33;
+    return {
+      session: phone.session,
+      url: "http://192.168.1.50:53817/?t=simulazione#k=simulazione",
+      address: "192.168.1.50:53817",
+      qrSize: size,
+      qrModules: fakeQr(size),
+      idleMinutes: prefs.phoneIdleMinutes,
+    };
+  },
+  phone_stop: async (a) => {
+    if (a.session === phone.session) phoneEnd("disconnected");
+  },
+  phone_status: async (a) => {
+    return { ...phone };
+  },
   get_preferences: async (a) => {
     return { ...prefs };
   },
   set_preferences: async (a) => {
     const p = a.preferences;
     if (![5, 10, 15, 30, 0].includes(p.idleTimeoutMinutes)) fail("INVALID_INPUT", "Tempo di blocco non valido.");
+    if (![10, 20, 30, 60, 0].includes(p.phoneIdleMinutes)) fail("INVALID_INPUT", "Tempo del collegamento con il telefono non valido.");
     Object.assign(prefs, p);
     return { ...prefs };
   },

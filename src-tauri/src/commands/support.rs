@@ -193,21 +193,11 @@ fn windows_version() -> String {
 }
 
 /// `2026-12-14 09:30`, ora del computer.
-#[cfg(windows)]
 fn local_now() -> String {
-    use windows_sys::Win32::System::SystemInformation::GetLocalTime;
-    // SAFETY: GetLocalTime scrive solo nella struttura passata.
-    let t = unsafe {
-        let mut t = std::mem::zeroed();
-        GetLocalTime(&mut t);
-        t
-    };
-    format!("{:04}-{:02}-{:02} {:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute)
-}
-
-#[cfg(not(windows))]
-fn local_now() -> String {
-    "non nota".into()
+    match local_time() {
+        Some([y, mo, d, h, mi, _]) => format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}"),
+        None => "non nota".into(),
+    }
 }
 
 #[cfg(test)]

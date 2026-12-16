@@ -23,7 +23,8 @@
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "tweetnacl": "1.0.3"
   },
   "devDependencies": {
     "@playwright/test": "~1.66.0",

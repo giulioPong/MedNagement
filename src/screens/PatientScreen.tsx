@@ -8,6 +8,7 @@ import { PrivacyPanel } from "../components/PrivacyPanel";
 import type { DocumentInfo, Patient, PatientTab, UploadReport } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { DocumentViewer } from "../components/DocumentViewer";
+import { PhoneDialog } from "../components/PhoneDialog";
 import { UploadDialog } from "../components/UploadDialog";
 import { useFileDrop } from "../components/useFileDrop";
 import { ClinicalSummaryLine, toTreatOf } from "../components/ClinicalSummaryLine";
@@ -48,7 +49,8 @@ export function PatientScreen(props: {
   const [viewer, setViewer] = useState<{ ids: string[]; index: number } | null>(null);
   const [tab, setTab] = useState<PatientTab>(savedPatientTab);
   const [pendingPaths, setPendingPaths] = useState<string[] | null>(null);
-  const overlayOpen = confirmDelete || viewer !== null || pendingPaths !== null || p.saveDialog !== null;
+  const [phoneOpen, setPhoneOpen] = useState(false);
+  const overlayOpen = confirmDelete || viewer !== null || pendingPaths !== null || phoneOpen || p.saveDialog !== null;
   const { hovering } = useFileDrop(patient !== null && !patient.inTrash && !overlayOpen, setPendingPaths);
   const viewerDocs = viewer ? viewer.ids.map((id) => docs.find((d) => d.id === id)).filter((d): d is DocumentInfo => !!d) : [];
   const openViewer = (list: DocumentInfo[], index: number) => setViewer({ ids: list.map((d) => d.id), index });
@@ -253,6 +255,7 @@ export function PatientScreen(props: {
             filter={filter}
             onFilterChange={setFilter}
             onAdd={() => void chooseFiles()}
+            onPhone={() => setPhoneOpen(true)}
             onOpen={openViewer}
             actions={p}
           />
@@ -265,6 +268,15 @@ export function PatientScreen(props: {
             Rilascia per aggiungere alla scheda di {patient.lastName} {patient.firstName}
           </p>
         </div>
+      )}
+
+      {phoneOpen && (
+        <PhoneDialog
+          patientId={patient.id}
+          patientName={`${patient.lastName} ${patient.firstName}`}
+          onReceived={() => void p.reloadDocs()}
+          onClose={() => setPhoneOpen(false)}
+        />
       )}
 
       {pendingPaths && (
