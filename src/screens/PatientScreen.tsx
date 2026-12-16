@@ -50,6 +50,8 @@ export function PatientScreen(props: {
   const [tab, setTab] = useState<PatientTab>(savedPatientTab);
   const [pendingPaths, setPendingPaths] = useState<string[] | null>(null);
   const [phoneOpen, setPhoneOpen] = useState(false);
+  /** Cambia quando dal telefono arriva una nota: il diario si ricarica. */
+  const [diaryVersion, setDiaryVersion] = useState(0);
   const overlayOpen = confirmDelete || viewer !== null || pendingPaths !== null || phoneOpen || p.saveDialog !== null;
   const { hovering } = useFileDrop(patient !== null && !patient.inTrash && !overlayOpen, setPendingPaths);
   const viewerDocs = viewer ? viewer.ids.map((id) => docs.find((d) => d.id === id)).filter((d): d is DocumentInfo => !!d) : [];
@@ -151,6 +153,14 @@ export function PatientScreen(props: {
             <button type="button" className="button" onClick={() => props.onEdit(patient)}>
               Modifica dati
             </button>
+            <button
+              type="button"
+              className="button"
+              onClick={() => setPhoneOpen(true)}
+              title="Foto, file, note di seduta, dati e anamnesi dal telefono, con un codice QR"
+            >
+              Dal telefono
+            </button>
             <PrintMenu onPrint={(kind) => void p.startPrint(kind)} />
             <button
               type="button"
@@ -237,7 +247,7 @@ export function PatientScreen(props: {
       {tab === "diary" && (
         <div className="tab-panel" role="tabpanel" id="panel-diary" aria-labelledby="tab-diary">
           <ClinicalDiary
-            key={patient.id}
+            key={`${patient.id}-${diaryVersion}`}
             patientId={patient.id}
             readOnly={patient.inTrash}
             docs={docs}
@@ -275,6 +285,10 @@ export function PatientScreen(props: {
           patientId={patient.id}
           patientName={`${patient.lastName} ${patient.firstName}`}
           onReceived={() => void p.reloadDocs()}
+          onUpdated={() => {
+            void p.reloadPatient();
+            setDiaryVersion((n) => n + 1);
+          }}
           onClose={() => setPhoneOpen(false)}
         />
       )}

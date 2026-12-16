@@ -2299,16 +2299,37 @@ impl PhoneClient {
     }
 
     fn http(addr: &str, req: &[u8]) -> String {
+        String::from_utf8_lossy(&Self::http_raw(addr, req)).into_owned()
+    }
+
+    fn http_raw(addr: &str, req: &[u8]) -> Vec<u8> {
         use std::io::{Read, Write};
         let mut s = std::net::TcpStream::connect(addr).unwrap();
         s.write_all(req).unwrap();
         let mut out = Vec::new();
         let _ = s.read_to_end(&mut out);
-        String::from_utf8_lossy(&out).into_owned()
+        out
     }
 
     /// Stato HTTP di una richiesta cifrata.
     fn post(&mut self, path: &str, plain: &[u8]) -> u16 {
+        self.exchange(path, plain).0
+    }
+
+    /// Richiesta per la scheda: stato e, se riuscita, la risposta decifrata (altrimenti il
+    /// messaggio in chiaro).
+    fn record(&mut self, json: &str) -> (u16, String) {
+        use crypto_secretbox::aead::Aead;
+        let (status, body) = self.exchange("/scheda", json.as_bytes());
+        if status != 200 {
+            return (status, String::from_utf8(body).unwrap());
+        }
+        let (nonce, sealed) = body.split_at(24);
+        let plain = self.cipher.decrypt(crypto_secretbox::Nonce::from_slice(nonce), sealed).unwrap();
+        (status, String::from_utf8(plain).unwrap())
+    }
+
+    fn exchange(&mut self, path: &str, plain: &[u8]) -> (u16, Vec<u8>) {
         use crypto_secretbox::aead::Aead;
         self.nonce += 1;
         let nonce = [self.nonce; 24];
@@ -2322,7 +2343,10 @@ impl PhoneClient {
         )
         .into_bytes();
         req.extend_from_slice(&body);
-        Self::http(&self.address, &req).split(' ').nth(1).unwrap().parse().unwrap()
+        let out = Self::http_raw(&self.address, &req);
+        let end = out.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        let status = String::from_utf8_lossy(&out[..end]).split(' ').nth(1).unwrap().parse().unwrap();
+        (status, out[end + 4..].to_vec())
     }
 
     /// Invia un file (tipo come `phone::Kind`) con il nome scritto sul telefono.
@@ -2350,7 +2374,7 @@ fn foto_dal_telefono_nella_scheda_e_chiusura_al_blocco() {
     assert_eq!(code(c.phone_start("x", |_| {}, || {})), ErrorCode::Locked);
     c.setup_vault(PW).unwrap();
     let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
-    assert_eq!(c.phone_status(), PhoneStatus { session: 0, patient_id: None, active: false, paired: false, received: 0, ended: None });
+    assert_eq!(c.phone_status(), PhoneStatus { session: 0, patient_id: None, active: false, paired: false, received: 0, updates: 0, ended: None });
 
     let events = Arc::new(Mutex::new(Vec::new()));
     let ev = events.clone();
@@ -2422,6 +2446,91 @@ fn foto_dal_telefono_nella_scheda_e_chiusura_al_blocco() {
     assert_eq!((st.active, st.ended), (false, Some(crate::phone::End::Locked)));
     assert_eq!(events.lock().unwrap().last().unwrap().ended, Some(crate::phone::End::Locked));
     assert!(std::net::TcpStream::connect(&link.address).is_err(), "porta ancora aperta dopo il blocco");
+}
+
+/// Dettagli delle righe del registro con quell'azione, in ordine.
+fn audit_details(c: &AppCore, action: &str) -> Vec<String> {
+    c.with_db(|db| {
+        let mut st = db.conn().prepare("SELECT coalesce(details, '') FROM audit_log WHERE action = ?1 ORDER BY id").unwrap();
+        Ok(st.query_map([action], |r| r.get(0)).unwrap().map(Result::unwrap).collect())
+    })
+    .unwrap()
+}
+
+#[test]
+fn telefono_scrive_nota_dati_e_anamnesi() {
+    let (_dir, c) = core();
+    let c = Arc::new(c.with_phone_ip(std::net::Ipv4Addr::LOCALHOST));
+    c.setup_vault(PW).unwrap();
+    let guardian = crate::db::GuardianFields { role: "genitore", name: "Rossi Luca", fiscal_code: None, phone: None, email: None };
+    let pid = c
+        .create_patient(&PatientFields {
+            phone: Some("333 1234567"),
+            birth_place: Some("Roma (RM)"),
+            birth_place_code: Some("H501"),
+            sex: Some("M"),
+            guardian: Some(guardian),
+            ..PatientFields::new("Mario", "Rossi", "2015-05-12", Some("RSSMRA15E12H501X"))
+        })
+        .unwrap();
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let ev = events.clone();
+    let mut phone = PhoneClient::pair(&c.phone_start(&pid, move |s| ev.lock().unwrap().push(s), || {}).unwrap());
+
+    // lettura: i dati da correggere, cifrati; nel registro come apertura dal telefono
+    let (status, card) = phone.record(r#"{"op":"read"}"#);
+    assert_eq!(status, 200, "{card}");
+    let card: serde_json::Value = serde_json::from_str(&card).unwrap();
+    assert_eq!((card["lastName"].as_str(), card["phone"].as_str(), card["email"].as_str()), (Some("Rossi"), Some("333 1234567"), Some("")));
+    assert_eq!(audit_details(&c, "VIEW_PATIENT").last().unwrap(), "from_phone=1");
+
+    // nota di seduta nel diario
+    let note = r#"{"op":"note","visitDate":"2026-01-10","reason":"Igiene","body":"Otturazione 36, controllo tra 6 mesi","nextVisitDate":"2026-07-10"}"#;
+    assert_eq!(phone.record(note).0, 200);
+    let notes = c.list_notes(&pid).unwrap();
+    assert_eq!(
+        (notes.len(), notes[0].reason.as_str(), notes[0].body.as_str(), notes[0].next_visit_date.as_deref()),
+        (1, "Igiene", "Otturazione 36, controllo tra 6 mesi", Some("2026-07-10"))
+    );
+    assert_eq!(phone.record(r#"{"op":"note","visitDate":"2026-01-10","reason":" ","body":""}"#).0, 422, "nota vuota");
+    assert_eq!(phone.record(r#"{"op":"note","visitDate":"2099-01-01","reason":"","body":"x"}"#).0, 422, "data futura");
+
+    // nome e recapiti: il resto della scheda non si tocca
+    let contacts = |email: &str| {
+        format!(r#"{{"op":"contacts","lastName":"Rossi","firstName":"Mario Luigi","phone":"333 1234567","email":"{email}","address":"Via Roma 1, Roma"}}"#)
+    };
+    let (status, msg) = phone.record(&contacts("non-una-email"));
+    assert_eq!((status, msg.as_str()), (422, "Indirizzo email non valido"));
+    let (status, card) = phone.record(&contacts("mario@example.com"));
+    assert_eq!(status, 200);
+    assert!(card.contains(r#""firstName":"Mario Luigi""#) && card.contains("mario@example.com"), "{card}");
+    let p = c.get_patient(&pid).unwrap();
+    assert_eq!((p.first_name.as_str(), p.email.as_deref(), p.address.as_deref()), ("Mario Luigi", Some("mario@example.com"), Some("Via Roma 1, Roma")));
+    assert_eq!((p.birth_date.as_str(), p.fiscal_code.as_deref(), p.birth_place_code.as_deref()), ("2015-05-12", Some("RSSMRA15E12H501X"), Some("H501")));
+    assert_eq!(p.guardian.as_ref().map(|g| g.name.as_str()), Some("Rossi Luca"), "il tutore resta");
+    // stessi dati: niente da salvare
+    assert_eq!(phone.record(&contacts("mario@example.com")).0, 200);
+
+    // anamnesi
+    let anamnesis = r#"{"op":"anamnesis","allergies":"Penicillina","conditions":"","medications":"Cardioaspirina","clinicalNotes":""}"#;
+    assert_eq!(phone.record(anamnesis).0, 200);
+    let p = c.get_patient(&pid).unwrap();
+    assert_eq!((p.anamnesis.allergies.as_str(), p.anamnesis.medications.as_str()), ("Penicillina", "Cardioaspirina"));
+    assert_eq!(phone.record(anamnesis).0, 200);
+
+    // richieste che il telefono non manda mai
+    assert_eq!(phone.record(r#"{"op":"delete"}"#).0, 422);
+    assert_eq!(phone.record(r#"{"op":"read","birthDate":"1900-01-01"}"#).0, 422);
+
+    // ogni scrittura dal telefono è segnata nel registro
+    let updates = audit_details(&c, "UPDATE_PATIENT");
+    let from_phone: Vec<&str> = updates.iter().filter(|d| d.ends_with("from_phone=1")).map(String::as_str).collect();
+    assert_eq!(from_phone, ["note_added=1;from_phone=1", "from_phone=1", "anamnesis=1;from_phone=1"]);
+    // il PC ricarica la scheda solo quando è cambiata: nota, recapiti, anamnesi
+    let st = c.phone_status();
+    assert_eq!((st.updates, st.received), (3, 0));
+    assert_eq!(events.lock().unwrap().iter().map(|s| s.updates).max(), Some(3));
+    c.lock().unwrap();
 }
 
 #[test]

@@ -37,12 +37,27 @@ export function QrCode(props: { size: number; modules: boolean[]; label: string 
   );
 }
 
+/** "3 file e 2 modifiche", "1 nota o modifica"... per lo stato del collegamento. */
+function summaryText(files: number, updates: number): string {
+  const parts: string[] = [];
+  if (files > 0) parts.push(files === 1 ? "1 file" : `${files} file`);
+  if (updates > 0) parts.push(updates === 1 ? "1 nota o modifica alla scheda" : `${updates} note o modifiche alla scheda`);
+  return parts.join(" e ");
+}
+
 /**
  * "Dal telefono": mostra il QR del collegamento per questa scheda e il suo stato. Il
  * collegamento vive quanto la finestra: chiuderla (o lasciare la scheda) lo chiude. Ogni file
- * ricevuto (foto, documento fotografato, qualsiasi file) chiama `onReceived`, così l'elenco si aggiorna.
+ * ricevuto (foto, documento fotografato, qualsiasi file) chiama `onReceived`, così l'elenco si
+ * aggiorna; ogni nota di seduta o modifica a dati e anamnesi chiama `onUpdated`.
  */
-export function PhoneDialog(props: { patientId: string; patientName: string; onReceived: () => void; onClose: () => void }) {
+export function PhoneDialog(props: {
+  patientId: string;
+  patientName: string;
+  onReceived: () => void;
+  onUpdated: () => void;
+  onClose: () => void;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const [link, setLink] = useState<PhoneLink | null>(null);
   const [status, setStatus] = useState<PhoneStatus | null>(null);
@@ -50,8 +65,11 @@ export function PhoneDialog(props: { patientId: string; patientName: string; onR
   /** Cambia per chiedere un nuovo codice. */
   const [attempt, setAttempt] = useState(0);
   const received = useRef(0);
+  const updates = useRef(0);
   const onReceived = useRef(props.onReceived);
   onReceived.current = props.onReceived;
+  const onUpdated = useRef(props.onUpdated);
+  onUpdated.current = props.onUpdated;
 
   useEffect(() => {
     const d = ref.current;
@@ -68,6 +86,7 @@ export function PhoneDialog(props: { patientId: string; patientName: string; onR
     setStatus(null);
     setError(null);
     received.current = 0;
+    updates.current = 0;
     void (async () => {
       const off = await on<PhoneStatus>(EVENTS.phoneStatus, (s) => {
         if (session === null || s.session !== session) return;
@@ -75,6 +94,10 @@ export function PhoneDialog(props: { patientId: string; patientName: string; onR
         if (s.received > received.current) {
           received.current = s.received;
           onReceived.current();
+        }
+        if (s.updates > updates.current) {
+          updates.current = s.updates;
+          onUpdated.current();
         }
       });
       if (cancelled) {
@@ -91,7 +114,7 @@ export function PhoneDialog(props: { patientId: string; patientName: string; onR
           return;
         }
         setLink(l);
-        setStatus((s) => s ?? { session: l.session, patientId: props.patientId, active: true, paired: false, received: 0, ended: null });
+        setStatus((s) => s ?? { session: l.session, patientId: props.patientId, active: true, paired: false, received: 0, updates: 0, ended: null });
       } catch (e) {
         if (!cancelled) setError(errorMessage(e));
       }
@@ -106,7 +129,8 @@ export function PhoneDialog(props: { patientId: string; patientName: string; onR
   const ended = status?.ended ?? null;
   const active = link !== null && status !== null && ended === null;
   const count = status?.received ?? 0;
-  const receivedText = count === 1 ? "1 file ricevuto" : `${count} file ricevuti`;
+  const changes = status?.updates ?? 0;
+  const summary = summaryText(count, changes);
 
   return (
     <dialog
@@ -118,7 +142,7 @@ export function PhoneDialog(props: { patientId: string; patientName: string; onR
         props.onClose();
       }}
     >
-      <h2 id="phone-title">Foto e documenti dal telefono per {props.patientName}</h2>
+      <h2 id="phone-title">Dal telefono per {props.patientName}</h2>
 
       {error && (
         <p className="callout danger" role="alert">
@@ -139,9 +163,12 @@ export function PhoneDialog(props: { patientId: string; patientName: string; onR
             <ol className="phone-steps">
               <li>Collega il telefono alla rete Wi-Fi dello studio.</li>
               <li>Apri la fotocamera e inquadra il codice, poi tocca il collegamento che compare.</li>
-              <li>Scatta foto, fotografa documenti o carica file, dando un nome se vuoi: arrivano qui, nella scheda.</li>
+              <li>
+                Scatta foto, fotografa documenti, carica file, scrivi una nota di seduta o correggi dati e anamnesi: tutto
+                arriva qui, nella scheda.
+              </li>
             </ol>
-            <p className="hint">Il codice vale 2 minuti e per un solo telefono. I file viaggiano cifrati.</p>
+            <p className="hint">Il codice vale 2 minuti e per un solo telefono. Tutto viaggia cifrato.</p>
             <details className="phone-help">
               <summary>Il telefono non si collega?</summary>
               <p>
@@ -160,9 +187,11 @@ export function PhoneDialog(props: { patientId: string; patientName: string; onR
       {active && status.paired && (
         <div className="phone-live" role="status" aria-live="polite">
           <p className="phone-connected">Telefono collegato</p>
-          <p>{count === 0
-              ? "Scatta foto o carica file dal telefono: compariranno tra i documenti."
-              : `${receivedText} e salvat${count === 1 ? "o" : "i"} nella scheda.`}</p>
+          <p>
+            {summary === ""
+              ? "Dal telefono: foto e file compaiono tra i documenti, le note nel diario, dati e anamnesi nella scheda."
+              : `Salvati nella scheda: ${summary}.`}
+          </p>
           <p className="hint">{closesText(link.idleMinutes)}</p>
         </div>
       )}
@@ -170,7 +199,7 @@ export function PhoneDialog(props: { patientId: string; patientName: string; onR
       {ended && (
         <div className="phone-ended" role="status">
           <p className={ended === "tooManyFailures" || ended === "failed" ? "callout danger" : "callout"}>{END_TEXT[ended]}</p>
-          {count > 0 && <p>{receivedText} durante il collegamento.</p>}
+          {summary !== "" && <p>Salvati durante il collegamento: {summary}.</p>}
         </div>
       )}
 

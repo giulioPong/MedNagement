@@ -32,10 +32,19 @@ dei pazienti va su internet.
 - **Nuovo paziente**: "Nuovo paziente". Bastano cognome, nome e data di nascita; il codice
   fiscale si calcola da solo se indichi sesso e luogo di nascita.
 - **Documenti**: trascina i file (o intere cartelle) nella scheda, sezione Documenti.
-- **Foto e documenti dal telefono**: nella sezione Documenti, "Dal telefono", poi inquadra il codice
-  con la fotocamera del telefono collegato al Wi-Fi dello studio. Dal telefono puoi scattare foto
-  (categoria Foto), fotografare un documento di carta o caricare un file qualsiasi, per esempio la
-  scansione di più pagine in PDF (Documenti cartacei); prima dell'invio puoi dargli un nome.
+- **Dal telefono**: nella scheda, "Dal telefono" (in alto o nella sezione Documenti), poi inquadra il
+  codice con la fotocamera del telefono collegato al Wi-Fi dello studio. Dal telefono puoi:
+  - in **Foto e file**: scattare foto (categoria Foto), anche più di fila prima di inviarle,
+    fotografare un documento di carta o caricare un file qualsiasi, per esempio la scansione di più
+    pagine in PDF (Documenti cartacei). Prima dell'invio vedi le anteprime, togli quelle venute male
+    e puoi dare un nome;
+  - in **Nota**: scrivere (o dettare) una nota di seduta, che va nel diario clinico con la data, il
+    motivo e il richiamo se lo indichi;
+  - in **Scheda**: correggere nome, cellulare, email e indirizzo e compilare l'anamnesi con il
+    paziente davanti. Data di nascita, codice fiscale e tutore si cambiano dal computer.
+
+  La dettatura della tastiera, su molti telefoni, passa dai server di Apple o Google: per i dati
+  delicati è meglio scrivere.
   Quando hai finito premi "Disconnetti", sul computer o sul telefono; dal telefono puoi anche
   bloccare l'archivio. Quanto resta aperto il collegamento senza invii si sceglie nelle
   Impostazioni. Se il telefono non si collega, la

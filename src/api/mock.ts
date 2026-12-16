@@ -159,7 +159,7 @@ function requireUnlocked() {
 }
 
 // "Dal telefono" simulato: il telefono si collega dopo poco e invia una foto.
-let phone: PhoneStatus = { session: 0, patientId: null, active: false, paired: false, received: 0, ended: null };
+let phone: PhoneStatus = { session: 0, patientId: null, active: false, paired: false, received: 0, updates: 0, ended: null };
 let phoneTimers: ReturnType<typeof setTimeout>[] = [];
 function phoneEmit(next: Partial<PhoneStatus>) {
   phone = { ...phone, ...next };
@@ -488,7 +488,7 @@ const handlers: MockHandlers = {
     const patientId = String(a.patientId);
     if (!patients.some((p) => p.id === patientId && !p.inTrash)) fail("INVALID_STATE", "Il paziente è nel cestino: ripristinalo prima di aggiungere foto.");
     phoneEnd("disconnected");
-    phone = { session: phone.session + 1, patientId, active: true, paired: false, received: 0, ended: null };
+    phone = { session: phone.session + 1, patientId, active: true, paired: false, received: 0, updates: 0, ended: null };
     phoneTimers = [
       setTimeout(() => phoneEmit({ paired: true }), 1500),
       setTimeout(() => {
@@ -496,6 +496,14 @@ const handlers: MockHandlers = {
         documents.push(doc(`d${Date.now()}-tel`, patientId, name, "image/jpeg", "Foto", 2_400_000, new Date().toISOString()));
         phoneEmit({ received: phone.received + 1 });
       }, 4000),
+      // e una nota di seduta scritta sul telefono
+      setTimeout(() => {
+        notes.push({
+          id: `n${Date.now()}-tel`, patientId, visitDate: dayIso(0), reason: "Controllo", body: "Nota scritta dal telefono.",
+          nextVisitDate: null, documentIds: [], teeth: [], createdAt: new Date().toISOString(), updatedAt: null,
+        });
+        phoneEmit({ updates: phone.updates + 1 });
+      }, 6000),
     ];
     const size = 33;
     return {

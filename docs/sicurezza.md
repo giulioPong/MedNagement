@@ -67,10 +67,12 @@ identificativi, mai nomi o dati clinici.
   aggiornamento con firma non valida viene scartato.
 - **Log diagnostici** con soli nomi dei comandi, codici d'errore e durate.
 
-### Foto e documenti dal telefono
+### Dal telefono: foto, file, note, dati e anamnesi
 
 L'unica porta aperta sulla rete locale, e solo su richiesta: "Dal telefono" nella scheda di
-un paziente (`src-tauri/src/phone/`).
+un paziente (`src-tauri/src/phone/`). Il telefono è nelle mani del dentista: serve a scattare
+foto, inviare file, scrivere una nota di seduta e correggere nome, recapiti e anamnesi con il
+paziente davanti.
 
 - **Acceso solo mentre serve**: il server ascolta sull'indirizzo della rete dello studio (mai su
   VPN o indirizzi pubblici), su una porta scelta dal sistema, e si spegne chiudendo la finestra,
@@ -80,10 +82,18 @@ un paziente (`src-tauri/src/phone/`).
   per inattività del computer).
 - **Legato a un paziente**: il QR si apre dalla scheda e i file vanno lì: le foto in Foto, i
   documenti fotografati e i PDF in Documenti cartacei, gli altri file in Altro, con il nome scelto
-  sul telefono (ripulito dei caratteri non ammessi nei nomi di file). Il telefono non vede elenchi
-  né documenti: riceve solo una pagina con il nome del paziente della scheda (dal QR) e invia file. Le foto devono essere JPEG (controllato
-  dal contenuto); gli altri file entrano come sono, fino a 50 MB, come quelli importati dal
-  computer: il programma li mostra o li esporta, non li apre mai con altri programmi.
+  sul telefono (ripulito con la stessa regola dei nomi nell'esportazione). Le foto devono essere
+  JPEG (controllato dal contenuto); gli altri file entrano come sono, fino a 50 MB, come quelli
+  importati dal computer: il programma li mostra o li esporta, non li apre mai con altri programmi.
+- **Cosa vede il telefono**: il nome del paziente (dal QR) e, solo aprendo la sezione "Scheda", nome,
+  recapiti e anamnesi di quel paziente, per correggerli. Mai elenchi, documenti, diario,
+  odontogramma o altri pazienti. Data di nascita, codice fiscale e tutore si cambiano solo dal
+  computer: il telefono non li riceve e non li può toccare.
+- **Cosa scrive il telefono**: una nota nel diario clinico (data, motivo, testo, richiamo), nome e
+  recapiti, l'anamnesi. Con gli stessi controlli dei moduli del computer; le richieste con campi in
+  più o tipi sconosciuti vengono rifiutate.
+- **Registro degli accessi**: ogni scrittura dal telefono e l'apertura della sezione "Scheda" sono
+  registrate come quelle fatte al computer, con in più `from_phone=1`.
 - **Blocco dal telefono**: "Disconnetti e blocca l'archivio" sul telefono chiude il collegamento e
   blocca l'archivio sul computer (serve di nuovo la password). Richiede cookie e chiave come un
   invio; può solo chiudere, non aprire nulla.
@@ -94,16 +104,19 @@ un paziente (`src-tauri/src/phone/`).
   i dati nascosti, come la posizione; gli altri file partono come sono) e li cifra, nome compreso,
   con `nacl.secretbox`
   (XSalsa20-Poly1305); il PC li decifra in memoria e li cifra nell'archivio come ogni documento.
-  Nessun file temporaneo in chiaro.
-- **Sulla rete passano solo dati cifrati**: chi ascolta il Wi-Fi non vede i file, non può inviarne
+  Nessun file temporaneo in chiaro. Note, dati e anamnesi viaggiano allo stesso modo, e anche la
+  risposta del computer (i dati attuali della scheda) torna cifrata con la stessa chiave.
+- **Sulla rete passano solo dati cifrati**: chi ascolta il Wi-Fi non vede file né dati, non può inviarne
   (senza chiave non si decifrano: contano come tentativi falliti) né rimandare quelle viste (nonce
   già usato). Il nome del paziente mostrato sul telefono sta anch'esso dopo `#`. Resta però
   nella cronologia del browser del telefono, insieme all'indirizzo (la chiave non serve più a
   nulla dopo la chiusura del collegamento).
 - **Intestazioni**: Host verificato (contro il DNS rebinding), CSP che permette solo risorse dello
   stesso server, niente cache, niente referrer.
-- I file dal telefono non contano come attività: un PC lasciato sbloccato si blocca comunque, e con lui si
-  chiude il collegamento.
+- Quello che arriva dal telefono non conta come attività: un PC lasciato sbloccato si blocca
+  comunque, e con lui si chiude il collegamento.
+- **Dettatura**: la pagina lo dice accanto alla nota. Su molti telefoni la dettatura della tastiera
+  passa dai server di Apple o Google, quindi fuori dallo studio. Il programma non la può controllare.
 
 **Limite dichiarato**: senza TLS (un certificato valido per un indirizzo di rete locale non si può
 avere senza installazioni sul telefono), chi si mette **attivamente** in mezzo sulla rete dello
@@ -122,7 +135,7 @@ studio, non quella data ai pazienti.
 | Esfiltrazione dalla WebView | CSP restrittiva, nessuna risorsa remota, permessi Tauri minimi. |
 | Aggiornamento contraffatto | Firma minisign verificata prima dell'installazione. |
 | Postazione lasciata aperta | Blocco dopo 5–30 minuti di inattività e subito con Win+L, cambio utente o sospensione. |
-| Foto e documenti dal telefono intercettati sul Wi-Fi | Cifrate sul telefono con la chiave del QR, che non passa dalla rete; collegamento legato a un paziente e a un telefono, spento al blocco. |
+| Foto, file e dati dal telefono intercettati sul Wi-Fi | Cifrati con la chiave del QR, che non passa dalla rete, in entrambe le direzioni; collegamento legato a un paziente e a un telefono, spento al blocco. |
 
 ### Fuori dal perimetro
 
@@ -136,6 +149,9 @@ studio, non quella data ai pazienti.
 - **Chi controlla la rete dello studio** mentre è aperta "Dal telefono" (vedi sopra).
 - **Il telefono stesso**: se la fotocamera salva anche nella galleria, la copia sul telefono è
   fuori dall'archivio; il nome del paziente resta nella cronologia del browser del telefono.
+  Mentre la pagina è aperta, chi prende in mano il telefono vede i recapiti e l'anamnesi del
+  paziente se è aperta la sezione "Scheda".
+- **La dettatura vocale** delle tastiere, che spesso passa da servizi esterni.
 
 ### Requisiti operativi
 

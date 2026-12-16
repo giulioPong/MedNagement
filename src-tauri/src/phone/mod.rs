@@ -14,7 +14,10 @@
 //! 4. Il PC decifra in memoria, controlla che le foto siano davvero JPEG e passa il file
 //!    all'archivio (`Hooks::save`), che lo cifra come ogni altro documento. Niente file
 //!    temporanei in chiaro.
-//! 5. Dal telefono si può anche chiudere il collegamento, e volendo bloccare l'archivio
+//! 5. Dalla stessa pagina si scrivono una nota di seduta nel diario, i dati del paziente
+//!    (nome e recapiti) e l'anamnesi (`Server::record`): richiesta e risposta sono cifrate con
+//!    la stessa chiave, perché la risposta contiene i dati attuali da correggere.
+//! 6. Dal telefono si può anche chiudere il collegamento, e volendo bloccare l'archivio
 //!    (`Server::finish`): stesso cookie, stessa chiave.
 //!
 //! # Cosa protegge e cosa no
@@ -62,6 +65,8 @@ const TAG_LEN: usize = 16;
 /// Tipo, lunghezza del nome (1 byte) e nome.
 const MAX_HEADER: usize = 2 + 255;
 const MAX_BODY: usize = MAX_HEADER + MAX_FILE_BYTES + NONCE_LEN + TAG_LEN;
+/// Una richiesta per la scheda (nota, dati, anamnesi): poche decine di KB di testo.
+const MAX_RECORD_BODY: usize = 256 * 1024;
 /// Ogni quanto il thread ricontrolla spegnimento, blocco e scadenze quando non arriva nulla.
 const POLL: Duration = Duration::from_millis(100);
 /// Una richiesta lenta non tiene occupato il server oltre questo tempo.
@@ -106,6 +111,8 @@ pub struct Snapshot {
     pub paired: bool,
     /// Foto e documenti salvati.
     pub received: u32,
+    /// Note, dati del paziente e anamnesi salvati.
+    pub updates: u32,
     pub ended: Option<End>,
 }
 
@@ -115,6 +122,8 @@ pub enum SaveError {
     Locked,
     /// Non salvata (disco, paziente nel cestino...): il telefono può riprovare.
     Failed,
+    /// Dati non accettati (email non valida, nota vuota...): il messaggio va al telefono.
+    Invalid(String),
 }
 
 /// Cosa arriva dal telefono: primo byte del contenuto cifrato.
@@ -152,9 +161,21 @@ pub struct Received<'a> {
 /// Salva un file nella scheda del paziente; restituisce la categoria in cui è finito.
 pub type SaveFn = Box<dyn Fn(Received<'_>) -> Result<&'static str, SaveError> + Send>;
 
+/// Risposta a una richiesta per la scheda (`Hooks::record`).
+pub struct RecordReply {
+    /// JSON per il telefono; parte cifrato.
+    pub json: Zeroizing<Vec<u8>>,
+    /// Vero se la scheda è cambiata (il PC la ricarica).
+    pub changed: bool,
+}
+
+/// Legge o scrive la scheda del paziente: riceve il JSON decifrato arrivato dal telefono.
+pub type RecordFn = Box<dyn Fn(&[u8]) -> Result<RecordReply, SaveError> + Send>;
+
 /// Collegamenti con l'archivio, forniti da chi avvia il server.
 pub struct Hooks {
     pub save: SaveFn,
+    pub record: RecordFn,
     /// "Disconnetti e blocca l'archivio" dal telefono. Il collegamento si chiude comunque.
     pub lock: Box<dyn Fn() + Send>,
     /// Falso appena l'archivio si blocca o la sessione cambia. Non deve contare come attività.
@@ -414,6 +435,7 @@ impl Server {
             ("GET", "/app.js") => self.script(&mut stream, APP_JS),
             ("GET", "/nacl.js") => self.script(&mut stream, NACL_JS),
             ("POST", "/file") => self.upload(&mut stream, &mut head, deadline),
+            ("POST", "/scheda") => self.record(&mut stream, &mut head, deadline),
             ("POST", "/fine") => self.finish(&mut stream, &mut head, deadline),
             _ => self.reply(&mut stream, 404, "Pagina non trovata.", Outcome::Ok),
         }
@@ -537,6 +559,34 @@ impl Server {
                 self.reply(stream, 423, "Il computer ha bloccato l'archivio: il file non è stato salvato.", Outcome::Locked)
             }
             Err(SaveError::Failed) => self.reply(stream, 500, "Il computer non è riuscito a salvare il file. Riprova.", Outcome::Ok),
+            Err(SaveError::Invalid(m)) => self.reply(stream, 422, &m, Outcome::Ok),
+        }
+    }
+
+    /// `secretbox(JSON)` con la richiesta per la scheda; la risposta è `nonce || secretbox(JSON)`.
+    fn record(&mut self, stream: &mut TcpStream, head: &mut http::Head, deadline: Instant) -> Outcome {
+        let plain = match self.open_sealed(stream, head, deadline, MAX_RECORD_BODY) {
+            Ok(p) => p,
+            Err(outcome) => return outcome,
+        };
+        if !(self.hooks.alive)() {
+            return self.reply(stream, 423, "Il computer ha bloccato l'archivio: non è stato salvato nulla.", Outcome::Locked);
+        }
+        match (self.hooks.record)(&plain) {
+            Ok(reply) => {
+                self.last_activity = Instant::now();
+                if reply.changed {
+                    self.changed(|s| s.updates += 1);
+                }
+                let sealed = seal(&self.secrets.key, &reply.json);
+                let _ = http::respond(stream, 200, "application/octet-stream", &[], &sealed);
+                Outcome::Ok
+            }
+            Err(SaveError::Locked) => {
+                self.reply(stream, 423, "Il computer ha bloccato l'archivio: non è stato salvato nulla.", Outcome::Locked)
+            }
+            Err(SaveError::Failed) => self.reply(stream, 500, "Il computer non è riuscito a salvare. Riprova.", Outcome::Ok),
+            Err(SaveError::Invalid(m)) => self.reply(stream, 422, &m, Outcome::Ok),
         }
     }
 
@@ -561,6 +611,19 @@ impl Server {
             Outcome::End(End::PhoneDisconnected)
         }
     }
+}
+
+/// `nonce || secretbox(plain)` con un nonce nuovo, per le risposte al telefono.
+fn seal(key: &[u8; 32], plain: &[u8]) -> Vec<u8> {
+    let mut nonce = [0u8; NONCE_LEN];
+    OsRng.fill_bytes(&mut nonce);
+    let sealed = XSalsa20Poly1305::new(Key::from_slice(key))
+        .encrypt(Nonce::from_slice(&nonce), plain)
+        .expect("secretbox non fallisce su dati in memoria");
+    let mut out = Vec::with_capacity(NONCE_LEN + sealed.len());
+    out.extend_from_slice(&nonce);
+    out.extend_from_slice(&sealed);
+    out
 }
 
 /// Tipo, nome e file da `tipo || lunghezza del nome || nome || file`.

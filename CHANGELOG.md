@@ -6,8 +6,26 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 
 ## Prossima versione
 
+**Nuove funzioni**
+- **Il telefono alla poltrona**: la pagina che si apre dal QR di "Dal telefono" ha tre sezioni.
+  - **Foto e file**: più foto di fila prima di inviarle, con le anteprime e la possibilità di
+    togliere quelle venute male, poi un solo invio (numerate da sole, "Nome (1)", "Nome (2)"…).
+    Lo stesso per le pagine di un documento e per i file.
+  - **Nota**: una nota di seduta scritta o dettata, con data, motivo e prossimo controllo, va
+    dritta nel diario clinico. La pagina avverte che la dettatura di molte tastiere passa dai
+    server di Apple o Google.
+  - **Scheda**: nome, cellulare, email e indirizzo e l'anamnesi (allergie, patologie, terapie, note
+    cliniche) si correggono dal telefono con il paziente davanti. Data di nascita, codice fiscale e
+    tutore restano solo sul computer.
+- "Dal telefono" ora c'è anche in alto nella scheda, accanto a "Modifica dati". Sul computer la
+  scheda e il diario si aggiornano da soli quando arriva qualcosa dal telefono.
 - L'app parte con lo **sfondo chiaro**. Chi aveva già salvato una preferenza la ritrova com'era;
   lo sfondo scuro resta in Impostazioni → Sfondo.
+
+**Sotto il cofano**
+- Anche note, dati e anamnesi dal telefono sono segnati nel registro degli accessi
+  (`from_phone=1`), come l'apertura della sezione "Scheda". Le risposte del computer al telefono
+  sono cifrate con la chiave del QR.
 
 ## 0.6.0
 
