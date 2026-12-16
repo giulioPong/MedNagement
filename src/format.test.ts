@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ageFrom, formatAge, formatBytes, formatDate } from "./format";
+import { ageFrom, formatAge, formatBytes, formatDate, plural } from "./format";
 
 describe("formatDate", () => {
   it("scrive le date per esteso in italiano", () => {
@@ -19,6 +19,14 @@ describe("età", () => {
   });
   it("singolare e plurale", () => {
     expect(formatAge(`${new Date().getFullYear() - 1}-01-01`)).toBe("1 anno");
+  });
+});
+
+describe("plural", () => {
+  it("singolare, plurale e separatore delle migliaia", () => {
+    expect(plural(1, "paziente", "pazienti")).toBe("1 paziente");
+    expect(plural(0, "paziente", "pazienti")).toBe("0 pazienti");
+    expect(plural(12500, "documento", "documenti")).toBe("12.500 documenti");
   });
 });
 

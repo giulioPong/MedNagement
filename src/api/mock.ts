@@ -7,7 +7,7 @@
 // archivio da creare, `?audit` simula il registro alterato.
 
 import type { ArgsOf, Command, RetOf } from "./commandMap";
-import type { ClinicalSummary, CommandError, DocumentInfo, Guardian, GuardianInput, NoteInput, Patient, PatientNote, PhoneEnd, PhoneStatus, Preferences, PrintTemplates, RestoreReport, ToothCondition } from "./types";
+import type { ClinicalSummary, CommandError, DocumentInfo, Guardian, GuardianInput, NoteInput, Patient, PatientNote, PhoneEnd, PhoneStatus, Preferences, PrintTemplates, RestoreReport } from "./types";
 import { isTooth } from "../teeth";
 import { lastVisitOf } from "../components/ClinicalSummaryLine";
 

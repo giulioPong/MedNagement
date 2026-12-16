@@ -17,8 +17,16 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
   scelto nelle Impostazioni (di serie 20 minuti, oppure nessun limite). Dettagli e limiti in
   `docs/sicurezza.md`.
 
+**Correzioni**
+- "Disinstalla" nelle Impostazioni (Avanzate) non avviava il disinstallatore di Windows: il
+  percorso di PowerShell era scritto male (dalla 0.3.1). Chi deve disinstallare una versione
+  precedente può usare Impostazioni di Windows → App.
+
 **Sotto il cofano**
 - Nel registro degli accessi i file arrivati dal telefono sono segnati (`from_phone=1`).
+- I nomi scelti sul telefono seguono la stessa regola dei nomi nell'esportazione (anche per i nomi
+  riservati di Windows, come `CON`).
+- Le attività di sistema (`schtasks.exe`, PowerShell) si avviano sempre dalla cartella di Windows.
 
 ## 0.5.0
 

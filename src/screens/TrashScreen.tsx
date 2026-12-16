@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/commands";
 import type { PatientHit, PurgeResult, Trash, TrashedDocument, TrashedPatient, TrashSettings } from "../api/types";
 import { PurgeDialog } from "../components/PurgeDialog";
-import { formatBytes, formatDate } from "../format";
+import { formatBytes, formatDate, plural } from "../format";
 
 /** Cosa sta per essere eliminato definitivamente. */
 interface PurgeTarget {
@@ -14,10 +14,6 @@ interface PurgeTarget {
 
 /** Come `MAX_TRASH_ITEMS` in Rust: oltre, prima si svuota. */
 const MAX_TRASH_ITEMS = 5000;
-
-function plural(n: number, one: string, many: string) {
-  return n === 1 ? `1 ${one}` : `${n} ${many}`;
-}
 
 function purgeSummary(r: PurgeResult): string {
   const parts = [];

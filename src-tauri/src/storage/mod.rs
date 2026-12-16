@@ -46,6 +46,7 @@ mod recovery;
 mod integrity;
 
 pub use error::*;
+pub use export::sanitize_filename;
 pub use integrity::*;
 use fsutil::*;
 

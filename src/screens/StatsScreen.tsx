@@ -3,7 +3,7 @@ import { errorMessage } from "../api/client";
 import { api } from "../api/commands";
 import type { MonthCount, StatsReport } from "../api/types";
 import { Recalls } from "../components/Recalls";
-import { formatBytes } from "../format";
+import { formatBytes, plural } from "../format";
 import { useStudioName } from "../preferences";
 
 const monthShort = new Intl.DateTimeFormat("it-IT", { month: "short" });
@@ -41,10 +41,6 @@ export function periodOf(series: MonthCount[]): string {
 export function greeting(now: Date): string {
   const h = now.getHours();
   return h < 13 ? "Buongiorno" : h < 18 ? "Buon pomeriggio" : "Buonasera";
-}
-
-function plural(n: number, one: string, many: string) {
-  return `${numberFmt.format(n)} ${n === 1 ? one : many}`;
 }
 
 /**

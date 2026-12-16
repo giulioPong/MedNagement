@@ -35,6 +35,7 @@ mod http;
 mod tests;
 
 use crypto_secretbox::aead::{Aead, KeyInit};
+use crate::crypto::hex;
 use crypto_secretbox::{Key, Nonce, XSalsa20Poly1305};
 use rand::RngCore;
 use rand::rngs::OsRng;
@@ -568,10 +569,6 @@ fn parse_item(plain: &[u8]) -> Option<Received<'_>> {
     let (&len, rest) = rest.split_first()?;
     let (name, file) = rest.split_at_checked(usize::from(len))?;
     Some(Received { kind: Kind::from_byte(kind)?, name: std::str::from_utf8(name).ok()?, file })
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn unhex<const N: usize>(s: &str) -> Option<Zeroizing<[u8; N]>> {

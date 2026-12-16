@@ -844,6 +844,11 @@ pub async fn export_archive_zip(core: Core<'_>, password: String, dest_path: Str
     blocking("export_archive_zip", move || core.export_archive_zip(&password, Path::new(&dest_path))).await
 }
 
+/// PowerShell di Windows, dal percorso di sistema.
+fn windows_powershell() -> PathBuf {
+    crate::system32(r"WindowsPowerShell\v1.0\powershell.exe")
+}
+
 /// Variabile d'ambiente con il percorso del disinstallatore (vedi `uninstall_app`).
 const UNINSTALLER_ENV: &str = "MEDNAGEMENT_UNINSTALLER";
 /// Attende la chiusura dell'app, poi avvia il disinstallatore letto da `UNINSTALLER_ENV`.
@@ -878,8 +883,7 @@ pub async fn uninstall_app(app: AppHandle, core: Core<'_>, delete_data: bool, pa
     // il disinstallatore parte un paio di secondi dopo, quando l'app è già chiusa (altrimenti
     // chiederebbe di chiuderla). Il percorso passa in una variabile d'ambiente, mai dentro il
     // testo del comando: niente `cmd.exe`, che espanderebbe i `%…%` anche tra virgolette.
-    let system_root = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
-    let mut cmd = std::process::Command::new(system_root.join(r"System32\WindowsPowerShell1.0\powershell.exe"));
+    let mut cmd = std::process::Command::new(windows_powershell());
     cmd.env(UNINSTALLER_ENV, &uninstaller).args([
         "-NoProfile",
         "-NonInteractive",
@@ -1273,4 +1277,13 @@ pub fn run() {
             }
         }
     });
+}
+#[cfg(all(test, windows))]
+mod tests {
+    /// Il disinstallatore parte da qui: un percorso sbagliato lo rende inutilizzabile.
+    #[test]
+    fn powershell_di_windows_esiste() {
+        assert!(super::windows_powershell().is_file(), "{:?}", super::windows_powershell());
+        assert!(crate::system32("schtasks.exe").is_file(), "schtasks.exe non trovato");
+    }
 }
