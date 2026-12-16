@@ -889,6 +889,6 @@ function mockProblemReport(description: string, logsFile: string | null) {
   const logs = name ? `Allego i log dell'app: ${name} (senza dati dei pazienti).` : "Non ho allegato i log dell'app.";
   const body =
     `Buongiorno,\nho un problema con MedNagement.\n\nCosa stavo facendo e cosa è successo:\n${what}\n\n${logs}\n\n` +
-    "—\nDati tecnici (senza dati dei pazienti)\nMedNagement 0.5.0 (simulazione), archivio versione 11\nWindows 11 (simulazione)\nWebView2 non nota\nData e ora: adesso\n";
-  return { to: "giuliopongetti@gmail.com", subject: "MedNagement 0.5.0: segnalazione di un problema", body };
+    "—\nDati tecnici (senza dati dei pazienti)\nMedNagement 0.6.0 (simulazione), archivio versione 11\nWindows 11 (simulazione)\nWebView2 non nota\nData e ora: adesso\n";
+  return { to: "giuliopongetti@gmail.com", subject: "MedNagement 0.6.0: segnalazione di un problema", body };
 }

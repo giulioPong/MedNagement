@@ -4,7 +4,9 @@ Le stesse note, più brevi, accompagnano ogni release su GitHub e l'avviso di ag
 nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 [release su GitHub](https://github.com/giulioPong/MedNagement/releases).
 
-## Prossima versione
+## 0.6.0
+
+Il database non cambia dalla 0.5.0: l'aggiornamento non tocca l'archivio.
 
 **Nuove funzioni**
 - **Foto e documenti dal telefono**: nella scheda del paziente, sezione Documenti, "Dal telefono"
