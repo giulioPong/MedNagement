@@ -54,7 +54,7 @@ impl AppCore {
         Ok(self.with_db(|db| db.list_notes(patient_id))?.into_iter().map(Into::into).collect())
     }
 
-    fn check_note(f: &NoteFields) -> Res<()> {
+    pub(super) fn check_note(f: &NoteFields) -> Res<()> {
         check_len(f.body, crate::db::MAX_NOTE_CHARS)?;
         check_len(f.reason, crate::db::MAX_REASON_CHARS)?;
         if f.document_ids.len() > crate::db::MAX_NOTE_DOCUMENTS {

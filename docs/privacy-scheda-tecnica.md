@@ -96,14 +96,17 @@ Informazioni**.
   dei pazienti né dello studio.** Come ogni connessione, rende visibile a GitHub l'indirizzo IP del
   computer. Gli aggiornamenti si installano solo su conferma e sono firmati digitalmente: se la
   firma non corrisponde, vengono scartati.
-- **Foto e documenti dal telefono** (facoltativo): solo quando lo si apre dalla scheda di un
-  paziente, il programma accetta foto, documenti fotografati e altri file da un telefono sulla
-  **rete locale** dello studio, senza internet. Viaggiano cifrati, vanno solo nella scheda di quel
-  paziente e il collegamento si chiude da solo (al blocco dell'archivio e, se impostato, dopo un
-  tempo senza invii; di serie 20 minuti). Il
-  telefono riceve solo il nome del paziente della scheda aperta, scritto nel codice QR. Le copie
-  rimaste sul telefono (galleria, scansioni, file scaricati, cronologia del browser) vanno
-  cancellate.
+- **Dal telefono** (facoltativo): solo quando lo si apre dalla scheda di un paziente, il programma
+  accetta da un telefono sulla **rete locale** dello studio, senza internet, foto, documenti
+  fotografati e altri file, note di seduta per il diario clinico e correzioni a nome, recapiti e
+  anamnesi. Tutto viaggia cifrato, va solo nella scheda di quel paziente ed è annotato nel registro
+  degli accessi come arrivato dal telefono. Il collegamento si chiude da solo (al blocco
+  dell'archivio e, se impostato, dopo un tempo senza invii; di serie 20 minuti). Il telefono
+  riceve il nome del paziente della scheda aperta e, solo se si apre la sezione per correggerli,
+  i suoi recapiti e la sua anamnesi; non vede altri dati né altri pazienti. Le copie rimaste sul
+  telefono (galleria, scansioni, file scaricati, cronologia del browser) vanno cancellate. La
+  **dettatura vocale** delle tastiere spesso passa da servizi di Apple o Google: per i dati
+  sanitari è meglio scrivere, o usare la dettatura solo dove avviene sul telefono.
 - **Log diagnostici** (per l'assistenza): contengono solo nomi delle operazioni, codici d'errore e
   durate. Niente dati dei pazienti, niente percorsi di file. Sono conservati 30 giorni.
 - Interfaccia isolata: politica di sicurezza dei contenuti restrittiva, nessuna risorsa caricata da

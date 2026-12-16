@@ -18,6 +18,10 @@ patientId: string | null, active: boolean, paired: boolean,
  */
 received: number, 
 /**
+ * Note, dati del paziente e anamnesi salvati dal telefono: il PC ricarica la scheda.
+ */
+updates: number, 
+/**
  * Perché si è chiuso; `None` finché è aperto.
  */
 ended: PhoneEnd | null, };

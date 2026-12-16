@@ -396,6 +396,9 @@ pub struct Db {
     conn: Connection,
     audit_key: Zeroizing<[u8; 32]>,
     actor: String,
+    /// Aggiunto ai dettagli di ogni riga del registro scritta da questa connessione (vedi
+    /// `mark_audit`).
+    audit_mark: Option<&'static str>,
 }
 
 impl Db {
@@ -451,7 +454,7 @@ impl Db {
             backup_before_migration(&conn, path, keys)?;
         }
         migrate(&mut conn)?;
-        Ok(Db { conn, audit_key: Zeroizing::new(*keys.audit_key()), actor: actor.to_string() })
+        Ok(Db { conn, audit_key: Zeroizing::new(*keys.audit_key()), actor: actor.to_string(), audit_mark: None })
     }
 
     #[cfg(test)]
