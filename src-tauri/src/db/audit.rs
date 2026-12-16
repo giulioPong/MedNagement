@@ -215,6 +215,11 @@ pub struct AuditEntry {
 impl Db {
     /// Da chiamare dentro una transazione.
     pub(super) fn audit_append(&self, c: &Connection, action: &str, target: Option<&str>, details: Option<&str>) -> Result<()> {
+        let marked = self.audit_mark.map(|m| match details {
+            Some(d) => format!("{d};{m}"),
+            None => m.to_string(),
+        });
+        let details = marked.as_deref().or(details);
         let last: Option<String> = c
             .query_row("SELECT row_hash FROM audit_log ORDER BY id DESC LIMIT 1", [], |r| r.get(0))
             .optional()?;
@@ -239,6 +244,12 @@ impl Db {
             params![id, ts, self.actor, action, target, details, prev, h],
         )?;
         Ok(())
+    }
+
+    /// Da qui in poi ogni riga del registro scritta con questa connessione porta anche `mark`
+    /// (es. `from_phone=1` per quello che arriva dal telefono). Stesse regole dei dettagli.
+    pub fn mark_audit(&mut self, mark: &'static str) {
+        self.audit_mark = Some(mark);
     }
 
     /// Per azioni di sola lettura (VIEW_PATIENT, OPEN_FILE, EXPORT_ZIP...). `details`: solo ID/conteggi.

@@ -54,7 +54,7 @@ In uno studio dentistico le radiografie finiscono spesso in cartelle sparse, i c
 - **Migrazioni provate su archivi veri.** Ogni release con una migrazione aggiunge in [`src-tauri/fixtures/archivi`](src-tauri/fixtures/archivi) un archivio creato da quella versione; prima di migrare l'app salva una copia cifrata del database.
 - **Log senza dati personali.** Gli errori dell'interfaccia vengono ripuliti (codici fiscali, email, telefoni, percorsi) prima di finire nei log; le source map restano fuori dall'installer, sono allegate alla release e [`decode-stack`](scripts/decode-stack.mjs) traduce gli stack.
 - **Integrato con Windows senza privilegi.** Blocco immediato con Win+L, cambio utente o sospensione; backup notturno con un'attività pianificata dell'utente; installer per utente, aggiornamenti firmati con minisign.
-- **Foto dal telefono senza app e senza TLS, ma cifrate.** Un piccolo server HTTP sulla rete locale, acceso solo mentre serve: la chiave sta nel frammento dell'URL del QR (che il browser non invia mai), il telefono cifra con `nacl.secretbox` e Rust decifra con `crypto_secretbox`; token monouso, cookie di sessione, nonce mai ripetuti, Host verificato. Limiti dichiarati in [docs/sicurezza.md](docs/sicurezza.md).
+- **Dal telefono senza app e senza TLS, ma cifrato.** Un piccolo server HTTP sulla rete locale, acceso solo mentre serve: la chiave sta nel frammento dell'URL del QR (che il browser non invia mai), il telefono cifra con `nacl.secretbox` e Rust decifra con `crypto_secretbox`, anche le risposte con i dati della scheda; token monouso, cookie di sessione, nonce mai ripetuti, Host verificato, `from_phone=1` nel registro degli accessi. Limiti dichiarati in [docs/sicurezza.md](docs/sicurezza.md).
 - **Testato.** Oltre 300 test Rust (crittografia, migrazioni, comandi, backup), Vitest sull'interfaccia, Playwright end-to-end e `cargo audit`, a ogni pull request.
 
 ## Cosa fa
@@ -65,7 +65,7 @@ In uno studio dentistico le radiografie finiscono spesso in cartelle sparse, i c
 | 🦷 **Odontogramma** | Schema dei denti (FDI, anche decidui) con lo stato di ognuno: carie, otturazione, devitalizzato, corona, ponte, impianto, da estrarre, mancante. Visite e documenti indicano i denti a cui si riferiscono e dal dente si ritrovano. |
 | 🖨️ **Stampa e moduli** | Scheda del paziente (anche con il diario) e moduli già compilati, con il genitore o tutore quando c'è: consenso informato e informativa privacy, con testi modificabili nelle Impostazioni. Si stampano o si salvano in PDF; la copia firmata si carica con un clic. L'informativa firmata (data e documento) resta registrata nella scheda. |
 | 📅 **Visite e richiami** | Il diario clinico raccoglie le visite: data, motivo, note, documenti collegati (si aprono con un clic) e data del richiamo. La pagina iniziale mostra i richiami scaduti da poco o in arrivo entro un mese. |
-| 📱 **Dal telefono** | Dalla scheda si apre un codice QR: il telefono sulla rete Wi-Fi dello studio scatta foto, fotografa documenti o carica qualsiasi file, con il nome scelto sul telefono, e tutto arriva subito nella scheda. Nessuna app e nessun internet: i file sono cifrati sul telefono con una chiave che sta nel QR. Dal telefono ci si disconnette, volendo bloccando anche l'archivio; la durata del collegamento si sceglie nelle Impostazioni. |
+| 📱 **Dal telefono** | Dalla scheda si apre un codice QR: con il telefono sulla rete Wi-Fi dello studio si scattano foto (anche più di fila), si fotografano documenti, si carica qualsiasi file, si scrive o si detta una nota di seduta e si correggono recapiti e anamnesi con il paziente davanti. Tutto arriva subito nella scheda. Nessuna app e nessun internet: i dati sono cifrati sul telefono con una chiave che sta nel QR. Dal telefono ci si disconnette, volendo bloccando anche l'archivio; la durata del collegamento si sceglie nelle Impostazioni. |
 | 🩻 **Documenti** | Trascina file o intere cartelle nella scheda. Categorie colorate: Panoramica, Endorale, Scan 3D, Foto, Consenso, Preventivo, Certificato, Referto, Documenti cartacei, Altro. Ordinamento per data, nome, categoria o dimensione. |
 | 📊 **Pagina iniziale** | Si apre dopo lo sblocco e cliccando il logo: ricerca e nuovo paziente a portata di clic, pazienti e documenti in archivio, visite e schede nuove degli ultimi 12 mesi, richiami da fare e spazio occupato dall'archivio rispetto allo spazio libero sul disco del backup. Solo conteggi: nessun nome, niente nel registro degli accessi. |
 | 🔍 **Anteprima** | Visualizzatore a tutto schermo, a fondo scuro come un negatoscopio: zoom, negativo, luminosità, contrasto. JPEG, PNG, WebP, GIF, BMP, PDF e anche **TIFF e DICOM**, convertiti al volo in memoria (finestra DICOM, MONOCHROME1, TIFF a 16 bit). |
@@ -107,7 +107,7 @@ flowchart LR
     CORE --> ST["vault/<br/>documenti .enc"]
     CORE --> AU["Registro accessi<br/>catena HMAC"]
     WIN["Win+L / sospensione"] -.-> CORE
-    TEL["Telefono<br/>(rete dello studio)"] -- "HTTP, file cifrati<br/>con la chiave del QR" --> CORE
+    TEL["Telefono<br/>(rete dello studio)"] -- "HTTP, file e dati cifrati<br/>con la chiave del QR" --> CORE
     BK["--backup<br/>attività pianificata"] -.-> DB
 ```
 

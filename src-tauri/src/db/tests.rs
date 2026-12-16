@@ -170,7 +170,7 @@ fn aggiornamento_da_v1_conserva_dati_e_audit() {
             .query_row("SELECT count(*) FROM sqlite_master WHERE name = 'settings'", [], |r| r.get(0))
             .unwrap();
         assert_eq!(no_settings, 0);
-        let d = Db { conn, audit_key: Zeroizing::new(*k.audit_key()), actor: "admin".into() };
+        let d = Db { conn, audit_key: Zeroizing::new(*k.audit_key()), actor: "admin".into(), audit_mark: None };
         // come la scriveva la versione V1 (le colonne dei recapiti non esistono ancora)
         let pid = new_uuid();
         d.conn
@@ -1345,7 +1345,7 @@ fn aggiornamento_da_v6_anamnesi_visite_e_categorie() {
         apply_key(&conn, &k).unwrap();
         conn.pragma_update(None, "foreign_keys", "ON").unwrap();
         migrate_to(&mut conn, 6).unwrap();
-        let d = Db { conn, audit_key: Zeroizing::new(*k.audit_key()), actor: "admin".into() };
+        let d = Db { conn, audit_key: Zeroizing::new(*k.audit_key()), actor: "admin".into(), audit_mark: None };
         let (pid, empty) = (new_uuid(), new_uuid());
         d.conn
             .execute(
@@ -1491,7 +1491,7 @@ fn aggiornamento_da_v7_odontogramma_e_privacy() {
         apply_key(&conn, &k).unwrap();
         conn.pragma_update(None, "foreign_keys", "ON").unwrap();
         migrate_to(&mut conn, 7).unwrap();
-        let d = Db { conn, audit_key: Zeroizing::new(*k.audit_key()), actor: "admin".into() };
+        let d = Db { conn, audit_key: Zeroizing::new(*k.audit_key()), actor: "admin".into(), audit_mark: None };
         let pid = new_uuid();
         d.conn.execute("INSERT INTO patients (id, first_name, last_name, birth_date) VALUES (?1, 'Mario', 'Rossi', '1980-05-12')", params![pid]).unwrap();
         let note_id = new_uuid();
