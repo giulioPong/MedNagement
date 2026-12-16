@@ -1503,9 +1503,9 @@ fn preferenze_blocco_mai_e_tema() {
     assert_eq!(c.get_preferences().studio_name, "Studio Dentistico Rossi");
     let long = Preferences { studio_name: "x".repeat(81), ..Preferences::default() };
     assert_eq!(code(c.set_preferences(long)), ErrorCode::InvalidInput);
-    // un file vecchio, senza tema né animazioni: scuro e animazioni attive di serie
+    // un file vecchio, senza tema né animazioni: chiaro e animazioni attive di serie
     fs::write(dir.join(PREFERENCES_FILE), r#"{"idleTimeoutMinutes": 10}"#).unwrap();
-    assert_eq!(c.get_preferences().theme, Theme::Dark);
+    assert_eq!(c.get_preferences().theme, Theme::Light);
     assert!(c.get_preferences().animations);
     fs::remove_dir_all(dir).ok();
 }

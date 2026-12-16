@@ -9,7 +9,7 @@ export type Preferences = { idleTimeoutMinutes: number, fontScale: FontScale,
  */
 checkUpdatesOnStart: boolean, 
 /**
- * Sfondo scuro (di serie) o chiaro.
+ * Sfondo chiaro (di serie) o scuro.
  */
 theme: Theme, 
 /**

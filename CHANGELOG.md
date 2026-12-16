@@ -19,6 +19,8 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
     tutore restano solo sul computer.
 - "Dal telefono" ora c'è anche in alto nella scheda, accanto a "Modifica dati". Sul computer la
   scheda e il diario si aggiornano da soli quando arriva qualcosa dal telefono.
+- L'app parte con lo **sfondo chiaro**. Chi aveva già salvato una preferenza la ritrova com'era;
+  lo sfondo scuro resta in Impostazioni → Sfondo.
 
 **Sotto il cofano**
 - Anche note, dati e anamnesi dal telefono sono segnati nel registro degli accessi
