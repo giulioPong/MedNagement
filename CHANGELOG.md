@@ -4,7 +4,9 @@ Le stesse note, più brevi, accompagnano ogni release su GitHub e l'avviso di ag
 nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 [release su GitHub](https://github.com/giulioPong/MedNagement/releases).
 
-## Prossima versione
+## 0.7.0
+
+Il database non cambia dalla 0.6.0: l'aggiornamento non tocca l'archivio.
 
 **Nuove funzioni**
 - **Il telefono alla poltrona**: la pagina che si apre dal QR di "Dal telefono" ha tre sezioni.
