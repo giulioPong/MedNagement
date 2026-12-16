@@ -163,8 +163,8 @@ export function PreferencesBlock() {
             <div className="choices">
               {(
                 [
-                  ["dark", "Scuro"],
                   ["light", "Chiaro"],
+                  ["dark", "Scuro"],
                 ] as [Theme, string][]
               ).map(([v, label]) => (
                 <label key={v} className={`choice${prefs.theme === v ? " selected" : ""}`}>

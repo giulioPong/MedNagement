@@ -4,6 +4,11 @@ Le stesse note, più brevi, accompagnano ogni release su GitHub e l'avviso di ag
 nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 [release su GitHub](https://github.com/giulioPong/MedNagement/releases).
 
+## Prossima versione
+
+- L'app parte con lo **sfondo chiaro**. Chi aveva già salvato una preferenza la ritrova com'era;
+  lo sfondo scuro resta in Impostazioni → Sfondo.
+
 ## 0.6.0
 
 Il database non cambia dalla 0.5.0: l'aggiornamento non tocca l'archivio.

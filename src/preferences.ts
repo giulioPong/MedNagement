@@ -14,7 +14,7 @@ export function applyFontScale(scale: FontScale) {
 
 /** Sfondo scuro o chiaro: i colori stanno in `:root` e `:root[data-theme="light"]`. */
 export function applyTheme(theme: Theme) {
-  document.documentElement.dataset.theme = theme === "light" ? "light" : "dark";
+  document.documentElement.dataset.theme = theme === "dark" ? "dark" : "light";
 }
 
 /** Animazioni attive o spente: con `:root[data-animations="off"]` il CSS le toglie tutte. */
@@ -28,7 +28,7 @@ export function preferencesChanged(p: Preferences) {
   window.dispatchEvent(new CustomEvent(CHANGED));
 }
 
-/** All'avvio: legge le preferenze salvate. Se non ci riesce restano testo normale e tema scuro. */
+/** All'avvio: legge le preferenze salvate. Se non ci riesce restano testo normale e tema chiaro. */
 export async function applySavedPreferences() {
   try {
     const p = await api.getPreferences();
