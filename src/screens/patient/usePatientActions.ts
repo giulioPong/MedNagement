@@ -95,7 +95,7 @@ export function usePatientActions(id: string, opts: { studio: string; onDeleted:
     void load();
   }, [load]);
 
-  /** Solo l'elenco dei documenti (es. arrivata una foto dal telefono): niente nuovo VIEW_PATIENT. */
+  /** Solo l'elenco dei documenti (es. arrivato un file dal telefono): niente nuovo VIEW_PATIENT. */
   const reloadDocs = useCallback(async () => {
     try {
       setDocs(await api.listDocuments(id));

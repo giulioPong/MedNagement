@@ -2273,8 +2273,9 @@ fn segnalazione_di_un_problema() {
 
 use std::sync::Arc;
 
-/// Abbina il telefono e invia un JPEG cifrato con la chiave del QR; restituisce lo stato HTTP.
-fn phone_send(link: &PhoneLink, jpeg: &[u8]) -> u16 {
+/// Abbina il telefono e invia file cifrati con la chiave del QR (tipo e contenuto, vedi
+/// `phone::Kind`); restituisce gli stati HTTP.
+fn phone_send(link: &PhoneLink, items: &[(u8, &[u8])]) -> Vec<u16> {
     use crypto_secretbox::aead::{Aead, KeyInit};
     use std::io::{Read, Write};
     fn http(addr: &str, req: &[u8]) -> String {
@@ -2289,16 +2290,20 @@ fn phone_send(link: &PhoneLink, jpeg: &[u8]) -> u16 {
     let key: Vec<u8> = (0..32).map(|i| u8::from_str_radix(&key_hex[2 * i..2 * i + 2], 16).unwrap()).collect();
     let page = http(&link.address, format!("GET /?t={token} HTTP/1.1\r\nHost: {}\r\n\r\n", link.address).as_bytes());
     let cookie = page.lines().find_map(|l| l.strip_prefix("Set-Cookie: ")).unwrap().split(';').next().unwrap().to_string();
-    let nonce = [3u8; 24];
-    let sealed = crypto_secretbox::XSalsa20Poly1305::new_from_slice(&key)
-        .unwrap()
-        .encrypt(crypto_secretbox::Nonce::from_slice(&nonce), jpeg)
-        .unwrap();
-    let body = [&nonce[..], &sealed].concat();
-    let mut req = format!("POST /foto HTTP/1.1\r\nHost: {}\r\nCookie: {cookie}\r\nContent-Length: {}\r\n\r\n", link.address, body.len())
-        .into_bytes();
-    req.extend_from_slice(&body);
-    http(&link.address, &req).split(' ').nth(1).unwrap().parse().unwrap()
+    let cipher = crypto_secretbox::XSalsa20Poly1305::new_from_slice(&key).unwrap();
+    let mut statuses = Vec::new();
+    for (i, (kind, file)) in items.iter().enumerate() {
+        let nonce = [i as u8; 24];
+        let plain = [&[*kind][..], file].concat();
+        let sealed = cipher.encrypt(crypto_secretbox::Nonce::from_slice(&nonce), &plain[..]).unwrap();
+        let body = [&nonce[..], &sealed].concat();
+        let mut req =
+            format!("POST /file HTTP/1.1\r\nHost: {}\r\nCookie: {cookie}\r\nContent-Length: {}\r\n\r\n", link.address, body.len())
+                .into_bytes();
+        req.extend_from_slice(&body);
+        statuses.push(http(&link.address, &req).split(' ').nth(1).unwrap().parse().unwrap());
+    }
+    statuses
 }
 
 fn phone_wait_end(c: &AppCore) -> PhoneStatus {
@@ -2319,7 +2324,7 @@ fn foto_dal_telefono_nella_scheda_e_chiusura_al_blocco() {
     assert_eq!(code(c.phone_start("x", |_| {})), ErrorCode::Locked);
     c.setup_vault(PW).unwrap();
     let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
-    assert_eq!(c.phone_status(), PhoneStatus { session: 0, patient_id: None, active: false, paired: false, photos: 0, ended: None });
+    assert_eq!(c.phone_status(), PhoneStatus { session: 0, patient_id: None, active: false, paired: false, received: 0, ended: None });
 
     let events = Arc::new(Mutex::new(Vec::new()));
     let ev = events.clone();
@@ -2328,12 +2333,23 @@ fn foto_dal_telefono_nella_scheda_e_chiusura_al_blocco() {
     assert!(c.phone_status().active);
 
     let jpeg = [&[0xFF, 0xD8, 0xFF, 0xE0][..], &data(3000)].concat();
-    assert_eq!(phone_send(&link, &jpeg), 200);
+    let pdf = [&b"%PDF-1.7\n"[..], &data(2000)].concat();
+    assert_eq!(phone_send(&link, &[(1, &jpeg), (2, &jpeg), (3, &pdf)]), vec![200, 200, 200]);
     let docs = c.list_documents(&pid, None).unwrap();
-    assert_eq!(docs.len(), 1);
-    assert_eq!((docs[0].category_tag.as_str(), docs[0].mime_type.as_str()), ("Foto", "image/jpeg"));
-    assert!(docs[0].original_filename.starts_with("Foto dal telefono"), "{}", docs[0].original_filename);
-    assert_eq!(&c.open_document(&docs[0].id).unwrap().1[..], &jpeg[..]);
+    let mut got: Vec<(&str, &str, &str)> = docs
+        .iter()
+        .map(|d| (d.original_filename.split(" dal telefono ").next().unwrap(), d.category_tag.as_str(), d.mime_type.as_str()))
+        .collect();
+    got.sort();
+    assert_eq!(
+        got,
+        vec![("Documento", "Documenti cartacei", "application/pdf"), ("Documento", "Documenti cartacei", "image/jpeg"), ("Foto", "Foto", "image/jpeg")]
+    );
+    let photo = docs.iter().find(|d| d.category_tag == "Foto").unwrap();
+    assert!(photo.original_filename.starts_with("Foto dal telefono 20") && photo.original_filename.ends_with(".jpg"));
+    assert_eq!(&c.open_document(&photo.id).unwrap().1[..], &jpeg[..]);
+    let scan = docs.iter().find(|d| d.mime_type == "application/pdf").unwrap();
+    assert_eq!(&c.open_document(&scan.id).unwrap().1[..], &pdf[..]);
     let from_phone: i64 = c
         .with_db(|db| {
             Ok(db
@@ -2342,9 +2358,9 @@ fn foto_dal_telefono_nella_scheda_e_chiusura_al_blocco() {
                 .unwrap())
         })
         .unwrap();
-    assert_eq!(from_phone, 1);
+    assert_eq!(from_phone, 3);
     let st = c.phone_status();
-    assert_eq!((st.patient_id.as_deref(), st.paired, st.photos), (Some(pid.as_str()), true, 1));
+    assert_eq!((st.patient_id.as_deref(), st.paired, st.received), (Some(pid.as_str()), true, 3));
 
     c.lock().unwrap();
     let st = phone_wait_end(&c);

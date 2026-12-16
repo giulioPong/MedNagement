@@ -109,7 +109,7 @@ export const api = {
     call("set_trash_settings", { password, retentionDays, requirePassword }),
   /** Percorsi reali su disco (drag-and-drop nativo o dialog), anche cartelle. */
   uploadDocuments: (patientId: string, items: UploadItem[]) => call("upload_documents", { patientId, items }),
-  /** "Foto dal telefono": apre il collegamento per la scheda (QR); lo stato arriva con `EVENTS.phoneStatus`. */
+  /** "Dal telefono": apre il collegamento per la scheda (QR); lo stato arriva con `EVENTS.phoneStatus`. */
   phoneStart: (patientId: string) => call("phone_start", { patientId }),
   /** "Disconnetti" o finestra chiusa, per quel collegamento (`PhoneLink.session`). */
   phoneStop: (session: number) => call("phone_stop", { session }),

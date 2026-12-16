@@ -6,7 +6,7 @@ import type { PhoneEnd, PhoneLink, PhoneStatus } from "../api/types";
 const END_TEXT: Record<PhoneEnd, string> = {
   disconnected: "Collegamento chiuso.",
   pairingExpired: "Il codice è scaduto: nessun telefono si è collegato entro 2 minuti.",
-  idle: "Collegamento chiuso dopo 20 minuti senza foto.",
+  idle: "Collegamento chiuso dopo 20 minuti senza invii.",
   locked: "Collegamento chiuso: l'archivio è stato bloccato.",
   tooManyFailures:
     "Collegamento chiuso per sicurezza: dalla rete sono arrivate troppe richieste non valide. Se non eri tu a provare, avvisa chi gestisce la rete dello studio.",
@@ -30,20 +30,20 @@ export function QrCode(props: { size: number; modules: boolean[]; label: string 
 }
 
 /**
- * "Foto dal telefono": mostra il QR del collegamento per questa scheda e il suo stato. Il
- * collegamento vive quanto la finestra: chiuderla (o lasciare la scheda) lo chiude. Ogni foto
- * ricevuta chiama `onPhoto`, così l'elenco dei documenti si aggiorna.
+ * "Dal telefono": mostra il QR del collegamento per questa scheda e il suo stato. Il
+ * collegamento vive quanto la finestra: chiuderla (o lasciare la scheda) lo chiude. Ogni file
+ * ricevuto (foto, documento fotografato, PDF) chiama `onReceived`, così l'elenco si aggiorna.
  */
-export function PhoneDialog(props: { patientId: string; patientName: string; onPhoto: () => void; onClose: () => void }) {
+export function PhoneDialog(props: { patientId: string; patientName: string; onReceived: () => void; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [link, setLink] = useState<PhoneLink | null>(null);
   const [status, setStatus] = useState<PhoneStatus | null>(null);
   const [error, setError] = useState<string | null>(null);
   /** Cambia per chiedere un nuovo codice. */
   const [attempt, setAttempt] = useState(0);
-  const photos = useRef(0);
-  const onPhoto = useRef(props.onPhoto);
-  onPhoto.current = props.onPhoto;
+  const received = useRef(0);
+  const onReceived = useRef(props.onReceived);
+  onReceived.current = props.onReceived;
 
   useEffect(() => {
     const d = ref.current;
@@ -59,14 +59,14 @@ export function PhoneDialog(props: { patientId: string; patientName: string; onP
     setLink(null);
     setStatus(null);
     setError(null);
-    photos.current = 0;
+    received.current = 0;
     void (async () => {
       const off = await on<PhoneStatus>(EVENTS.phoneStatus, (s) => {
         if (session === null || s.session !== session) return;
         setStatus(s);
-        if (s.photos > photos.current) {
-          photos.current = s.photos;
-          onPhoto.current();
+        if (s.received > received.current) {
+          received.current = s.received;
+          onReceived.current();
         }
       });
       if (cancelled) {
@@ -83,7 +83,7 @@ export function PhoneDialog(props: { patientId: string; patientName: string; onP
           return;
         }
         setLink(l);
-        setStatus((s) => s ?? { session: l.session, patientId: props.patientId, active: true, paired: false, photos: 0, ended: null });
+        setStatus((s) => s ?? { session: l.session, patientId: props.patientId, active: true, paired: false, received: 0, ended: null });
       } catch (e) {
         if (!cancelled) setError(errorMessage(e));
       }
@@ -97,8 +97,8 @@ export function PhoneDialog(props: { patientId: string; patientName: string; onP
 
   const ended = status?.ended ?? null;
   const active = link !== null && status !== null && ended === null;
-  const count = status?.photos ?? 0;
-  const received = count === 1 ? "1 foto ricevuta" : `${count} foto ricevute`;
+  const count = status?.received ?? 0;
+  const receivedText = count === 1 ? "1 file ricevuto" : `${count} file ricevuti`;
 
   return (
     <dialog
@@ -110,7 +110,7 @@ export function PhoneDialog(props: { patientId: string; patientName: string; onP
         props.onClose();
       }}
     >
-      <h2 id="phone-title">Foto dal telefono per {props.patientName}</h2>
+      <h2 id="phone-title">Foto e documenti dal telefono per {props.patientName}</h2>
 
       {error && (
         <p className="callout danger" role="alert">
@@ -131,9 +131,12 @@ export function PhoneDialog(props: { patientId: string; patientName: string; onP
             <ol className="phone-steps">
               <li>Collega il telefono alla rete Wi-Fi dello studio.</li>
               <li>Apri la fotocamera e inquadra il codice, poi tocca il collegamento che compare.</li>
-              <li>Scatta le foto: arrivano qui, nella categoria Foto.</li>
+              <li>
+                Scatta foto, fotografa documenti o carica PDF: arrivano qui, le foto in Foto e i documenti in Documenti
+                cartacei.
+              </li>
             </ol>
-            <p className="hint">Il codice vale 2 minuti e per un solo telefono. Le foto viaggiano cifrate.</p>
+            <p className="hint">Il codice vale 2 minuti e per un solo telefono. I file viaggiano cifrati.</p>
             <details className="phone-help">
               <summary>Il telefono non si collega?</summary>
               <p>
@@ -153,16 +156,16 @@ export function PhoneDialog(props: { patientId: string; patientName: string; onP
         <div className="phone-live" role="status" aria-live="polite">
           <p className="phone-connected">Telefono collegato</p>
           <p>{count === 0
-              ? "Scatta le foto dal telefono: compariranno tra i documenti."
-              : `${received}, ${count === 1 ? "salvata" : "salvate"} nella categoria Foto.`}</p>
-          <p className="hint">Il collegamento si chiude da solo dopo 20 minuti senza foto o quando l'archivio si blocca.</p>
+              ? "Scatta foto o carica documenti dal telefono: compariranno tra i documenti."
+              : `${receivedText} e salvat${count === 1 ? "o" : "i"} nella scheda.`}</p>
+          <p className="hint">Il collegamento si chiude da solo dopo 20 minuti senza invii o quando l'archivio si blocca.</p>
         </div>
       )}
 
       {ended && (
         <div className="phone-ended" role="status">
           <p className={ended === "tooManyFailures" || ended === "failed" ? "callout danger" : "callout"}>{END_TEXT[ended]}</p>
-          {count > 0 && <p>{received} durante il collegamento.</p>}
+          {count > 0 && <p>{receivedText} durante il collegamento.</p>}
         </div>
       )}
 

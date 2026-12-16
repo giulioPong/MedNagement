@@ -14,7 +14,7 @@
 //! `upload-progress` e `import-progress` `{ done, total }` e `backup-error` `{ message }` (archivio bloccato,
 //! ma checkpoint o snapshot non salvati: va mostrato un avviso), `maintenance-report`
 //! (esito della manutenzione dopo lo sblocco) e
-//! `maintenance-error` `{ message }`, `phone-status` (`PhoneStatus`, "Foto dal telefono").
+//! `maintenance-error` `{ message }`, `phone-status` (`PhoneStatus`, "Dal telefono").
 //!
 //! Upload: il frontend NON legge i file in JavaScript. Ottiene i percorsi dal drag-and-drop
 //! nativo (`getCurrentWebview().onDragDropEvent`) o da `open()` di `@tauri-apps/plugin-dialog`
@@ -387,7 +387,7 @@ pub async fn open_document(core: Core<'_>, id: String) -> Res<Response> {
     .await
 }
 
-/// "Foto dal telefono": apre il collegamento per la scheda; lo stato arriva con l'evento
+/// "Dal telefono": apre il collegamento per la scheda; lo stato arriva con l'evento
 /// `phone-status` fino alla chiusura.
 #[tauri::command]
 pub async fn phone_start(app: AppHandle, core: Core<'_>, patient_id: String) -> Res<PhoneLink> {

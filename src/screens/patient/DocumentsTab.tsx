@@ -84,7 +84,7 @@ export function DocumentsTab(props: {
   filter: DocFilter;
   onFilterChange: (f: DocFilter) => void;
   onAdd: () => void;
-  /** "Foto dal telefono". */
+  /** "Dal telefono": foto e documenti dal telefono con un QR. */
   onPhone: () => void;
   onOpen: (list: DocumentInfo[], index: number) => void;
   actions: Actions;
@@ -129,7 +129,7 @@ export function DocumentsTab(props: {
               Aggiungi documenti
             </button>
             <button type="button" className="button" onClick={props.onPhone}>
-              Foto dal telefono
+              Dal telefono
             </button>
           </span>
         )}

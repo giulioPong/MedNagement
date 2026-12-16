@@ -12,7 +12,11 @@ session: number,
 /**
  * Scheda a cui vanno le foto; `None` se non è mai stato aperto un collegamento.
  */
-patientId: string | null, active: boolean, paired: boolean, photos: number, 
+patientId: string | null, active: boolean, paired: boolean, 
+/**
+ * Foto e documenti salvati.
+ */
+received: number, 
 /**
  * Perché si è chiuso; `None` finché è aperto.
  */

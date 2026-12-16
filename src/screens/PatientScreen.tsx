@@ -274,7 +274,7 @@ export function PatientScreen(props: {
         <PhoneDialog
           patientId={patient.id}
           patientName={`${patient.lastName} ${patient.firstName}`}
-          onPhoto={() => void p.reloadDocs()}
+          onReceived={() => void p.reloadDocs()}
           onClose={() => setPhoneOpen(false)}
         />
       )}

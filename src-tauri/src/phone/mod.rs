@@ -1,5 +1,5 @@
-//! Foto dal telefono: un piccolo server HTTP sulla rete locale, acceso solo mentre sul PC è
-//! aperta la finestra "Foto dal telefono" di una scheda, e legato a quel paziente.
+//! Foto e documenti dal telefono: un piccolo server HTTP sulla rete locale, acceso solo mentre
+//! sul PC è aperta la finestra "Dal telefono" di una scheda, e legato a quel paziente.
 //!
 //! # Flusso
 //! 1. Il PC genera in memoria un token (128 bit) e una chiave (256 bit) e mostra un QR con
@@ -7,20 +7,22 @@
 //!    quello che segue `#`: chiave e iniziali del paziente non passano dalla rete.
 //! 2. Abbinamento: la prima apertura con il token giusto, entro `PAIRING_WINDOW`, riceve un
 //!    cookie di sessione e consuma il token. Chi fotografa il QR dopo non entra più.
-//! 3. Il telefono ridimensiona la foto in JPEG, la cifra con `nacl.secretbox` (XSalsa20-
-//!    Poly1305, la stessa costruzione di `crypto_secretbox`) e invia `nonce || cifrato`.
-//! 4. Il PC decifra in memoria, controlla che sia un JPEG e la passa all'archivio (`Hooks::save`),
-//!    che la cifra come ogni altro documento. Niente file temporanei in chiaro.
+//! 3. Il telefono prepara il file (foto e documenti fotografati: ridimensionati in JPEG; PDF:
+//!    così come sono), antepone un byte con il tipo (`Kind`), cifra con `nacl.secretbox`
+//!    (XSalsa20-Poly1305, la stessa costruzione di `crypto_secretbox`) e invia `nonce || cifrato`.
+//! 4. Il PC decifra in memoria, controlla che il contenuto sia del tipo dichiarato e lo passa
+//!    all'archivio (`Hooks::save`), che lo cifra come ogni altro documento. Niente file
+//!    temporanei in chiaro.
 //!
 //! # Cosa protegge e cosa no
-//! Chi ascolta il Wi-Fi vede solo dati cifrati e non può inviare foto (non ha la chiave:
+//! Chi ascolta il Wi-Fi vede solo dati cifrati e non può inviare file (non ha la chiave:
 //! l'invio non si decifra e conta come tentativo fallito), né rimandare quelle viste (nonce già
 //! usato). Senza TLS, però, chi si mette attivamente in mezzo può alterare la pagina servita in
 //! HTTP e leggere la chiave: è il limite dichiarato in `docs/sicurezza.md`.
 //!
 //! # Fine
 //! Il server si spegne con "Disconnetti", alla chiusura della finestra, al blocco dell'archivio
-//! (`Hooks::alive`), se nessuno si abbina entro `PAIRING_WINDOW`, dopo `IDLE_LIMIT` senza foto e
+//! (`Hooks::alive`), se nessuno si abbina entro `PAIRING_WINDOW`, dopo `IDLE_LIMIT` senza invii e
 //! dopo `MAX_FAILURES` richieste con credenziali o dati non validi. Token, chiave e cookie si
 //! azzerano quando il thread termina.
 
@@ -42,15 +44,15 @@ use zeroize::Zeroizing;
 
 /// Tempo per inquadrare il QR.
 pub const PAIRING_WINDOW: Duration = Duration::from_secs(2 * 60);
-/// Dopo l'abbinamento: senza foto per questo tempo il collegamento si chiude.
+/// Dopo l'abbinamento: senza invii per questo tempo il collegamento si chiude.
 pub const IDLE_LIMIT: Duration = Duration::from_secs(20 * 60);
 /// Richieste con token, cookie o dati cifrati non validi prima dello spegnimento.
 pub const MAX_FAILURES: u32 = 5;
-/// JPEG in chiaro: una foto di 3500 px all'85% pesa pochi MB.
-pub const MAX_PHOTO_BYTES: usize = 20 * 1024 * 1024;
+/// File in chiaro: una foto di 3500 px pesa pochi MB, un PDF di molte pagine qualche decina.
+pub const MAX_FILE_BYTES: usize = 50 * 1024 * 1024;
 const NONCE_LEN: usize = 24;
 const TAG_LEN: usize = 16;
-const MAX_BODY: usize = MAX_PHOTO_BYTES + NONCE_LEN + TAG_LEN;
+const MAX_BODY: usize = 1 + MAX_FILE_BYTES + NONCE_LEN + TAG_LEN;
 /// Ogni quanto il thread ricontrolla spegnimento, blocco e scadenze quando non arriva nulla.
 const POLL: Duration = Duration::from_millis(100);
 /// Una richiesta lenta non tiene occupato il server oltre questo tempo.
@@ -73,7 +75,7 @@ pub enum End {
     Disconnected,
     /// Nessun telefono si è abbinato in tempo.
     PairingExpired,
-    /// Nessuna foto per `IDLE_LIMIT`.
+    /// Nessun invio per `IDLE_LIMIT`.
     Idle,
     /// Archivio bloccato.
     Locked,
@@ -89,7 +91,8 @@ pub struct Snapshot {
     /// Numero del collegamento (dal primo, 1): distingue gli avvisi di uno vecchio.
     pub session: u32,
     pub paired: bool,
-    pub photos: u32,
+    /// Foto e documenti salvati.
+    pub received: u32,
     pub ended: Option<End>,
 }
 
@@ -101,15 +104,53 @@ pub enum SaveError {
     Failed,
 }
 
-/// Salva un JPEG (già verificato) nella scheda del paziente.
-pub type SaveFn = Box<dyn Fn(&[u8]) -> Result<(), SaveError> + Send>;
+/// Cosa arriva dal telefono: primo byte del contenuto cifrato.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Foto scattata o scelta dalla galleria (JPEG).
+    Photo = 1,
+    /// Documento di carta fotografato (JPEG).
+    Paper = 2,
+    /// PDF scelto tra i file, per esempio una scansione.
+    Pdf = 3,
+}
+
+impl Kind {
+    fn from_byte(b: u8) -> Option<Kind> {
+        match b {
+            1 => Some(Kind::Photo),
+            2 => Some(Kind::Paper),
+            3 => Some(Kind::Pdf),
+            _ => None,
+        }
+    }
+
+    /// Categoria dell'archivio in cui finisce.
+    pub fn category(self) -> &'static str {
+        match self {
+            Kind::Photo => "Foto",
+            Kind::Paper | Kind::Pdf => "Documenti cartacei",
+        }
+    }
+
+    /// Estensione, come la riconosce `preview::sniff_ext` dal contenuto.
+    pub fn ext(self) -> &'static str {
+        match self {
+            Kind::Photo | Kind::Paper => "jpg",
+            Kind::Pdf => "pdf",
+        }
+    }
+}
+
+/// Salva un file (già verificato) nella scheda del paziente.
+pub type SaveFn = Box<dyn Fn(Kind, &[u8]) -> Result<(), SaveError> + Send>;
 
 /// Collegamenti con l'archivio, forniti da chi avvia il server.
 pub struct Hooks {
     pub save: SaveFn,
     /// Falso appena l'archivio si blocca o la sessione cambia. Non deve contare come attività.
     pub alive: Box<dyn Fn() -> bool + Send>,
-    /// A ogni cambiamento di stato (abbinamento, foto, fine).
+    /// A ogni cambiamento di stato (abbinamento, file ricevuto, fine).
     pub on_change: Box<dyn Fn(Snapshot) + Send>,
 }
 
@@ -265,7 +306,7 @@ enum Outcome {
     Ok,
     /// Credenziali o dati cifrati non validi.
     Failure,
-    /// L'archivio non accetta più foto.
+    /// L'archivio non accetta più file.
     Locked,
 }
 
@@ -316,7 +357,7 @@ impl Server {
                 Err(_) => break End::Failed,
             }
         };
-        tracing::info!(reason = ?end, photos = guard(&self.state).photos, "collegamento con il telefono chiuso");
+        tracing::info!(reason = ?end, received = guard(&self.state).received, "collegamento con il telefono chiuso");
         let snap = {
             let mut s = guard(&self.state);
             s.ended = Some(end);
@@ -358,7 +399,7 @@ impl Server {
             ("GET", "/") => self.page(&mut stream, &head),
             ("GET", "/app.js") => self.script(&mut stream, APP_JS),
             ("GET", "/nacl.js") => self.script(&mut stream, NACL_JS),
-            ("POST", "/foto") => self.photo(&mut stream, &mut head, deadline),
+            ("POST", "/file") => self.photo(&mut stream, &mut head, deadline),
             _ => self.reply(&mut stream, 404, "Pagina non trovata.", Outcome::Ok),
         }
     }
@@ -379,24 +420,26 @@ impl Server {
         Some(bool::from(sent.ct_eq(&ours[..])))
     }
 
-    /// Pagina: con il cookie di sessione, oppure (una volta sola) con il token del QR.
+    /// Pagina: (una volta sola) con il token del QR, oppure con il cookie di sessione.
+    ///
+    /// Il token viene guardato per primo: i cookie valgono per l'indirizzo e non per la porta, e
+    /// un telefono già collegato a un codice precedente rimanda il suo vecchio cookie `s`, che
+    /// il nuovo token sostituisce.
     fn page(&mut self, stream: &mut TcpStream, head: &http::Head) -> Outcome {
         let csp = [("Content-Security-Policy", PAGE_CSP)];
-        match self.cookie_ok(head) {
-            Some(true) => {
-                let _ = http::respond(stream, 200, "text/html; charset=utf-8", &csp, PAGE.as_bytes());
-                return Outcome::Ok;
-            }
-            Some(false) => return self.refused(stream, true),
-            None if head.cookie("s").is_some() => return self.refused(stream, true),
-            None => {}
-        }
-        let Some(t) = head.query_param("t") else {
-            return self.refused(stream, false);
-        };
-        let valid = self.secrets.cookie.is_none() && unhex::<16>(t).is_some_and(|t| bool::from(t.ct_eq(&self.secrets.token[..])));
-        if !valid {
-            return self.refused(stream, true);
+        let token = head.query_param("t");
+        let fresh = self.secrets.cookie.is_none()
+            && token.and_then(unhex::<16>).is_some_and(|t| bool::from(t.ct_eq(&self.secrets.token[..])));
+        if !fresh {
+            return match self.cookie_ok(head) {
+                Some(true) => {
+                    let _ = http::respond(stream, 200, "text/html; charset=utf-8", &csp, PAGE.as_bytes());
+                    Outcome::Ok
+                }
+                // un token sbagliato o già usato, o un cookie che non è il nostro
+                _ if token.is_some() || head.cookie("s").is_some() => self.refused(stream, true),
+                _ => self.refused(stream, false),
+            };
         }
         let mut cookie = Zeroizing::new([0u8; 16]);
         OsRng.fill_bytes(&mut cookie[..]);
@@ -411,53 +454,57 @@ impl Server {
 
     fn refused(&self, stream: &mut TcpStream, counts: bool) -> Outcome {
         let msg = "Collegamento non valido o già usato da un altro telefono. Dal computer apri di nuovo \
-                   \"Foto dal telefono\" e inquadra il nuovo codice.";
+                   \"Dal telefono\" e inquadra il nuovo codice.";
         self.reply(stream, 403, msg, if counts { Outcome::Failure } else { Outcome::Ok })
     }
 
-    /// `nonce (24 byte) || secretbox(JPEG)`, dal telefono abbinato.
+    /// `nonce (24 byte) || secretbox(tipo (1 byte) || file)`, dal telefono abbinato.
     fn photo(&mut self, stream: &mut TcpStream, head: &mut http::Head, deadline: Instant) -> Outcome {
         if self.cookie_ok(head) != Some(true) {
             return self.refused(stream, true);
         }
         let body = match http::read_body(stream, head, MAX_BODY, deadline) {
             Ok(b) => b,
-            Err(http::HttpError::BodyTooLarge) => return self.reply(stream, 413, "Foto troppo grande.", Outcome::Ok),
+            Err(http::HttpError::BodyTooLarge) => return self.reply(stream, 413, "File troppo grande (massimo 50 MB).", Outcome::Ok),
             Err(http::HttpError::Io) => return Outcome::Ok,
             Err(_) => return self.reply(stream, 400, "Richiesta non valida.", Outcome::Ok),
         };
         if body.len() < NONCE_LEN + TAG_LEN {
-            return self.reply(stream, 400, "Foto non valida.", Outcome::Failure);
+            return self.reply(stream, 400, "File non valido.", Outcome::Failure);
         }
         let (nonce, sealed) = body.split_at(NONCE_LEN);
         let nonce: [u8; NONCE_LEN] = nonce.try_into().expect("lunghezza controllata");
         if self.seen_nonces.contains(&nonce) {
-            // la stessa foto cifrata rimandata: qualcuno che ripete il traffico
-            return self.reply(stream, 409, "Foto già ricevuta.", Outcome::Failure);
+            // lo stesso file cifrato rimandato: qualcuno che ripete il traffico
+            return self.reply(stream, 409, "File già ricevuto.", Outcome::Failure);
         }
         let cipher = XSalsa20Poly1305::new(Key::from_slice(&self.secrets.key[..]));
-        let Ok(jpeg) = cipher.decrypt(Nonce::from_slice(&nonce), sealed).map(Zeroizing::new) else {
-            return self.reply(stream, 400, "Foto non valida.", Outcome::Failure);
+        let Ok(plain) = cipher.decrypt(Nonce::from_slice(&nonce), sealed).map(Zeroizing::new) else {
+            return self.reply(stream, 400, "File non valido.", Outcome::Failure);
         };
         self.seen_nonces.insert(nonce);
-        if crate::preview::sniff_ext(&jpeg) != Some("jpg") {
-            return self.reply(stream, 415, "Il telefono ha inviato un file che non è una foto JPEG.", Outcome::Ok);
+        let Some((kind, file)) = plain.split_first().and_then(|(k, f)| Some((Kind::from_byte(*k)?, f))) else {
+            return self.reply(stream, 400, "Richiesta non valida.", Outcome::Ok);
+        };
+        if crate::preview::sniff_ext(file) != Some(kind.ext()) {
+            return self.reply(stream, 415, "Questo tipo di file non si può caricare: solo foto e PDF.", Outcome::Ok);
         }
         if !(self.hooks.alive)() {
-            return self.reply(stream, 423, "Il computer ha bloccato l'archivio: la foto non è stata salvata.", Outcome::Locked);
+            return self.reply(stream, 423, "Il computer ha bloccato l'archivio: il file non è stato salvato.", Outcome::Locked);
         }
-        match (self.hooks.save)(&jpeg) {
+        match (self.hooks.save)(kind, file) {
             Ok(()) => {
                 self.last_activity = Instant::now();
-                self.changed(|s| s.photos += 1);
-                let photos = guard(&self.state).photos;
-                let _ = http::respond(stream, 200, "application/json", &[], format!("{{\"photos\":{photos}}}").as_bytes());
+                self.changed(|s| s.received += 1);
+                let received = guard(&self.state).received;
+                let body = format!("{{\"received\":{received},\"category\":\"{}\"}}", kind.category());
+                let _ = http::respond(stream, 200, "application/json", &[], body.as_bytes());
                 Outcome::Ok
             }
             Err(SaveError::Locked) => {
-                self.reply(stream, 423, "Il computer ha bloccato l'archivio: la foto non è stata salvata.", Outcome::Locked)
+                self.reply(stream, 423, "Il computer ha bloccato l'archivio: il file non è stato salvato.", Outcome::Locked)
             }
-            Err(SaveError::Failed) => self.reply(stream, 500, "Il computer non è riuscito a salvare la foto. Riprova.", Outcome::Ok),
+            Err(SaveError::Failed) => self.reply(stream, 500, "Il computer non è riuscito a salvare il file. Riprova.", Outcome::Ok),
         }
     }
 }

@@ -1,4 +1,4 @@
-// "Foto dal telefono" con l'API simulata (`api/mock.ts`): il telefono finto si collega dopo
+// "Dal telefono" con l'API simulata (`api/mock.ts`): il telefono finto si collega dopo
 // 1,5 secondi e invia una foto dopo 4.
 
 import { act, render, screen, within } from "@testing-library/react";
@@ -17,18 +17,18 @@ afterEach(() => {
 });
 
 function renderDialog() {
-  const onPhoto = vi.fn();
+  const onReceived = vi.fn();
   const onClose = vi.fn();
-  const r = render(<PhoneDialog patientId="p1" patientName="Rossi Mario" onPhoto={onPhoto} onClose={onClose} />);
-  const dialog = screen.getByRole("dialog", { name: "Foto dal telefono per Rossi Mario" });
-  return { ...r, dialog, onPhoto, onClose, user: userEvent.setup({ advanceTimers: vi.advanceTimersByTime }) };
+  const r = render(<PhoneDialog patientId="p1" patientName="Rossi Mario" onReceived={onReceived} onClose={onClose} />);
+  const dialog = screen.getByRole("dialog", { name: "Foto e documenti dal telefono per Rossi Mario" });
+  return { ...r, dialog, onReceived, onClose, user: userEvent.setup({ advanceTimers: vi.advanceTimersByTime }) };
 }
 
 describe("PhoneDialog", () => {
-  it("mostra il codice, poi il telefono collegato e le foto ricevute; chiudendo si scollega", async () => {
+  it("mostra il codice, poi il telefono collegato e i file ricevuti; chiudendo si scollega", async () => {
     await api.unlock(PASSWORD).catch(() => {});
     const stop = vi.spyOn(api, "phoneStop");
-    const { dialog, onPhoto, onClose, user, unmount } = renderDialog();
+    const { dialog, onReceived, onClose, user, unmount } = renderDialog();
 
     expect(await within(dialog).findByRole("img", { name: /Codice da inquadrare/ })).toBeTruthy();
     expect(within(dialog).getByText(/Il codice vale 2 minuti/)).toBeTruthy();
@@ -36,11 +36,11 @@ describe("PhoneDialog", () => {
 
     await act(() => vi.advanceTimersByTimeAsync(1600));
     expect(within(dialog).getByText("Telefono collegato")).toBeTruthy();
-    expect(onPhoto).not.toHaveBeenCalled();
+    expect(onReceived).not.toHaveBeenCalled();
 
     await act(() => vi.advanceTimersByTimeAsync(2600));
-    expect(within(dialog).getByText(/1 foto ricevuta, salvata nella categoria Foto/)).toBeTruthy();
-    expect(onPhoto).toHaveBeenCalledTimes(1);
+    expect(within(dialog).getByText(/1 file ricevuto e salvato nella scheda/)).toBeTruthy();
+    expect(onReceived).toHaveBeenCalledTimes(1);
 
     await user.click(within(dialog).getByRole("button", { name: "Disconnetti" }));
     expect(onClose).toHaveBeenCalled();

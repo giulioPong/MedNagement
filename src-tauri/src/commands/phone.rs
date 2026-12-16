@@ -1,11 +1,11 @@
-//! "Foto dal telefono" dalla scheda del paziente: avvio e chiusura del collegamento
-//! (`crate::phone`) e salvataggio delle foto ricevute nella categoria Foto.
+//! "Dal telefono" nella scheda del paziente: avvio e chiusura del collegamento
+//! (`crate::phone`) e salvataggio di foto (categoria Foto) e documenti (Documenti cartacei).
 //!
-//! Le foto dal telefono non contano come attività: un computer lasciato sbloccato alla
+//! I file dal telefono non contano come attività: un computer lasciato sbloccato alla
 //! scrivania si blocca comunque per inattività, e con lui si chiude il collegamento.
 
 use super::*;
-use crate::phone::{End, Hooks, Limits, SaveError, Snapshot};
+use crate::phone::{End, Hooks, Kind, Limits, SaveError, Snapshot};
 use std::sync::{Arc, Weak};
 
 /// Collegamento appena aperto: il QR da mostrare e l'indirizzo, per chi lo scrive a mano.
@@ -34,7 +34,8 @@ pub struct PhoneStatus {
     pub patient_id: Option<String>,
     pub active: bool,
     pub paired: bool,
-    pub photos: u32,
+    /// Foto e documenti salvati.
+    pub received: u32,
     /// Perché si è chiuso; `None` finché è aperto.
     pub ended: Option<End>,
 }
@@ -47,7 +48,7 @@ impl PhoneStatus {
             active: patient_id.is_some() && s.ended.is_none(),
             patient_id,
             paired: s.paired,
-            photos: s.photos,
+            received: s.received,
             ended: s.ended,
         }
     }
@@ -92,8 +93,8 @@ impl AppCore {
         let save_id = id.clone();
         let status_id = id.clone();
         let hooks = Hooks {
-            save: Box::new(move |jpeg| match w_save.upgrade() {
-                Some(core) => core.save_phone_photo(&save_id, epoch, jpeg),
+            save: Box::new(move |kind, file| match w_save.upgrade() {
+                Some(core) => core.save_phone_file(&save_id, epoch, kind, file),
                 None => Err(SaveError::Locked),
             }),
             alive: Box::new(move || Weak::upgrade(&w_alive).is_some_and(|c| c.still_current(epoch))),
@@ -120,25 +121,31 @@ impl AppCore {
         }
     }
 
-    /// Una foto arrivata dal telefono (JPEG già verificato) nella categoria Foto. Solo con la
-    /// stessa sessione con cui il collegamento è stato aperto; non rinvia il blocco.
-    fn save_phone_photo(&self, patient_id: &str, epoch: u64, jpeg: &[u8]) -> Result<(), SaveError> {
+    /// Un file arrivato dal telefono (contenuto già verificato) nella categoria del suo tipo.
+    /// Solo con la stessa sessione con cui il collegamento è stato aperto; non rinvia il blocco.
+    fn save_phone_file(&self, patient_id: &str, epoch: u64, kind: Kind, file: &[u8]) -> Result<(), SaveError> {
         let _op = self.begin_op();
         if !self.still_current(epoch) {
             return Err(SaveError::Locked);
         }
         let keys = self.keystore.keys_quiet().map_err(|_| SaveError::Locked)?;
         let db = self.heavy_db(&keys).map_err(|_| SaveError::Failed)?;
-        let name = match local_time() {
-            Some([y, mo, d, h, mi, s]) => format!("Foto dal telefono {y:04}-{mo:02}-{d:02} {h:02}.{mi:02}.{s:02}.jpg"),
-            None => "Foto dal telefono.jpg".to_string(),
+        let (what, mime) = match kind {
+            Kind::Photo => ("Foto", "image/jpeg"),
+            Kind::Paper => ("Documento", "image/jpeg"),
+            Kind::Pdf => ("Documento", "application/pdf"),
         };
-        let req = UploadRequest { patient_id, original_filename: &name, mime_type: "image/jpeg", category_tag: "Foto" };
-        match self.storage.upload_document_with_details(&db, &keys, &req, jpeg, Some("from_phone=1")) {
+        let ext = kind.ext();
+        let name = match local_time() {
+            Some([y, mo, d, h, mi, s]) => format!("{what} dal telefono {y:04}-{mo:02}-{d:02} {h:02}.{mi:02}.{s:02}.{ext}"),
+            None => format!("{what} dal telefono.{ext}"),
+        };
+        let req = UploadRequest { patient_id, original_filename: &name, mime_type: mime, category_tag: kind.category() };
+        match self.storage.upload_document_with_details(&db, &keys, &req, file, Some("from_phone=1")) {
             Ok(_) => Ok(()),
             Err(e) => {
                 let e = CommandError::from(e);
-                tracing::warn!(code = ?e.code, "foto dal telefono non salvata");
+                tracing::warn!(code = ?e.code, "file dal telefono non salvato");
                 if self.still_current(epoch) { Err(SaveError::Failed) } else { Err(SaveError::Locked) }
             }
         }

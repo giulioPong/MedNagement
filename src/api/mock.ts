@@ -158,8 +158,8 @@ function requireUnlocked() {
   if (!state.unlocked) fail("LOCKED", "Archivio bloccato.");
 }
 
-// "Foto dal telefono" simulata: il telefono si collega dopo poco e invia una foto.
-let phone: PhoneStatus = { session: 0, patientId: null, active: false, paired: false, photos: 0, ended: null };
+// "Dal telefono" simulato: il telefono si collega dopo poco e invia una foto.
+let phone: PhoneStatus = { session: 0, patientId: null, active: false, paired: false, received: 0, ended: null };
 let phoneTimers: ReturnType<typeof setTimeout>[] = [];
 function phoneEmit(next: Partial<PhoneStatus>) {
   phone = { ...phone, ...next };
@@ -488,13 +488,13 @@ const handlers: MockHandlers = {
     const patientId = String(a.patientId);
     if (!patients.some((p) => p.id === patientId && !p.inTrash)) fail("INVALID_STATE", "Il paziente è nel cestino: ripristinalo prima di aggiungere foto.");
     phoneEnd("disconnected");
-    phone = { session: phone.session + 1, patientId, active: true, paired: false, photos: 0, ended: null };
+    phone = { session: phone.session + 1, patientId, active: true, paired: false, received: 0, ended: null };
     phoneTimers = [
       setTimeout(() => phoneEmit({ paired: true }), 1500),
       setTimeout(() => {
         const name = `Foto dal telefono ${new Date().toISOString().slice(0, 19).replace("T", " ").replaceAll(":", ".")}.jpg`;
         documents.push(doc(`d${Date.now()}-tel`, patientId, name, "image/jpeg", "Foto", 2_400_000, new Date().toISOString()));
-        phoneEmit({ photos: phone.photos + 1 });
+        phoneEmit({ received: phone.received + 1 });
       }, 4000),
     ];
     const size = 33;

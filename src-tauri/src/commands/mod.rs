@@ -143,7 +143,7 @@ pub struct AppCore {
     audit_check: Mutex<Option<AuditStatusDto>>,
     /// Preferenza `lock_on_session_events`, letta dal watcher di Win+L e sospensione.
     lock_on_session: AtomicBool,
-    /// "Foto dal telefono": il collegamento si chiude con la sessione (`close_session`).
+    /// "Dal telefono": il collegamento si chiude con la sessione (`close_session`).
     phone: crate::phone::PhoneBridge,
     /// Solo nei test: indirizzo su cui aprire il collegamento invece di quello della rete.
     phone_ip: Option<std::net::Ipv4Addr>,
