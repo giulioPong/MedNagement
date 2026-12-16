@@ -84,6 +84,8 @@ export function DocumentsTab(props: {
   filter: DocFilter;
   onFilterChange: (f: DocFilter) => void;
   onAdd: () => void;
+  /** "Foto dal telefono". */
+  onPhone: () => void;
   onOpen: (list: DocumentInfo[], index: number) => void;
   actions: Actions;
 }) {
@@ -122,9 +124,14 @@ export function DocumentsTab(props: {
           Documenti
         </h2>
         {!props.readOnly && (
-          <button type="button" className="button primary" onClick={props.onAdd}>
-            Aggiungi documenti
-          </button>
+          <span className="row">
+            <button type="button" className="button primary" onClick={props.onAdd}>
+              Aggiungi documenti
+            </button>
+            <button type="button" className="button" onClick={props.onPhone}>
+              Foto dal telefono
+            </button>
+          </span>
         )}
       </div>
       {!props.readOnly && <p className="hint">Puoi anche trascinare file o cartelle in questa finestra.</p>}

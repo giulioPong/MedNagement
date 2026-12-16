@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="color-scheme" content="light dark" />
+    <title>MedNagement: foto dal telefono</title>
+    <style>
+      :root {
+        --bg: #f6f7f9;
+        --fg: #1d232b;
+        --muted: #5a6573;
+        --accent: #1f5fbf;
+        --ok: #1d7a46;
+        --bad: #b3261e;
+        --card: #ffffff;
+        --line: #d9dee5;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #12161b;
+          --fg: #e8ecf1;
+          --muted: #a3adb9;
+          --accent: #6ea4ff;
+          --ok: #5fcf8f;
+          --bad: #ff8a80;
+          --card: #1b2128;
+          --line: #2e3742;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font: 17px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--fg);
+      }
+      main {
+        max-width: 32rem;
+        margin: 0 auto;
+        padding: 1.25rem 1rem 3rem;
+      }
+      h1 {
+        font-size: 1.35rem;
+        margin: 0.25rem 0 0.5rem;
+      }
+      p {
+        margin: 0 0 1rem;
+        color: var(--muted);
+      }
+      .button {
+        display: block;
+        width: 100%;
+        padding: 1.1rem 1rem;
+        margin: 0 0 0.75rem;
+        border-radius: 0.75rem;
+        border: 2px solid var(--accent);
+        font-size: 1.15rem;
+        font-weight: 600;
+        text-align: center;
+        cursor: pointer;
+        color: var(--accent);
+        background: var(--card);
+      }
+      .button.primary {
+        background: var(--accent);
+        color: var(--card);
+      }
+      .button input {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        opacity: 0;
+      }
+      .button.off {
+        opacity: 0.45;
+        pointer-events: none;
+      }
+      #status {
+        min-height: 1.5rem;
+        font-weight: 600;
+        color: var(--fg);
+      }
+      #status.bad {
+        color: var(--bad);
+      }
+      ol {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+      }
+      li {
+        padding: 0.6rem 0.75rem;
+        margin: 0 0 0.5rem;
+        border: 1px solid var(--line);
+        border-radius: 0.5rem;
+        background: var(--card);
+      }
+      li.ok {
+        color: var(--ok);
+      }
+      li.bad {
+        color: var(--bad);
+      }
+    </style>
+    <script src="/nacl.js" defer></script>
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <h1>Foto per <span id="who">il paziente</span></h1>
+      <p>Le foto vanno nella scheda aperta sul computer, nella categoria Foto. Viaggiano cifrate sulla rete dello studio.</p>
+      <label class="button primary" id="take-button">
+        <input id="take" type="file" accept="image/*" capture="environment" />
+        Scatta una foto
+      </label>
+      <label class="button" id="pick-button">
+        <input id="pick" type="file" accept="image/*" multiple />
+        Scegli dalla galleria
+      </label>
+      <p id="status" role="status" aria-live="polite"></p>
+      <ol id="log"></ol>
+      <p>Quando hai finito, premi "Disconnetti" sul computer.</p>
+    </main>
+  </body>
+</html>

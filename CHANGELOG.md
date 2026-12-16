@@ -4,6 +4,18 @@ Le stesse note, più brevi, accompagnano ogni release su GitHub e l'avviso di ag
 nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 [release su GitHub](https://github.com/giulioPong/MedNagement/releases).
 
+## Prossima versione
+
+**Nuove funzioni**
+- **Foto dal telefono**: nella scheda del paziente, sezione Documenti, si apre un codice QR da
+  inquadrare con il telefono collegato al Wi-Fi dello studio. Le foto scattate arrivano subito
+  nella scheda, categoria Foto, senza cavi, app o internet. Viaggiano cifrate, valgono solo per quel
+  paziente e il collegamento si chiude da solo al blocco dell'archivio o dopo 20 minuti senza foto.
+  Dettagli e limiti in `docs/sicurezza.md`.
+
+**Sotto il cofano**
+- Nel registro degli accessi le foto arrivate dal telefono sono segnate (`from_phone=1`).
+
 ## 0.5.0
 
 **Nuove funzioni**

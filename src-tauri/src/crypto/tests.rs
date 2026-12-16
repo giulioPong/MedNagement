@@ -239,3 +239,18 @@ fn keystore_blocco_per_inattivita_e_attivita_che_rinvia_il_blocco() {
     assert!(matches!(ks.keys(), Err(CryptoError::Locked)));
     assert!(!ks.expire_if_idle());
 }
+
+#[test]
+fn keystore_chiavi_senza_attivita_non_rinviano_il_blocco() {
+    // le foto dal telefono usano `keys_quiet`: un PC incustodito si blocca comunque
+    let v = create_vault_with_params(PW, tp()).unwrap();
+    let ks = KeyStore::new(Duration::from_millis(400));
+    assert!(matches!(ks.keys_quiet(), Err(CryptoError::Locked)));
+    ks.unlock(v.keys.clone());
+    std::thread::sleep(Duration::from_millis(250));
+    assert_eq!(ks.keys_quiet().unwrap().files_key(), v.keys.files_key());
+    std::thread::sleep(Duration::from_millis(250));
+    // 500 ms dallo sblocco: `keys_quiet` non ha rinviato nulla
+    assert!(matches!(ks.keys_quiet(), Err(CryptoError::Locked)));
+    assert!(!ks.is_unlocked());
+}

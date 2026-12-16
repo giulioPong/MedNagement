@@ -1207,6 +1207,63 @@ button.tag-button:hover {
   width: min(94vw, 40rem);
 }
 
+/* ───── foto dal telefono ───── */
+
+.phone-dialog {
+  width: min(94vw, 44rem);
+}
+
+.phone-pair {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 1.5rem;
+  align-items: start;
+}
+
+/* il QR resta nero su bianco anche col tema scuro: i lettori lo chiedono */
+.phone-dialog .qr {
+  display: block;
+  width: 15rem;
+  height: 15rem;
+  border-radius: 0.5rem;
+}
+
+.phone-steps {
+  margin: 0 0 0.75rem;
+  padding-left: 1.2rem;
+}
+
+.phone-steps li + li {
+  margin-top: 0.4rem;
+}
+
+.phone-help summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.phone-help p {
+  margin: 0.5rem 0 0;
+}
+
+.phone-wait {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.phone-connected {
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--sala);
+}
+
+@media (max-width: 40rem) {
+  .phone-pair {
+    grid-template-columns: 1fr;
+  }
+}
+
 .upload-rows {
   list-style: none;
   margin: 0.5rem 0 1rem;

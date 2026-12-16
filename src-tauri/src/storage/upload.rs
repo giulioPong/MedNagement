@@ -28,6 +28,13 @@ impl Storage {
 
     /// Cifra `source` e registra il documento. Restituisce l'id.
     pub fn upload_document<R: Read>(&self, db: &Db, keys: &Keys, req: &UploadRequest, source: R) -> Result<String> {
+        self.upload_document_with_details(db, keys, req, source, None)
+    }
+
+    /// Come `upload_document`, con `details` nell'audit (es. `from_phone=1`).
+    pub fn upload_document_with_details<R: Read>(
+        &self, db: &Db, keys: &Keys, req: &UploadRequest, source: R, details: Option<&str>,
+    ) -> Result<String> {
         if !CATEGORY_TAGS.contains(&req.category_tag) {
             return Err(StorageError::InvalidInput("categoria non valida"));
         }
@@ -41,7 +48,7 @@ impl Storage {
         let _guard = self.read_lock();
         let id = new_uuid();
         let info = self.store_encrypted(keys, &id, source)?;
-        let res = db.add_document(&NewDocument {
+        let res = db.add_document_with_details(&NewDocument {
             id: &id,
             patient_id: req.patient_id,
             original_filename: &name,
@@ -49,7 +56,7 @@ impl Storage {
             category_tag: req.category_tag,
             size_bytes: info.size_bytes,
             sha256: info.sha256,
-        });
+        }, details);
         if let Err(e) = res {
             let _ = fs::remove_file(self.enc_path(&id));
             return Err(e.into());

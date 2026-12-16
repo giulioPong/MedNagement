@@ -1,0 +1,73 @@
+// "Foto dal telefono" con l'API simulata (`api/mock.ts`): il telefono finto si collega dopo
+// 1,5 secondi e invia una foto dopo 4.
+
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api/commands";
+import { PhoneDialog } from "./PhoneDialog";
+
+const PASSWORD = "prova prova 123";
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+function renderDialog() {
+  const onPhoto = vi.fn();
+  const onClose = vi.fn();
+  const r = render(<PhoneDialog patientId="p1" patientName="Rossi Mario" onPhoto={onPhoto} onClose={onClose} />);
+  const dialog = screen.getByRole("dialog", { name: "Foto dal telefono per Rossi Mario" });
+  return { ...r, dialog, onPhoto, onClose, user: userEvent.setup({ advanceTimers: vi.advanceTimersByTime }) };
+}
+
+describe("PhoneDialog", () => {
+  it("mostra il codice, poi il telefono collegato e le foto ricevute; chiudendo si scollega", async () => {
+    await api.unlock(PASSWORD).catch(() => {});
+    const stop = vi.spyOn(api, "phoneStop");
+    const { dialog, onPhoto, onClose, user, unmount } = renderDialog();
+
+    expect(await within(dialog).findByRole("img", { name: /Codice da inquadrare/ })).toBeTruthy();
+    expect(within(dialog).getByText(/Il codice vale 2 minuti/)).toBeTruthy();
+    expect(within(dialog).getByText("192.168.1.50:53817")).toBeTruthy();
+
+    await act(() => vi.advanceTimersByTimeAsync(1600));
+    expect(within(dialog).getByText("Telefono collegato")).toBeTruthy();
+    expect(onPhoto).not.toHaveBeenCalled();
+
+    await act(() => vi.advanceTimersByTimeAsync(2600));
+    expect(within(dialog).getByText(/1 foto ricevuta, salvata nella categoria Foto/)).toBeTruthy();
+    expect(onPhoto).toHaveBeenCalledTimes(1);
+
+    await user.click(within(dialog).getByRole("button", { name: "Disconnetti" }));
+    expect(onClose).toHaveBeenCalled();
+    unmount();
+    expect(stop).toHaveBeenCalledWith(expect.any(Number));
+    expect((await api.phoneStatus()).active).toBe(false);
+  });
+
+  it("archivio bloccato: niente codice, si può riprovare", async () => {
+    await api.lock();
+    const { dialog } = renderDialog();
+    expect((await within(dialog).findByRole("alert")).textContent).toMatch(/bloccato/i);
+    expect(within(dialog).queryByRole("img")).toBeNull();
+    expect(within(dialog).getByRole("button", { name: "Nuovo codice" })).toBeTruthy();
+  });
+
+  it("codice nuovo: la chiusura di quello vecchio non spegne il nuovo", async () => {
+    await api.unlock(PASSWORD).catch(() => {});
+    const { dialog, user } = renderDialog();
+    await within(dialog).findByRole("img", { name: /Codice da inquadrare/ });
+    const first = (await api.phoneStatus()).session;
+    await api.phoneStop(first); // come "Disconnetti" da un'altra finestra
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    await user.click(await within(dialog).findByRole("button", { name: "Nuovo codice" }));
+    await within(dialog).findByRole("img", { name: /Codice da inquadrare/ });
+    const second = await api.phoneStatus();
+    expect(second.session).toBeGreaterThan(first);
+    expect(second.active).toBe(true);
+  });
+});

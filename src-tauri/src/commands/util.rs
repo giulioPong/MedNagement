@@ -56,6 +56,24 @@ pub(super) fn display_name(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.to_string_lossy().into_owned())
 }
 
+/// Data e ora del computer: anno, mese, giorno, ore, minuti, secondi. `None` fuori da Windows.
+#[cfg(windows)]
+pub(super) fn local_time() -> Option<[u16; 6]> {
+    use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+    // SAFETY: GetLocalTime scrive solo nella struttura passata.
+    let t = unsafe {
+        let mut t = std::mem::zeroed();
+        GetLocalTime(&mut t);
+        t
+    };
+    Some([t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond])
+}
+
+#[cfg(not(windows))]
+pub(super) fn local_time() -> Option<[u16; 6]> {
+    None
+}
+
 pub(super) fn mime_for(name: &str) -> &'static str {
     match name.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {
         "jpg" | "jpeg" => "image/jpeg",

@@ -3,6 +3,7 @@ mod commands;
 mod crypto;
 mod db;
 mod logging;
+mod phone;
 mod preview;
 mod scheduled_task;
 mod session_watcher;

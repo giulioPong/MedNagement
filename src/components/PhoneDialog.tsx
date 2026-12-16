@@ -1,0 +1,181 @@
+import { useEffect, useRef, useState } from "react";
+import { errorMessage, on } from "../api/client";
+import { api, EVENTS } from "../api/commands";
+import type { PhoneEnd, PhoneLink, PhoneStatus } from "../api/types";
+
+const END_TEXT: Record<PhoneEnd, string> = {
+  disconnected: "Collegamento chiuso.",
+  pairingExpired: "Il codice è scaduto: nessun telefono si è collegato entro 2 minuti.",
+  idle: "Collegamento chiuso dopo 20 minuti senza foto.",
+  locked: "Collegamento chiuso: l'archivio è stato bloccato.",
+  tooManyFailures:
+    "Collegamento chiuso per sicurezza: dalla rete sono arrivate troppe richieste non valide. Se non eri tu a provare, avvisa chi gestisce la rete dello studio.",
+  failed: "Il collegamento si è interrotto per un errore di rete.",
+};
+
+/** QR come un solo tracciato SVG, con il margine bianco che serve ai lettori. */
+export function QrCode(props: { size: number; modules: boolean[]; label: string }) {
+  const quiet = 4;
+  let d = "";
+  props.modules.forEach((dark, i) => {
+    if (dark) d += `M${(i % props.size) + quiet} ${Math.floor(i / props.size) + quiet}h1v1h-1z`;
+  });
+  const side = props.size + quiet * 2;
+  return (
+    <svg className="qr" viewBox={`0 0 ${side} ${side}`} role="img" aria-label={props.label} shapeRendering="crispEdges">
+      <rect width={side} height={side} fill="#fff" />
+      <path d={d} fill="#000" />
+    </svg>
+  );
+}
+
+/**
+ * "Foto dal telefono": mostra il QR del collegamento per questa scheda e il suo stato. Il
+ * collegamento vive quanto la finestra: chiuderla (o lasciare la scheda) lo chiude. Ogni foto
+ * ricevuta chiama `onPhoto`, così l'elenco dei documenti si aggiorna.
+ */
+export function PhoneDialog(props: { patientId: string; patientName: string; onPhoto: () => void; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [link, setLink] = useState<PhoneLink | null>(null);
+  const [status, setStatus] = useState<PhoneStatus | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  /** Cambia per chiedere un nuovo codice. */
+  const [attempt, setAttempt] = useState(0);
+  const photos = useRef(0);
+  const onPhoto = useRef(props.onPhoto);
+  onPhoto.current = props.onPhoto;
+
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) d.showModal();
+    return () => d?.close();
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    /** Numero del collegamento aperto da questo effetto: gli avvisi di altri si ignorano. */
+    let session: number | null = null;
+    let unlisten: (() => void) | null = null;
+    setLink(null);
+    setStatus(null);
+    setError(null);
+    photos.current = 0;
+    void (async () => {
+      const off = await on<PhoneStatus>(EVENTS.phoneStatus, (s) => {
+        if (session === null || s.session !== session) return;
+        setStatus(s);
+        if (s.photos > photos.current) {
+          photos.current = s.photos;
+          onPhoto.current();
+        }
+      });
+      if (cancelled) {
+        off();
+        return;
+      }
+      unlisten = off;
+      try {
+        const l = await api.phoneStart(props.patientId);
+        session = l.session;
+        if (cancelled) {
+          // finestra già chiusa mentre si apriva: il collegamento non deve restare acceso
+          void api.phoneStop(l.session).catch(() => {});
+          return;
+        }
+        setLink(l);
+        setStatus((s) => s ?? { session: l.session, patientId: props.patientId, active: true, paired: false, photos: 0, ended: null });
+      } catch (e) {
+        if (!cancelled) setError(errorMessage(e));
+      }
+    })();
+    return () => {
+      cancelled = true;
+      unlisten?.();
+      if (session !== null) void api.phoneStop(session).catch(() => {});
+    };
+  }, [props.patientId, attempt]);
+
+  const ended = status?.ended ?? null;
+  const active = link !== null && status !== null && ended === null;
+  const count = status?.photos ?? 0;
+  const received = count === 1 ? "1 foto ricevuta" : `${count} foto ricevute`;
+
+  return (
+    <dialog
+      ref={ref}
+      className="dialog phone-dialog"
+      aria-labelledby="phone-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        props.onClose();
+      }}
+    >
+      <h2 id="phone-title">Foto dal telefono per {props.patientName}</h2>
+
+      {error && (
+        <p className="callout danger" role="alert">
+          {error}
+        </p>
+      )}
+
+      {!error && !link && !ended && (
+        <p className="phone-wait">
+          <span className="spinner" aria-hidden="true" /> Preparazione del codice…
+        </p>
+      )}
+
+      {link && active && !status.paired && (
+        <div className="phone-pair">
+          <QrCode size={link.qrSize} modules={link.qrModules} label="Codice da inquadrare con la fotocamera del telefono" />
+          <div>
+            <ol className="phone-steps">
+              <li>Collega il telefono alla rete Wi-Fi dello studio.</li>
+              <li>Apri la fotocamera e inquadra il codice, poi tocca il collegamento che compare.</li>
+              <li>Scatta le foto: arrivano qui, nella categoria Foto.</li>
+            </ol>
+            <p className="hint">Il codice vale 2 minuti e per un solo telefono. Le foto viaggiano cifrate.</p>
+            <details className="phone-help">
+              <summary>Il telefono non si collega?</summary>
+              <p>
+                Telefono e computer devono essere sulla stessa rete. In Windows la rete dello studio deve risultare
+                <strong> privata</strong>: Impostazioni → Rete e Internet → Wi-Fi (o Ethernet) → Tipo di profilo di rete.
+                La prima volta Windows può chiedere se consentire MedNagement: consenti solo le reti private.
+              </p>
+              <p>
+                Indirizzo del computer: <code>{link.address}</code>
+              </p>
+            </details>
+          </div>
+        </div>
+      )}
+
+      {active && status.paired && (
+        <div className="phone-live" role="status" aria-live="polite">
+          <p className="phone-connected">Telefono collegato</p>
+          <p>{count === 0
+              ? "Scatta le foto dal telefono: compariranno tra i documenti."
+              : `${received}, ${count === 1 ? "salvata" : "salvate"} nella categoria Foto.`}</p>
+          <p className="hint">Il collegamento si chiude da solo dopo 20 minuti senza foto o quando l'archivio si blocca.</p>
+        </div>
+      )}
+
+      {ended && (
+        <div className="phone-ended" role="status">
+          <p className={ended === "tooManyFailures" || ended === "failed" ? "callout danger" : "callout"}>{END_TEXT[ended]}</p>
+          {count > 0 && <p>{received} durante il collegamento.</p>}
+        </div>
+      )}
+
+      <div className="dialog-actions">
+        {(ended || error) && (
+          <button type="button" className="button" onClick={() => setAttempt((n) => n + 1)}>
+            Nuovo codice
+          </button>
+        )}
+        <button type="button" className={active ? "button" : "button primary"} onClick={props.onClose} autoFocus>
+          {active && status.paired ? "Disconnetti" : "Chiudi"}
+        </button>
+      </div>
+    </dialog>
+  );
+}
