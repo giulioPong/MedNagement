@@ -92,7 +92,7 @@ mod imp {
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     fn schtasks(args: &[&str]) -> std::io::Result<std::process::Output> {
-        Command::new("schtasks.exe").args(args).creation_flags(CREATE_NO_WINDOW).output()
+        Command::new(crate::system32("schtasks.exe")).args(args).creation_flags(CREATE_NO_WINDOW).output()
     }
 
     fn current_user() -> String {

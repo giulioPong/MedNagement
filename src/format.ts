@@ -50,6 +50,13 @@ export function formatRelative(ms: number, now = Date.now()): string {
 
 const sizeFmt = new Intl.NumberFormat("it-IT", { maximumFractionDigits: 1 });
 
+const countFmt = new Intl.NumberFormat("it-IT");
+
+/** "1 paziente", "1.250 pazienti": numero con i separatori e parola al singolare o al plurale. */
+export function plural(n: number, one: string, many: string): string {
+  return `${countFmt.format(n)} ${n === 1 ? one : many}`;
+}
+
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} byte`;
   const units = ["KB", "MB", "GB", "TB"];

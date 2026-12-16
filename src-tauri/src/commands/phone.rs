@@ -59,19 +59,20 @@ impl PhoneStatus {
 
 /// Lunghezza massima del nome mostrato sul telefono (caratteri): il QR resta leggibile.
 const MAX_PHONE_LABEL_CHARS: usize = 60;
-/// Lunghezza massima del nome scelto sul telefono (caratteri, estensione compresa).
-const MAX_PHONE_NAME_CHARS: usize = 120;
+/// Lunghezza massima del nome scelto sul telefono (byte UTF-8, estensione compresa), come i
+/// nomi dei file nell'esportazione.
+const MAX_PHONE_NAME_BYTES: usize = 120;
 
-/// Nome scritto sul telefono, reso un nome di file valido: niente caratteri di controllo né
-/// riservati da Windows, spazi compattati, niente punti o spazi in fondo.
+/// Nome scritto sul telefono, reso un nome di file valido con la stessa regola
+/// dell'esportazione (`sanitize_filename`). Le barre sul telefono separano parole, non
+/// cartelle: diventano spazi. Vuoto se non resta nulla.
 pub(super) fn clean_phone_name(raw: &str) -> String {
-    let kept: String = raw
-        .chars()
-        .map(|c| if c.is_control() || r#"\/:*?"<>|"#.contains(c) { ' ' } else { c })
-        .collect();
-    let joined = kept.split_whitespace().collect::<Vec<_>>().join(" ").replace(" .", ".");
-    let short: String = joined.chars().take(MAX_PHONE_NAME_CHARS).collect();
-    short.trim_end_matches(['.', ' ']).trim_start().to_string()
+    let spaced: String = raw.chars().map(|c| if c.is_control() || c == '/' || c == '\\' { ' ' } else { c }).collect();
+    let joined = spaced.split_whitespace().collect::<Vec<_>>().join(" ");
+    if joined.trim_matches(['.', ' ']).is_empty() {
+        return String::new();
+    }
+    crate::storage::sanitize_filename(&joined, MAX_PHONE_NAME_BYTES)
 }
 
 /// Nome con cui il file entra nell'archivio. Foto e documenti fotografati sono sempre `.jpg`;

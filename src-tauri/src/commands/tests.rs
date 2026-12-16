@@ -2396,7 +2396,7 @@ fn foto_dal_telefono_nella_scheda_e_chiusura_al_blocco() {
         ("Foto dal telefono (ora).jpg", "Foto", "image/jpeg"),
         ("Impegnativa ASL.jpg", "Documenti cartacei", "image/jpeg"),
         ("arcata superiore.stl", "Altro", "model/stl"),
-        ("note a b.txt", "Altro", "text/plain"),
+        ("note_ a b_.txt", "Altro", "text/plain"),
         ("scansione.pdf", "Documenti cartacei", "application/pdf"),
         ("senza estensione", "Foto", "image/jpeg"),
     ];
@@ -2436,11 +2436,12 @@ fn nome_del_paziente_sul_telefono() {
 fn nomi_dal_telefono_ripuliti() {
     use super::phone::clean_phone_name;
     assert_eq!(clean_phone_name("  Referto\tpanoramica  "), "Referto panoramica");
-    assert_eq!(clean_phone_name(r#"a\b/c:d*e?f"g<h>i|j"#), "a b c d e f g h i j");
+    assert_eq!(clean_phone_name(r#"a\b/c:d*e?f"g<h>i|j"#), "a b c_d_e_f_g_h_i_j");
     assert_eq!(clean_phone_name("nome. . ."), "nome");
-    assert_eq!(clean_phone_name("esame?.pdf"), "esame.pdf");
+    assert_eq!(clean_phone_name("esame?.pdf"), "esame_.pdf");
+    assert_eq!(clean_phone_name("con.pdf"), "_con.pdf", "nome riservato di Windows");
     assert_eq!(clean_phone_name("riga\nnuova\u{0}"), "riga nuova");
-    assert_eq!(clean_phone_name(&"è".repeat(300)).chars().count(), 120);
+    assert!(clean_phone_name(&"è".repeat(300)).len() <= 120);
     assert_eq!(clean_phone_name(" ... "), "");
 }
 
