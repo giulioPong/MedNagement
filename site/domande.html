@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'" />
+  <meta name="referrer" content="no-referrer" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Domande frequenti · MedNagement</title>
+  <meta name="description" content="Cosa serve per installare MedNagement, cosa fa e cosa non fa, come importare il vecchio archivio e cosa succede se dimentichi la password." />
+  <meta name="color-scheme" content="dark" />
+  <link rel="icon" type="image/png" href="icon.png" />
+  <link rel="preload" href="fonts/atkinson-hyperlegible-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <a class="skip" href="#contenuto">Vai al contenuto</a>
+
+  <header class="top">
+    <div class="wrap top-row">
+      <a class="brand" href="./" aria-label="MedNagement, pagina iniziale">
+        <img src="icon.png" width="32" height="32" alt="" />
+        <span>MedNagement</span>
+      </a>
+      <nav aria-label="Sezioni">
+        <a href="./#funzioni">Funzioni</a>
+        <a href="./#dati">Privacy</a>
+        <a href="domande.html" aria-current="page">Domande</a>
+        <a class="nav-cta" href="./#prova">Provalo</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="contenuto" class="faq">
+    <div class="wrap narrow">
+      <p class="eyebrow">Domande frequenti</p>
+      <h1>Tutto quello che conviene sapere prima di iniziare.</h1>
+
+      <section id="installare">
+        <h2>Cosa serve per installarlo?</h2>
+        <ul class="checks">
+          <li>Un computer con <strong>Windows 10 o 11</strong>. Non servono permessi di amministratore.</li>
+          <li>Un <strong>disco esterno</strong> o di rete per il backup serale. Di serie la copia va sullo stesso computer, che non basta contro guasti e furti.</li>
+          <li>Una <strong>stampante</strong>, per il foglio di recupero e i moduli.</li>
+          <li>Facoltativo: un <strong>telefono</strong> collegato alla stessa rete Wi-Fi del computer, per foto e documenti.</li>
+        </ul>
+        <p>Scarichi il file di installazione e lo apri. Al primo avvio scegli la password, stampi il foglio di recupero e il backup serale si attiva da solo.</p>
+        <p><a class="btn" href="https://github.com/giulioPong/MedNagement/releases/latest" data-download>
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
+          Scarica per Windows
+        </a></p>
+      </section>
+
+      <section id="avviso">
+        <h2>Windows mi chiede una conferma al primo avvio. È normale?</h2>
+        <p>Sì. MedNagement è gratuito e non ha il certificato a pagamento di Microsoft, quindi la prima volta Windows può mostrare il messaggio <q>Windows ha protetto il PC</q>. Per continuare clicca <strong>Ulteriori informazioni</strong> e poi <strong>Esegui comunque</strong>.</p>
+        <p>Succede solo con l'installazione. Gli aggiornamenti li controlla il programma stesso, che accetta solo quelli firmati dall'autore.</p>
+      </section>
+
+      <section id="archivio">
+        <h2>Posso portare dentro il mio vecchio archivio?</h2>
+        <p>Sì, se le radiografie sono già sul computer in una cartella per paziente, con il nome nella forma <code>Cognome_Nome_data di nascita</code>. Le sottocartelle con il nome di una categoria (Panoramica, Endorale, Consenso…) danno la categoria ai file.</p>
+        <pre class="folders" aria-label="Esempio di cartelle da importare">Archivio vecchio/
+  <b>Rossi_Mario_1958-03-14</b>/
+    Panoramica/   panoramica 2024.jpg
+    Endorale/     36.png
+    lettera.pdf
+  <b>De Luca_Maria Grazia_02-11-1972</b>/
+    …</pre>
+        <ul class="checks">
+          <li>Prima vedi un'anteprima: finché non confermi non cambia nulla.</li>
+          <li>Se un paziente esiste già, i file si aggiungono alla sua scheda.</li>
+          <li>Puoi rifarla dopo aver sistemato qualche nome: i file già importati non si duplicano.</li>
+        </ul>
+      </section>
+
+      <section id="postazioni">
+        <h2>Posso usarlo su più computer dello studio?</h2>
+        <p>No: l'archivio sta su un solo computer e non si condivide in rete tra più postazioni, per esempio reception e studio. Dal telefono, però, puoi mandare foto e documenti alla scheda.</p>
+      </section>
+
+      <section id="account">
+        <h2>Ogni collaboratore ha il suo accesso?</h2>
+        <p>No, c'è una password per lo studio. Le operazioni sull'archivio restano comunque annotate in un registro protetto: se qualcuno lo manomette, il programma se ne accorge.</p>
+      </section>
+
+      <section id="agenda">
+        <h2>Gestisce agenda e fatturazione?</h2>
+        <p>No, è un archivio clinico: schede, odontogramma, diario, radiografie e documenti. Si affianca al programma che usi già per appuntamenti e fatture.</p>
+      </section>
+
+      <section id="password">
+        <h2>E se dimentico la password?</h2>
+        <p>Rientri con il foglio di recupero che stampi al primo avvio: tienilo in cassaforte, lontano dal computer. È proprio questo che protegge i dati: senza password e senza foglio nessuno può aprirli, nemmeno chi ha scritto il programma. Per questo vanno conservati entrambi.</p>
+      </section>
+
+      <section id="aiuto">
+        <h2>Chi mi aiuta se ho un problema?</h2>
+        <p>Per primo avvio, backup e cambio di computer c'è la <a href="https://github.com/giulioPong/MedNagement/blob/main/docs/guida-studio.md">guida per lo studio</a>. MedNagement è un progetto open source e non ha un servizio clienti: problemi e richieste si segnalano su <a href="https://github.com/giulioPong/MedNagement/issues">GitHub</a>, dove trovi anche le novità di ogni versione.</p>
+      </section>
+
+      <section id="funzioni">
+        <h2>Cos'altro fa?</h2>
+        <ul class="checks">
+          <li>Ricerca per cognome, nome o codice fiscale, con età e ultima visita per distinguere gli omonimi.</li>
+          <li>Anamnesi e allergie, sempre in evidenza in cima alla scheda.</li>
+          <li>Documenti con categorie colorate, filtri e ordinamento; si trascinano nella scheda anche intere cartelle.</li>
+          <li>Consenso informato e informativa privacy stampati con i dati del paziente, anche con il genitore o il tutore.</li>
+          <li>Un file ZIP con la scheda completa e tutti i documenti, se un paziente chiede i suoi dati.</li>
+          <li>Cestino per schede e documenti; l'eliminazione definitiva chiede conferma e password.</li>
+          <li>Pagina iniziale con i richiami in arrivo e i numeri dello studio.</li>
+        </ul>
+      </section>
+
+      <section id="tecnica">
+        <h2>Dove trovo i dettagli tecnici?</h2>
+        <p>Su GitHub: il <a href="https://github.com/giulioPong/MedNagement">codice sorgente</a>, l'<a href="https://github.com/giulioPong/MedNagement/blob/main/docs/sicurezza.md">architettura di sicurezza</a> e la <a href="https://github.com/giulioPong/MedNagement/blob/main/docs/privacy-scheda-tecnica.md">scheda tecnica per il consulente privacy</a>.</p>
+      </section>
+
+      <p class="back"><a class="btn btn-primary" href="demo/">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path class="fill" d="M7 4.5v15l12-7.5z"/></svg>
+        Prova la demo
+      </a></p>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap foot">
+      <div>
+        <a class="brand" href="./"><img src="icon.png" width="24" height="24" alt="" /><span>MedNagement</span></a>
+        <p>Progetto open source con licenza <a href="https://github.com/giulioPong/MedNagement/blob/main/LICENSE">Apache 2.0</a>.</p>
+      </div>
+      <p class="colophon">Questa pagina non usa cookie, statistiche né risorse esterne. Carattere: Atkinson Hyperlegible (SIL Open Font License).</p>
+    </div>
+  </footer>
+</body>
+</html>

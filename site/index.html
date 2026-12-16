@@ -7,7 +7,7 @@
   <meta name="referrer" content="no-referrer" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>MedNagement · l'archivio dello studio dentistico</title>
-  <meta name="description" content="Schede dei pazienti, odontogramma, radiografie e consensi in un unico programma per lo studio dentistico. Sul computer dello studio, senza abbonamenti e senza cloud. Gratuito e open source." />
+  <meta name="description" content="L'archivio clinico dello studio dentistico: schede dei pazienti, odontogramma, radiografie e consensi sul computer dello studio. Veloce, funziona offline, senza abbonamenti." />
   <meta name="color-scheme" content="dark" />
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="preload" href="fonts/atkinson-hyperlegible-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
@@ -23,9 +23,9 @@
         <span>MedNagement</span>
       </a>
       <nav aria-label="Sezioni">
-        <a href="#giornata">Funzioni</a>
-        <a href="#dati">I tuoi dati</a>
-        <a href="#requisiti">Cosa serve</a>
+        <a href="#funzioni">Funzioni</a>
+        <a href="#dati">Privacy</a>
+        <a href="domande.html">Domande</a>
         <a class="nav-cta" href="#prova">Provalo</a>
       </nav>
     </div>
@@ -38,21 +38,19 @@
       <div class="wrap hero-grid">
         <div class="hero-copy">
           <p class="eyebrow">Per lo studio dentistico</p>
-          <h1>Le schede dei pazienti, le radiografie e i consensi del tuo studio, <em>in un unico programma.</em></h1>
-          <p class="lead">Tutto sotto mano, in un solo posto: anagrafica, anamnesi, odontogramma, visite, radiografie e documenti firmati. MedNagement lavora al 100% sul computer dello studio e funziona anche quando internet non c'è. Niente abbonamenti, niente cloud, niente da configurare.</p>
+          <h1>L'archivio clinico del tuo studio. <em>Veloce, offline, senza abbonamenti.</em></h1>
+          <p class="lead">Schede dei pazienti, odontogramma, radiografie e consensi in un unico programma, sul computer dello studio. Niente cloud, niente canoni, niente contratti: i dati restano tuoi.</p>
           <div class="cta">
             <a class="btn btn-primary" href="demo/">
               <svg aria-hidden="true" viewBox="0 0 24 24"><path class="fill" d="M7 4.5v15l12-7.5z"/></svg>
-              Provalo subito nel browser
+              Prova la demo
             </a>
             <a class="btn" href="https://github.com/giulioPong/MedNagement/releases/latest" data-download>
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
               Scarica per Windows
             </a>
           </div>
-          <ul class="pills" aria-label="In breve">
-            <li>Gratuito</li><li>Nessun abbonamento</li><li>Windows 10 e 11</li><li>Funziona anche offline</li>
-          </ul>
+          <p class="fine">La demo si apre nel browser, con pazienti inventati: non installi nulla.</p>
         </div>
         <figure class="shot shot-hero">
           <img src="img/scheda.png" width="1710" height="1440" alt="Scheda di un paziente: nome, età, allergie in rosso, denti da trattare, ultima visita e le sezioni Panoramica, Odontogramma, Diario clinico e Documenti." />
@@ -60,175 +58,97 @@
       </div>
     </section>
 
-    <!-- Una giornata in studio -->
-    <section id="giornata">
+    <!-- Perché cambiare -->
+    <section class="band" id="perche">
       <div class="wrap">
-        <p class="eyebrow">Una giornata in studio</p>
-        <h2>Fatto per i minuti tra un paziente e l'altro.</h2>
-        <p class="sub">Testo grande e leggibile, pochi clic, tutto usabile anche da tastiera. Non serve essere informatici.</p>
+        <p class="eyebrow">Perché sceglierlo</p>
+        <h2>Tre buoni motivi per cambiare.</h2>
+        <div class="three">
+          <article class="card icon-card">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15 9.5a3.5 3.5 0 1 0 0 5M7.5 11h5M7.5 13h5"/></svg>
+            <h3>Nessun canone</h3>
+            <p>È gratuito, oggi e domani. Nessun abbonamento mensile, nessun contratto da rinnovare, nessun aumento a sorpresa.</p>
+          </article>
+          <article class="card icon-card">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0"/><circle cx="12" cy="19" r="1"/><path d="M3 3l18 18"/></svg>
+            <h3>Funziona anche senza internet</h3>
+            <p>Se cade la linea o il router si blocca, l'archivio si apre e lavora come sempre. Ed è veloce: tutto è già sul computer dello studio.</p>
+          </article>
+          <article class="card icon-card">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+            <h3>I dati restano tuoi</h3>
+            <p>Nessun server esterno, nessun account online. Il programma è open source: nessuno può bloccarti l'accesso o cambiarti le condizioni.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Funzioni -->
+    <section id="funzioni">
+      <div class="wrap">
+        <p class="eyebrow">In studio</p>
+        <h2>Tutto sotto mano, tra un paziente e l'altro.</h2>
 
         <article class="story">
           <div class="story-text">
-            <span class="step">1</span>
-            <h3>Trovi il paziente in un attimo</h3>
-            <p>Bastano le prime lettere del cognome, anche insieme al nome, o il codice fiscale. Accanto a ogni nome vedi età, visite e ultima visita: due omonimi non si confondono.</p>
-            <p>Apri la scheda e le <strong class="red">allergie sono lì, in rosso</strong>, sotto il nome. Sempre.</p>
-          </div>
-          <figure class="shot"><img src="img/ricerca.png" width="1710" height="900" loading="lazy" alt="Ricerca dei pazienti: digitando “ros” compaiono Rossi Mario, 68 anni, e Rossini Luca, 41 anni, con visite e ultima visita." /></figure>
-        </article>
-
-        <article class="story flip">
-          <div class="story-text">
-            <span class="step">2</span>
             <h3>L'odontogramma ti dice cosa resta da fare</h3>
-            <p>Segni lo stato di ogni dente con un clic: carie, otturazione, devitalizzato, corona, ponte, impianto, da estrarre, mancante. Anche i denti da latte.</p>
-            <p>Dal dente ritrovi le visite e le radiografie che lo riguardano, e i denti da trattare compaiono in cima alla scheda.</p>
+            <p>Segni lo stato di ogni dente con un clic: carie, otturazione, devitalizzato, corona, impianto, da estrarre. Anche i denti da latte.</p>
+            <p>I denti da trattare compaiono in cima alla scheda, accanto alle <strong class="red">allergie, sempre in rosso</strong>.</p>
           </div>
           <figure class="shot"><img src="img/odontogramma.png" width="1710" height="1440" loading="lazy" alt="Odontogramma con numerazione FDI: otturazione sul 16, devitalizzato e corona sul 26, carie sul 46, impianto sul 47, 36 mancante." /></figure>
         </article>
 
-        <article class="story">
-          <div class="story-text">
-            <span class="step">3</span>
-            <h3>Radiografie e documenti, senza cartelle sparse</h3>
-            <p>Trascini nella scheda file o intere cartelle. Ogni documento ha la sua categoria colorata:</p>
-            <p class="tags"><span class="t-pan">Panoramica</span><span class="t-end">Endorale</span><span class="t-3d">Scan 3D</span><span class="t-foto">Foto</span><span class="t-cons">Consenso</span><span class="t-prev">Preventivo</span><span class="t-cert">Certificato</span><span class="t-ref">Referto</span></p>
-            <p>Li filtri e li ordini per data, nome o categoria.</p>
-          </div>
-          <figure class="shot"><img src="img/documenti.png" width="1710" height="1440" loading="lazy" alt="Sezione Documenti della scheda: pulsante Aggiungi documenti, filtri per categoria e elenco con una panoramica DICOM e un'endorale TIFF." /></figure>
-        </article>
-
         <article class="story flip">
           <div class="story-text">
-            <span class="step">4</span>
             <h3>Le radiografie si guardano come al negatoscopio</h3>
-            <p>Visualizzatore a tutto schermo su fondo nero, con zoom, negativo, luminosità e contrasto. Passi da un'immagine all'altra con le frecce.</p>
-            <p>Apre foto, PDF e anche i formati di sensori e ortopantomografi: <strong>TIFF e DICOM</strong>. Le immagini non vengono copiate da nessuna parte.</p>
+            <p>A tutto schermo su fondo nero, con zoom, negativo, luminosità e contrasto. Apre foto, PDF e i formati di sensori e ortopantomografi: <strong>TIFF e DICOM</strong>.</p>
+            <p>Ogni documento ha la sua categoria: panoramica, endorale, consenso, preventivo…</p>
           </div>
           <figure class="shot"><img src="img/anteprima.jpg" width="1710" height="1440" loading="lazy" alt="Visualizzatore delle radiografie con i comandi di zoom, negativo, luminosità e contrasto, su un'immagine simulata." /><figcaption>Nella demo le radiografie sono immagini simulate.</figcaption></figure>
         </article>
 
         <article class="story">
           <div class="story-text">
-            <span class="step">5</span>
-            <h3>Visite e richiami, senza dimenticarne uno</h3>
-            <p>Nel diario clinico annoti ogni visita: motivo, note, denti trattati, documenti collegati e la data del prossimo richiamo.</p>
-            <p>La pagina iniziale ti mostra i richiami scaduti da poco o in arrivo entro un mese, insieme ai numeri dello studio.</p>
+            <h3>Dal telefono alla scheda, in un attimo</h3>
+            <p>Inquadri il codice con il telefono e scatti: foto, documenti di carta o file arrivano subito nella scheda del paziente.</p>
+            <p>Senza cavi e senza app da installare: passano cifrati sulla Wi-Fi dello studio.</p>
+          </div>
+          <figure class="shot"><img src="img/telefono.png" width="1710" height="1440" loading="lazy" alt="Finestra Foto e documenti dal telefono per Rossi Mario, con il codice QR da inquadrare e le istruzioni in tre passi." /></figure>
+        </article>
+
+        <article class="story flip">
+          <div class="story-text">
+            <h3>Visite, richiami e consensi</h3>
+            <p>Nel diario clinico annoti ogni visita con i denti trattati e la data del prossimo richiamo. All'apertura vedi i richiami in arrivo.</p>
+            <p>Consenso informato e informativa privacy si stampano già compilati con i dati del paziente.</p>
           </div>
           <figure class="shot"><img src="img/diario.png" width="1710" height="1440" loading="lazy" alt="Diario clinico di un paziente con le visite, i denti trattati, i documenti collegati e la data del richiamo." /></figure>
         </article>
 
-        <div class="more">
-          <article class="card">
-            <h3>Foto e documenti dal telefono</h3>
-            <p>Dalla scheda mostri un codice, lo inquadri con il telefono e scatti: foto, documenti di carta o qualsiasi file arrivano subito nella scheda, con il nome che scegli. Senza cavi, app o internet: passano cifrati sulla rete Wi-Fi dello studio.</p>
-          </article>
-          <article class="card">
-            <h3>Consensi già compilati</h3>
-            <p>Consenso informato e informativa privacy si stampano con i dati del paziente, anche con il genitore o il tutore. La copia firmata si carica con un clic.</p>
-          </article>
-          <article class="card">
-            <h3>Se un paziente chiede i suoi dati</h3>
-            <p>Con un clic prepari un file ZIP con la scheda completa e tutti i documenti, come chiede il GDPR.</p>
-          </article>
-          <article class="card">
-            <h3>Nulla si perde per sbaglio</h3>
-            <p>Schede e documenti eliminati finiscono nel cestino e si ripristinano. L'eliminazione definitiva chiede conferma e password.</p>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- Importazione -->
-    <section class="band" id="importa">
-      <div class="wrap import">
-        <div>
-          <p class="eyebrow">Non ricominci da zero</p>
-          <h2>Porta dentro il tuo vecchio archivio.</h2>
-          <p class="sub">Se le radiografie sono già sul computer in una cartella per paziente, le importi tutte in una volta. Le sottocartelle con il nome di una categoria (Panoramica, Endorale, Consenso…) danno la categoria ai file.</p>
+        <div class="also">
+          <h3>E inoltre</h3>
           <ul class="checks">
-            <li>Prima vedi un'anteprima: finché non confermi non cambia nulla.</li>
-            <li>Se un paziente esiste già, i file si aggiungono alla sua scheda.</li>
-            <li>Puoi rifarla dopo aver sistemato qualche nome: i file già importati non si duplicano.</li>
+            <li>Trovi un paziente con le prime lettere del cognome o con il codice fiscale.</li>
+            <li>Porti dentro il vecchio archivio di radiografie in una volta sola.</li>
+            <li>Se un paziente chiede i suoi dati, prepari tutto con un clic.</li>
+            <li>Quello che elimini per sbaglio finisce nel cestino e si recupera.</li>
           </ul>
+          <p><a href="domande.html">Domande frequenti e tutti i dettagli →</a></p>
         </div>
-        <pre class="folders" aria-label="Esempio di cartelle da importare">Archivio vecchio/
-  <b>Rossi_Mario_1958-03-14</b>/
-    Panoramica/   panoramica 2024.jpg
-    Endorale/     36.png
-    lettera.pdf
-  <b>De Luca_Maria Grazia_02-11-1972</b>/
-    …</pre>
       </div>
     </section>
 
-    <!-- I tuoi dati -->
-    <section id="dati">
+    <!-- Sicurezza e privacy -->
+    <section class="band" id="dati">
       <div class="wrap">
-        <p class="eyebrow">I tuoi dati restano tuoi</p>
-        <h2>100% sul computer dello studio.</h2>
-        <div class="six">
-          <article class="card icon-card">
-            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
-            <h3>Tutto in locale</h3>
-            <p>Schede e radiografie restano sul PC dello studio e sul disco del backup. Nessun account online, nessun server esterno: non dipendi da un'azienda che chiude o cambia i prezzi.</p>
-          </article>
-          <article class="card icon-card">
-            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 8.5a15 15 0 0 1 20 0M5 12a10 10 0 0 1 14 0M8.5 15.5a5 5 0 0 1 7 0"/><circle cx="12" cy="19" r="1"/><path d="M3 3l18 18"/></svg>
-            <h3>Funziona anche senza internet</h3>
-            <p>Se cade la linea, l'archivio si apre e lavora come sempre. Internet serve solo a scoprire se c'è una versione nuova, e non riceve nessun dato. Anche le foto dal telefono passano solo dalla rete dello studio.</p>
-          </article>
-          <article class="card icon-card">
-            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z"/></svg>
-            <h3>Nessun server da mantenere</h3>
-            <p>Niente piattaforme online che vanno in manutenzione o da rinnovare. A te restano due cose: installare gli aggiornamenti quando il programma li propone e tenere collegato il disco del backup.</p>
-          </article>
-          <article class="card icon-card">
-            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
-            <h3>Protetti da una password</h3>
-            <p>Tutto è cifrato. Anche se qualcuno porta via il computer o il disco del backup, senza la password non legge nulla.</p>
-          </article>
-          <article class="card icon-card">
-            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3"/><path d="M18 3v4h-4M6 21v-4h4"/></svg>
-            <h3>Backup ogni sera, da solo</h3>
-            <p>Parte in automatico, anche a programma chiuso. Se qualcosa non va lo vedi subito, e con un clic controlli che la copia si riapra davvero.</p>
-          </article>
-          <article class="card icon-card">
-            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></svg>
-            <h3>Un foglio di recupero</h3>
-            <p>Al primo avvio stampi un foglio con una chiave di emergenza: se dimentichi la password, rientri con quella. Va tenuto in cassaforte.</p>
-          </article>
-        </div>
-        <p class="note">Per il registro dei trattamenti c'è una <a href="https://github.com/giulioPong/MedNagement/blob/main/docs/privacy-scheda-tecnica.md">scheda tecnica pronta</a> da girare al tuo consulente privacy.</p>
-      </div>
-    </section>
-
-    <!-- Requisiti e limiti -->
-    <section id="requisiti" class="band">
-      <div class="wrap">
-        <p class="eyebrow">Prima di provarlo</p>
-        <h2>Cosa serve, e cosa è bene sapere.</h2>
-        <div class="two">
-          <div class="card">
-            <h3>Cosa serve</h3>
-            <ul class="checks">
-              <li>Un computer con <strong>Windows 10 o 11</strong>. Non servono permessi di amministratore.</li>
-              <li>Un <strong>disco esterno</strong> o di rete per il backup: di serie va sullo stesso computer, che non basta contro guasti e furti.</li>
-              <li>Una <strong>stampante</strong> per il foglio di recupero e i moduli.</li>
-              <li>Facoltativo: un <strong>telefono</strong> collegato alla stessa rete Wi-Fi del computer, per foto e documenti.</li>
-            </ul>
-          </div>
-          <div class="card card-warn">
-            <h3>Cosa è bene sapere</h3>
-            <ul class="dots">
-              <li><strong>Funziona su un solo computer.</strong> Non condivide l'archivio in rete tra più postazioni, per esempio reception e studio.</li>
-              <li><strong>Una password per lo studio</strong>, non un account per ogni persona.</li>
-              <li><strong>È un archivio clinico</strong>: non gestisce agenda degli appuntamenti né fatturazione.</li>
-              <li><strong>È un progetto gratuito e open source</strong>, senza assistenza garantita. I problemi si segnalano su <a href="https://github.com/giulioPong/MedNagement/issues">GitHub</a>.</li>
-              <li><strong>Password e foglio di recupero persi insieme</strong> vogliono dire dati persi: nessuno, nemmeno chi ha scritto il programma, può riaprirli.</li>
-            </ul>
-          </div>
-        </div>
+        <p class="eyebrow">Sicurezza e privacy</p>
+        <h2>I dati dei tuoi pazienti, al sicuro nello studio.</h2>
+        <ul class="checks two-col">
+          <li><strong>Cifrati sul tuo computer.</strong> Anche se qualcuno porta via il PC, senza la password non legge nulla.</li>
+          <li><strong>Backup ogni sera, da solo,</strong> su un disco esterno. Con un clic controlli che la copia si riapra.</li>
+          <li><strong>Un foglio di recupero</strong> stampato al primo avvio: se dimentichi la password, rientri con quello.</li>
+          <li><strong>Pronto per il GDPR:</strong> una <a href="https://github.com/giulioPong/MedNagement/blob/main/docs/privacy-scheda-tecnica.md">scheda tecnica</a> da girare al tuo consulente privacy.</li>
+        </ul>
       </div>
     </section>
 
@@ -236,11 +156,11 @@
     <section id="prova">
       <div class="wrap">
         <p class="eyebrow">Provalo senza impegno</p>
-        <h2>Due modi per iniziare.</h2>
+        <h2>Guardalo con i tuoi occhi.</h2>
         <div class="two try">
           <article class="card try-card">
             <h3>Nel browser, subito</h3>
-            <p>Apri il programma vero con un archivio di prova: pazienti e radiografie inventati, nulla viene salvato e non installi niente. La password per entrare è scritta in basso nella pagina.</p>
+            <p>Apri il programma vero con pazienti e radiografie inventati. Non installi niente e nulla viene salvato.</p>
             <a class="btn btn-primary" href="demo/">
               <svg aria-hidden="true" viewBox="0 0 24 24"><path class="fill" d="M7 4.5v15l12-7.5z"/></svg>
               Apri la demo
@@ -248,26 +168,14 @@
           </article>
           <article class="card try-card">
             <h3>Sul computer dello studio</h3>
-            <p>Scarica il file di installazione e aprilo. Al primo avvio scegli la password, stampi il foglio di recupero e il backup serale si attiva da solo.</p>
+            <p>Si installa in pochi minuti. Al primo avvio scegli la password e il backup serale si attiva da solo.</p>
             <a class="btn" href="https://github.com/giulioPong/MedNagement/releases/latest" data-download>
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
               Scarica per Windows
             </a>
-            <p class="small"><!--download-info-->Tutte le versioni e le novità sono su <a href="https://github.com/giulioPong/MedNagement/releases">GitHub</a>.</p>
+            <p class="small"><!--download-info-->Prima di installare: <a href="domande.html#installare">cosa serve e come si fa</a>.</p>
           </article>
         </div>
-
-        <aside class="smartscreen" aria-labelledby="ss-t">
-          <h3 id="ss-t">Al primo avvio Windows potrebbe avvisarti</h3>
-          <p>Il programma è gratuito e non ha un certificato a pagamento di Microsoft, quindi Windows può mostrare il messaggio <q>Windows ha protetto il PC</q>. Per continuare:</p>
-          <ol>
-            <li>clicca <strong>Ulteriori informazioni</strong>;</li>
-            <li>clicca <strong>Esegui comunque</strong>.</li>
-          </ol>
-          <p>Succede solo con l'installazione. Gli aggiornamenti successivi li controlla il programma stesso, che installa solo quelli firmati dall'autore.</p>
-        </aside>
-
-        <p class="guide">Per primo avvio, backup e cambio di computer c'è la <a href="https://github.com/giulioPong/MedNagement/blob/main/docs/guida-studio.md">guida per lo studio</a>.</p>
       </div>
     </section>
   </main>
@@ -276,7 +184,7 @@
     <div class="wrap foot">
       <div>
         <a class="brand" href="./"><img src="icon.png" width="24" height="24" alt="" /><span>MedNagement</span></a>
-        <p>Progetto open source con licenza <a href="https://github.com/giulioPong/MedNagement/blob/main/LICENSE">Apache 2.0</a>.</p>
+        <p>Progetto open source con licenza <a href="https://github.com/giulioPong/MedNagement/blob/main/LICENSE">Apache 2.0</a>. <a href="domande.html">Domande frequenti</a> · <a href="https://github.com/giulioPong/MedNagement/blob/main/docs/guida-studio.md">Guida per lo studio</a></p>
       </div>
       <div class="dev">
         <h3>Per sviluppatori</h3>
