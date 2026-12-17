@@ -15,8 +15,7 @@
 }
 
 :root {
-  /* Tema chiaro: lo stesso indaco dell'app su fondo bianco sporco. Le schermate restano
-     quelle dell'app, scura. */
+  /* Tema chiaro: lo stesso indaco dell'app su fondo bianco sporco, come l'app. */
   --bg-app: #F7F8FB;
   --bg-surface: #FFFFFF;
   --bg-surface-hover: #F1F3F9;
@@ -113,7 +112,7 @@ section { padding: 96px 0; }
   font-weight: 700; text-decoration: none;
   color: var(--text-primary); background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  transition: background .15s, border-color .15s;
+  transition: background .15s, border-color .15s, translate .15s, box-shadow .15s;
 }
 .btn:hover { background: var(--bg-surface-hover); border-color: #B8C0D0; color: var(--text-primary); }
 .btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
@@ -220,3 +219,83 @@ footer { padding: 40px 0 48px; border-top: 1px solid var(--border-subtle); backg
 .foot { display: grid; gap: 12px; }
 .foot p { color: var(--text-muted); font-size: 0.92rem; margin: 0; }
 .colophon { border-top: 1px solid var(--border-subtle); padding-top: 16px; margin-top: 8px !important; }
+
+/* ── Movimento ──
+   Solo CSS, niente JavaScript. Tutto ciò che si sposta sta dentro
+   `prefers-reduced-motion: no-preference`: chi chiede meno movimento vede la pagina ferma.
+   Le comparse allo scorrimento usano le animazioni legate allo scorrimento (`view()`); dove
+   il browser non le supporta la pagina resta semplicemente ferma e completa. */
+@media (prefers-reduced-motion: no-preference) {
+  /* Pulsanti e riquadri reagiscono al mouse */
+  .btn:hover { translate: 0 -1px; }
+  .btn-primary:hover { box-shadow: 0 8px 20px rgba(79, 70, 229, 0.28); }
+  .btn-ghost:hover { translate: none; }
+  .btn:active { translate: 0 1px; transition-duration: .05s; }
+
+  .card { transition: translate .25s ease, box-shadow .25s ease, border-color .25s ease; }
+  .icon-card:hover, .try-card:hover {
+    translate: 0 -4px;
+    border-color: #C9CFF5;
+    box-shadow: 0 2px 4px rgba(20, 24, 38, 0.05), 0 16px 36px rgba(20, 24, 38, 0.09);
+  }
+  .icon-card svg { transition: scale .25s ease, rotate .25s ease; }
+  .icon-card:hover svg { scale: 1.08; rotate: -4deg; }
+
+  .story .shot img { transition: translate .35s ease, box-shadow .35s ease; }
+  .story .shot:hover img {
+    translate: 0 -6px;
+    box-shadow: 0 28px 64px rgba(20, 24, 38, 0.20), 0 2px 6px rgba(20, 24, 38, 0.06);
+  }
+
+  /* Apertura: testo e schermata entrano una volta, all'arrivo sulla pagina */
+  @keyframes rise { from { opacity: 0; translate: 0 18px; } }
+  @keyframes rise-shot { from { opacity: 0; translate: 0 28px; scale: 0.97; } }
+  .hero-copy > * { animation: rise .7s cubic-bezier(.2, .7, .2, 1) backwards; }
+  .hero-copy > :nth-child(2) { animation-delay: .08s; }
+  .hero-copy > :nth-child(3) { animation-delay: .16s; }
+  .hero-copy > :nth-child(4) { animation-delay: .24s; }
+  .hero-copy > :nth-child(n+5) { animation-delay: .32s; }
+  .shot-hero { animation: rise-shot .7s .1s cubic-bezier(.2, .7, .2, 1) backwards; }
+
+  @supports ((animation-timeline: view()) and (animation-range: entry)) {
+    /* Le comparse laterali non devono allargare la pagina sul telefono */
+    #funzioni { overflow-x: clip; }
+
+    @keyframes reveal { from { opacity: 0; translate: 0 32px; } }
+    @keyframes reveal-shot { from { opacity: 0; translate: 0 40px; scale: 0.96; } }
+    @keyframes reveal-side { from { opacity: 0; translate: -28px 0; } }
+    @keyframes reveal-side-flip { from { opacity: 0; translate: 28px 0; } }
+
+    /* Titoli di sezione, riquadri, elenchi */
+    section:not(.hero) .wrap > :is(.eyebrow, h2, .sub),
+    .three > *, .two-col > li, .also, .try-card {
+      animation: reveal linear backwards;
+      animation-timeline: view();
+      animation-range: entry 0% entry 80%;
+    }
+    /* I riquadri affiancati entrano uno dopo l'altro */
+    .three > :nth-child(2), .two-col > li:nth-child(even), .try-card + .try-card { animation-range: entry 10% entry 95%; }
+    .three > :nth-child(3) { animation-range: entry 20% cover 30%; }
+
+    /* Le funzioni: testo da un lato, schermata che sale */
+    .story .shot {
+      animation: reveal-shot linear backwards;
+      animation-timeline: view();
+      animation-range: entry 0% cover 35%;
+    }
+    .story .story-text {
+      animation: reveal-side linear backwards;
+      animation-timeline: view();
+      animation-range: entry 10% cover 35%;
+    }
+    .story.flip .story-text { animation-name: reveal-side-flip; }
+
+    /* Testata: compare un'ombra appena si scorre */
+    @keyframes lift-header { to { box-shadow: 0 6px 24px rgba(20, 24, 38, 0.08); } }
+    .top {
+      animation: lift-header linear both;
+      animation-timeline: scroll();
+      animation-range: 0 120px;
+    }
+  }
+}
