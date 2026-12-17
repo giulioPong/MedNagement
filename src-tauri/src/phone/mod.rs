@@ -33,6 +33,7 @@
 //! dopo `MAX_FAILURES` richieste con credenziali o dati non validi. Token, chiave e cookie si
 //! azzerano quando il thread termina.
 
+mod adapters;
 mod http;
 #[cfg(test)]
 mod tests;
@@ -304,11 +305,16 @@ impl PhoneBridge {
     }
 }
 
-/// Indirizzo IPv4 privato dell'interfaccia usata per la rotta predefinita (Wi-Fi o cavo
-/// dello studio). Collegare un socket UDP non invia nulla: serve solo a far scegliere al
-/// sistema l'interfaccia. `None` se il PC non è in una rete locale (o passa da una VPN con
-/// indirizzo non privato).
+/// Indirizzo IPv4 privato del PC sulla rete dello studio (Wi-Fi o cavo). Prima quello
+/// dell'interfaccia usata per la rotta predefinita; se non c'è una rotta predefinita (rete
+/// isolata, senza router verso l'esterno) o porta a una VPN con indirizzo non privato, la prima
+/// scheda fisica con un indirizzo privato. `None` se il PC non è in nessuna rete locale.
 pub fn lan_ipv4() -> Option<Ipv4Addr> {
+    default_route_ipv4().or_else(adapters::private_ipv4)
+}
+
+/// Collegare un socket UDP non invia nulla: serve solo a far scegliere al sistema l'interfaccia.
+fn default_route_ipv4() -> Option<Ipv4Addr> {
     let s = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
     s.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?; // TEST-NET-1, mai raggiunto
     match s.local_addr().ok()?.ip() {
