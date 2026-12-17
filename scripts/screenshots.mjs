@@ -45,7 +45,6 @@ try {
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByLabel("Password").press("Enter");
   await page.getByRole("heading", { level: 1, name: /^Buon/ }).waitFor();
-  await shot("home");
 
   await page.getByRole("button", { name: "Pazienti", exact: true }).click();
   await page.keyboard.press("Control+f");
@@ -71,6 +70,11 @@ try {
   await page.getByText("Panoramica 2024.jpg").click();
   await page.waitForTimeout(800);
   await shot("anteprima", { jpeg: true });
+
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Dal telefono" }).first().click();
+  await page.getByRole("heading", { name: /^Dal telefono per/ }).waitFor();
+  await shot("telefono");
 
   await browser.close();
 } finally {

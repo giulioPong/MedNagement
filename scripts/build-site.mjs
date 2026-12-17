@@ -1,17 +1,17 @@
 // Assembla il sito pubblicato su GitHub Pages in _site/:
-//   site/            la landing (HTML e CSS statici, nessun JavaScript)
+//   site/            la landing e le domande frequenti (HTML e CSS statici, nessun JavaScript)
 //   fonts/           Atkinson Hyperlegible, dal pacchetto npm già usato dall'app
 //   icon.png         l'icona dell'app
 //   demo/            l'interfaccia con l'archivio simulato (prima: npm run build:demo)
 //
-// I pulsanti `data-download` della landing puntano all'installer dell'ultima release
+// I pulsanti `data-download` delle pagine puntano all'installer dell'ultima release
 // (`…_x64-setup.exe`), letto dall'API di GitHub. Il nome del file contiene la versione, quindi
 // il link si risolve qui e il workflow ripubblica il sito a ogni release. Se l'API non risponde
 // resta il link alla pagina delle release; in CI invece la build fallisce.
 //
 //   npm run build:site        (build della demo + questo script)
 
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -49,16 +49,19 @@ cpSync(join(root, "site"), out, { recursive: true });
 
 const installer = await latestInstaller();
 if (installer) {
-  const page = join(out, "index.html");
-  const html = readFileSync(page, "utf8");
-  const buttons = html.match(/href="[^"]*" data-download/g)?.length ?? 0;
   const mb = (installer.size / 1e6).toLocaleString("it-IT", { maximumFractionDigits: 1 });
-  writeFileSync(
-    page,
-    html
-      .replace(/href="[^"]*" data-download/g, `href="${installer.url}" data-download`)
-      .replace("<!--download-info-->", `Versione ${installer.version}, ${mb} MB. `),
-  );
+  let buttons = 0;
+  for (const name of readdirSync(out).filter((f) => f.endsWith(".html"))) {
+    const page = join(out, name);
+    const html = readFileSync(page, "utf8");
+    buttons += html.match(/href="[^"]*" data-download/g)?.length ?? 0;
+    writeFileSync(
+      page,
+      html
+        .replace(/href="[^"]*" data-download/g, `href="${installer.url}" data-download`)
+        .replace("<!--download-info-->", `Versione ${installer.version}, ${mb} MB. `),
+    );
+  }
   console.log(`Download: ${installer.name} (${buttons} pulsanti)`);
 } else if (process.env.CI) {
   console.error("In CI il link diretto all'installer è obbligatorio.");

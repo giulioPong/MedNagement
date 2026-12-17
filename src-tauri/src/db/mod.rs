@@ -450,6 +450,10 @@ impl Db {
             conn.pragma_update(None, "synchronous", "FULL")?;
         }
         conn.pragma_update(None, "foreign_keys", "ON")?;
+        // Le pagine liberate (righe eliminate definitivamente, diritto all'oblio) si azzerano
+        // invece di restare nel file: cifrate, ma leggibili da chiunque abbia la chiave. Le
+        // scritture sono poche, il costo è trascurabile.
+        conn.pragma_update(None, "secure_delete", "ON")?;
         if let Some(path) = path {
             backup_before_migration(&conn, path, keys)?;
         }
@@ -478,6 +482,14 @@ impl Db {
         let out = f(self)?;
         tx.commit()?;
         Ok(out)
+    }
+
+    /// Riporta nel database le pagine del WAL e lo svuota, così le pagine azzerate da
+    /// `secure_delete` non sopravvivono come copie vecchie nel file `-wal`. Se un'altra
+    /// connessione sta leggendo il checkpoint resta parziale: lo completerà la chiusura.
+    pub fn checkpoint_truncate(&self) -> Result<()> {
+        self.conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+        Ok(())
     }
 
     /// Adesso, nello stesso formato dei timestamp salvati (`YYYY-MM-DDTHH:MM:SS.sssZ`).

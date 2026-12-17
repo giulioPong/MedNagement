@@ -121,8 +121,21 @@ fn rifiuta_wal_pendente_e_staging_pericolosi() {
     let mut wal = data.join(DB_FILE).into_os_string();
     wal.push("-wal");
     fs::write(&wal, b"pagine non ancora nel database").unwrap();
-    assert!(backup_db(&data, &staging).unwrap_err().contains("WAL"));
-    assert!(!staging.join(DB_FILE).exists());
+    // chiusa male: si copia l'ultimo snapshot dell'app (mai il -wal), con un avviso
+    let snapshot = data.join(STAGING_DIR).join(DB_FILE);
+    assert!(snapshot.is_file(), "la chiusura della sessione scrive lo snapshot");
+    let o = backup_db(&data, &staging).unwrap();
+    assert_eq!(o.source, BackupSource::SnapshotAfterUncleanShutdown);
+    assert!(o.needs_attention());
+    assert!(o.describe().starts_with("ATTENZIONE"), "{}", o.describe());
+    assert_eq!(fs::read(staging.join(DB_FILE)).unwrap(), fs::read(&snapshot).unwrap());
+    assert!(fs::read_dir(&staging).unwrap().all(|e| !e.unwrap().file_name().to_string_lossy().ends_with("-wal")));
+    restore_and_check(&data, &staging, 1);
+    // e senza snapshot: errore, nessuna copia
+    fs::remove_dir_all(data.join(STAGING_DIR)).unwrap();
+    let staging2 = tmpdir().join("staging");
+    assert!(backup_db(&data, &staging2).unwrap_err().contains("WAL"));
+    assert!(!staging2.join(DB_FILE).exists());
     fs::write(&wal, b"").unwrap(); // WAL vuoto: va bene
     assert!(backup_db(&data, &staging).is_ok());
 
@@ -278,6 +291,7 @@ fn il_segnale_di_backup_sparisce_anche_in_caso_di_errore() {
     let mut wal = data.join(DB_FILE).into_os_string();
     wal.push("-wal");
     fs::write(&wal, b"x").unwrap();
+    fs::remove_dir_all(data.join(STAGING_DIR)).unwrap(); // niente snapshot: il backup fallisce
     assert!(backup_db(&data, &staging).is_err());
     assert!(!data.join(BACKUP_MARKER).exists());
     fs::write(&wal, b"").unwrap();

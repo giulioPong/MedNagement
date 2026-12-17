@@ -8,6 +8,8 @@
 //! - app CHIUSA (lock libero): si tiene il lock (l'app non può partire nel frattempo) e si
 //!   copiano il DB cifrato e `vault/audit.checkpoint`. Alla chiusura l'app ha già fatto
 //!   checkpoint del WAL e scritto il checkpoint dell'audit, quindi la coppia è coerente;
+//!   se invece il DB ha ancora un `-wal` (blackout o crash), si copia lo snapshot dell'app
+//!   qui sotto, con un avviso, invece di fallire fino alla prossima apertura dell'app;
 //! - app APERTA (lock occupato): si copia l'ultimo snapshot che l'app scrive da sola in
 //!   `backup-staging/` (alla chiusura della sessione e ogni 30 minuti). Si legge prima il
 //!   checkpoint e poi il DB: il DB può solo essere più recente, mai più vecchio.
@@ -225,14 +227,44 @@ pub enum BackupSource {
     LiveDatabase,
     /// App aperta: copiato l'ultimo snapshot scritto dall'app.
     AppSnapshot,
+    /// App chiusa male (blackout, crash): il database ha un `-wal` non ancora riportato, che
+    /// senza la chiave non si può applicare né, per prudenza, copiare nel backup. Copiato
+    /// l'ultimo snapshot dell'app; l'esito è un avviso finché l'app non viene riaperta.
+    SnapshotAfterUncleanShutdown,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackupOutcome {
     pub source: BackupSource,
     pub bytes: u64,
-    /// Età dello snapshot copiato (solo con app aperta).
+    /// Età dello snapshot copiato (app aperta o chiusa male).
     pub snapshot_age: Option<Duration>,
+}
+
+impl BackupOutcome {
+    /// Copia fatta, ma più vecchia del database: va riaperta l'app (vedi
+    /// `BackupSource::SnapshotAfterUncleanShutdown`).
+    pub fn needs_attention(&self) -> bool {
+        self.source == BackupSource::SnapshotAfterUncleanShutdown
+    }
+
+    /// Da dove viene la copia, per la riga di esito.
+    fn describe(&self) -> String {
+        let minutes = |what: &str| match self.snapshot_age {
+            Some(a) => format!("{what} di {} minuti fa", a.as_secs() / 60),
+            None => what.to_string(),
+        };
+        match self.source {
+            BackupSource::LiveDatabase => "app chiusa, database attuale".to_string(),
+            BackupSource::AppSnapshot => format!("app aperta, {}", minutes("snapshot")),
+            BackupSource::SnapshotAfterUncleanShutdown => format!(
+                "ATTENZIONE: l'app non è stata chiusa correttamente (spegnimento o blocco del computer); \
+                 copiata l'ultima copia salvata dall'app, {}. Apri e chiudi MedNagement perché il \
+                 prossimo backup comprenda anche le ultime modifiche",
+                minutes("copia")
+            ),
+        }
+    }
 }
 
 /// `backup.running`, rimosso alla drop (anche in caso di errore).
@@ -286,15 +318,21 @@ fn write_atomic(dest: &Path, bytes: &[u8]) -> Result<(), String> {
 /// Un WAL non vuoto con l'app chiusa vuol dire una chiusura non pulita: il file del DB da
 /// solo non contiene le ultime modifiche. Non si copia una coppia DB+WAL (un WAL rimasto
 /// nello staging rovinerebbe il ripristino di uno snapshot successivo).
-fn check_no_pending_wal(db: &Path) -> Result<(), String> {
+/// Il database ha un `-wal` non vuoto: l'app non si è chiusa correttamente.
+fn has_pending_wal(db: &Path) -> bool {
     let mut wal = db.as_os_str().to_owned();
     wal.push("-wal");
-    match fs::metadata(PathBuf::from(wal)) {
-        Ok(m) if m.len() > 0 => Err(
-            "il database non è stato chiuso correttamente (WAL presente): apri e chiudi l'app, poi ripeti il backup".into(),
-        ),
-        _ => Ok(()),
-    }
+    fs::metadata(PathBuf::from(wal)).is_ok_and(|m| m.len() > 0)
+}
+
+/// Ultimo snapshot scritto dall'app in `backup-staging/`: percorso del DB, checkpoint (letto
+/// per primo: il DB può solo essere più recente) ed età.
+fn app_snapshot(data_dir: &Path) -> Option<(PathBuf, Vec<u8>, Option<Duration>)> {
+    let app_staging = data_dir.join(STAGING_DIR);
+    let snap = app_staging.join(DB_FILE);
+    let cp = fs::read(app_staging.join(CHECKPOINT_FILE)).ok()?;
+    let age = fs::metadata(&snap).ok()?.modified().ok().and_then(|t| SystemTime::now().duration_since(t).ok());
+    Some((snap, cp, age))
 }
 
 /// Mette in `staging` una coppia coerente `gestionale.db` + `audit.checkpoint`.
@@ -316,22 +354,29 @@ pub fn backup_db(data_dir: &Path, staging: &Path) -> Result<BackupOutcome, Strin
         // app chiusa, e non può partire finché teniamo il lock
         Some(_) => {
             marker = Some(BackupMarker::create(data_dir));
-            check_no_pending_wal(&db)?;
-            let cp = fs::read(data_dir.join(VAULT_DIR).join(CHECKPOINT_FILE))
-                .map_err(|e| format!("checkpoint dell'audit non leggibile: {e}"))?;
-            (BackupSource::LiveDatabase, db, cp, None)
+            if has_pending_wal(&db) {
+                // Chiusa male: il `-wal` senza chiave non si applica, e nel backup non va (il
+                // ripristino non prende mai un `-wal`, vedi `.cargo/audit.toml`). Il solo file
+                // del database potrebbe mancare di transazioni confermate: si prende l'ultimo
+                // snapshot dell'app, che è coerente, invece di saltare il backup fino a quando
+                // qualcuno riapre l'app.
+                let (snap, cp, age) = app_snapshot(data_dir).ok_or_else(|| {
+                    "il database non è stato chiuso correttamente (WAL presente) e non c'è una copia \
+                     dell'app da usare: apri e chiudi l'app, poi ripeti il backup"
+                        .to_string()
+                })?;
+                (BackupSource::SnapshotAfterUncleanShutdown, snap, cp, age)
+            } else {
+                let cp = fs::read(data_dir.join(VAULT_DIR).join(CHECKPOINT_FILE))
+                    .map_err(|e| format!("checkpoint dell'audit non leggibile: {e}"))?;
+                (BackupSource::LiveDatabase, db, cp, None)
+            }
         }
         // app aperta: si usa il suo snapshot (prima il checkpoint, poi il DB)
         None => {
-            let app_staging = data_dir.join(STAGING_DIR);
-            let snap = app_staging.join(DB_FILE);
-            let cp = fs::read(app_staging.join(CHECKPOINT_FILE)).map_err(|_| {
+            let (snap, cp, age) = app_snapshot(data_dir).ok_or_else(|| {
                 "app aperta e nessuno snapshot ancora disponibile: verrà scritto al prossimo blocco o entro 30 minuti".to_string()
             })?;
-            let age = fs::metadata(&snap)
-                .and_then(|m| m.modified())
-                .ok()
-                .and_then(|t| SystemTime::now().duration_since(t).ok());
             (BackupSource::AppSnapshot, snap, cp, age)
         }
     };
@@ -382,7 +427,7 @@ impl FullBackupOutcome {
     /// Backup fatto, ma da controllare: qualcosa ha alterato documenti dell'archivio (vedi
     /// `replaced_files`). Nelle Impostazioni è un avviso, non un errore.
     pub fn needs_attention(&self) -> bool {
-        self.replaced_files > 0
+        self.replaced_files > 0 || self.db.needs_attention()
     }
 
     /// Riga di esito per il registro del backup e per le Impostazioni, senza percorsi.
@@ -395,18 +440,15 @@ impl FullBackupOutcome {
                 self.replaced_files, self.total_files, self.copied_bytes
             );
         }
-        let how = match self.db.source {
-            BackupSource::LiveDatabase => "app chiusa".to_string(),
-            BackupSource::AppSnapshot => match self.db.snapshot_age {
-                Some(a) => format!("app aperta, copia di {} minuti fa", a.as_secs() / 60),
-                None => "app aperta".to_string(),
-            },
-        };
         let removed = if self.removed_files > 0 { format!(", {} tolti", self.removed_files) } else { String::new() };
-        format!(
-            "OK backup completo: {} documenti ({} nuovi{removed}), {} byte copiati ({how}) in {ms} ms",
+        let line = format!(
+            "backup completo: {} documenti ({} nuovi{removed}), {} byte copiati in {ms} ms",
             self.total_files, self.new_files, self.copied_bytes
-        )
+        );
+        if self.db.needs_attention() {
+            return format!("{}. Fatto il {line}", self.db.describe());
+        }
+        format!("OK {line} ({})", self.db.describe())
     }
 }
 
@@ -695,16 +737,13 @@ pub fn cli_main(args: &[String]) -> Option<i32> {
     let ms = started.elapsed().as_millis();
     match result {
         Ok(o) => {
-            let how = match o.source {
-                BackupSource::LiveDatabase => "app chiusa, database attuale".to_string(),
-                BackupSource::AppSnapshot => match o.snapshot_age {
-                    Some(a) => format!("app aperta, snapshot di {} minuti fa", a.as_secs() / 60),
-                    None => "app aperta, snapshot dell'app".to_string(),
-                },
+            let line = if o.needs_attention() {
+                format!("{}. Copiati {} byte in {ms} ms", o.describe(), o.bytes)
+            } else {
+                format!("OK {} byte ({}) in {ms} ms", o.bytes, o.describe())
             };
-            let line = format!("OK {} byte ({how}) in {ms} ms", o.bytes);
             log_line(&staging, &line);
-            record_last_backup(&data_dir, true, false, &line);
+            record_last_backup(&data_dir, true, o.needs_attention(), &line);
             Some(exit::OK)
         }
         Err(e) => {

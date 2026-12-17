@@ -32,6 +32,16 @@ Il database non cambia dalla 0.6.0: l'aggiornamento non tocca l'archivio.
 - Anche note, dati e anamnesi dal telefono sono segnati nel registro degli accessi
   (`from_phone=1`), come l'apertura della sezione "Scheda". Le risposte del computer al telefono
   sono cifrate con la chiave del QR.
+- **Eliminazione definitiva senza residui**: le pagine liberate nel database vengono azzerate,
+  l'indice di ricerca non conserva più nome e codice fiscale delle schede eliminate e il file
+  `-wal` si svuota subito dopo. Il database si aggiorna (schema 12) e all'aggiornamento l'indice
+  di ricerca viene ricostruito una volta.
+- **Backup notturno dopo un blackout**: se l'app non si era chiusa correttamente, il backup non
+  si ferma più fino alla riapertura dell'app. Copia l'ultima copia salvata dall'app e lo segnala
+  come avviso nelle Impostazioni.
+- L'elenco dei pazienti ordinato per nome usa un indice. Versione di Rust fissata
+  (`src-tauri/rust-toolchain.toml`) e un minuto di fuzzing del server "Dal telefono" a ogni
+  controllo automatico.
 
 ## 0.6.0
 

@@ -1684,3 +1684,99 @@ fn genitore_o_tutore() {
     }
     assert!(d.verify_audit_chain(None).is_ok());
 }
+
+// ── Cancellazione sicura (diritto all'oblio) ──
+
+/// Contenuto in chiaro di tutte le pagine di un database SQLCipher 4 chiuso (pagine da 4096 byte,
+/// AES-256-CBC, 80 byte riservati in coda: IV da 16 e HMAC da 64; la pagina 1 comincia con i 16
+/// byte del salt). Serve a vedere quello che resta nel FILE, pagine libere comprese, e non solo
+/// quello che SQL restituisce.
+fn decrypted_pages(path: &Path, k: &Keys) -> Vec<u8> {
+    use aes::cipher::{generic_array::GenericArray, BlockDecrypt, KeyInit};
+    const PAGE: usize = 4096;
+    const RESERVE: usize = 80;
+    let pragma = k.sqlcipher_key_pragma_value(); // x'<64 cifre esadecimali>'
+    let hex = &pragma[2..66];
+    let key: Vec<u8> = (0..32).map(|i| u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).unwrap()).collect();
+    let cipher = aes::Aes256::new(GenericArray::from_slice(&key));
+    let raw = std::fs::read(path).unwrap();
+    assert_eq!(raw.len() % PAGE, 0, "file non fatto di pagine da {PAGE} byte");
+    let mut out = Vec::with_capacity(raw.len());
+    for (i, page) in raw.chunks(PAGE).enumerate() {
+        let start = if i == 0 { 16 } else { 0 };
+        let mut prev = page[PAGE - RESERVE..PAGE - RESERVE + 16].to_vec();
+        for block in page[start..PAGE - RESERVE].chunks(16) {
+            let mut b = GenericArray::clone_from_slice(block);
+            cipher.decrypt_block(&mut b);
+            out.extend(b.iter().zip(&prev).map(|(x, p)| x ^ p));
+            prev = block.to_vec();
+        }
+    }
+    // controllo della decifratura: dopo il salt, l'header di SQLite ha la dimensione di pagina
+    assert_eq!(&out[0..2], &[0x10, 0x00], "pagina 1 non decifrata correttamente");
+    out
+}
+
+fn contains(hay: &[u8], needle: &str) -> bool {
+    hay.windows(needle.len()).any(|w| w == needle.as_bytes())
+}
+
+#[test]
+fn eliminazione_definitiva_non_lascia_il_nome_nel_file() {
+    let dir = tmpdir();
+    let path = dir.join("t.db");
+    let k = keys();
+    // lettere rare, nessun trigramma in comune tra le due schede
+    let (gone_first, gone_last, gone_cf) = ("Qzvkjwxb", "Ybfjqxzk", "QZVYBF80A01H501U");
+    let (kept_first, kept_last) = ("Pmwhgtdc", "Dnhgmwpt");
+    let gone_trigrams = ["bfj", "fjq", "jqx", "qxz", "xzk"]; // di "ybfjqxzk" (FTS5 in minuscolo)
+    {
+        let d = Db::create(&path, &k, "admin").unwrap();
+        let gone = d.create_patient(&PatientFields::new(gone_first, gone_last, "1980-01-01", Some(gone_cf))).unwrap();
+        d.save_anamnesis(&gone, &AnamnesisFields { allergies: "Allergiaxqzw", ..Default::default() }).unwrap();
+        patient(&d, kept_first, kept_last, "1980-01-01");
+        d.soft_delete_patient(&gone).unwrap();
+        d.checkpoint_truncate().unwrap();
+
+        // prima dell'eliminazione definitiva tutto è nel file: la ricerca qui sotto funziona
+        let before = decrypted_pages(&path, &k);
+        for s in [gone_first, gone_last, gone_cf, "Allergiaxqzw"].into_iter().chain(gone_trigrams) {
+            assert!(contains(&before, s), "{s} dovrebbe esserci prima dell'eliminazione");
+        }
+
+        let scope = PurgeScope { patients: vec![gone], ..Default::default() };
+        let r = d.purge(&scope, || true, |_| Ok(true), |_, _, _| true).unwrap();
+        assert_eq!(r.patients, 1);
+        assert_eq!(d.search_patients("ybfj", 10).unwrap().len(), 0);
+        assert_eq!(d.search_patients("dnhg", 10).unwrap().len(), 1);
+    }
+    let after = decrypted_pages(&path, &k);
+    for s in [gone_first, gone_last, gone_cf, "Allergiaxqzw"].into_iter().chain(gone_trigrams) {
+        assert!(!contains(&after, s), "{s} è rimasto nel file dopo l'eliminazione definitiva");
+    }
+    // la scheda rimasta è ancora lì, nella tabella e nell'indice di ricerca
+    for s in [kept_first, kept_last, "nhg", "hgm"] {
+        assert!(contains(&after, s), "{s} sparito con la scheda sbagliata");
+    }
+    assert!(!dir.join("t.db-wal").exists() || std::fs::metadata(dir.join("t.db-wal")).unwrap().len() == 0);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn ordinamento_per_nome_usa_l_indice() {
+    let d = db();
+    let plan: Vec<String> = d
+        .conn
+        .prepare(
+            "EXPLAIN QUERY PLAN SELECT p.id FROM patients p WHERE p.deleted_at IS NULL
+             ORDER BY p.last_name COLLATE NOCASE, p.first_name COLLATE NOCASE, p.id LIMIT 50",
+        )
+        .unwrap()
+        .query_map([], |r| r.get::<_, String>(3))
+        .unwrap()
+        .map(|r| r.unwrap())
+        .collect();
+    let plan = plan.join(" | ");
+    assert!(plan.contains("idx_patients_name_nocase"), "{plan}");
+    assert!(!plan.contains("TEMP B-TREE"), "ordinamento non su indice: {plan}");
+}
