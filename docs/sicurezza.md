@@ -120,7 +120,10 @@ paziente davanti.
 
 **Limite dichiarato**: senza TLS (un certificato valido per un indirizzo di rete locale non si può
 avere senza installazioni sul telefono), chi si mette **attivamente** in mezzo sulla rete dello
-studio può alterare la pagina servita in HTTP e leggere la chiave. La protezione vale contro chi
+studio può alterare la pagina servita in HTTP e leggere la chiave. Con la chiave, finché il
+collegamento è aperto, legge quello che passa (foto e file inviati, recapiti e anamnesi del paziente
+collegato) e può scrivere come il telefono: note nel diario, nome, recapiti e anamnesi di quel solo
+paziente, segnati nel registro con `from_phone=1`. La protezione vale contro chi
 ascolta, non contro chi controlla la rete. Per questo la rete del telefono dev'essere quella dello
 studio, non quella data ai pazienti.
 

@@ -415,12 +415,25 @@
   // ───── nota di seduta, dati e anamnesi ─────
 
   var saving = false;
+  /** Un salvataggio alla volta: mentre uno è in corso tutti i "Salva" sono spenti, così un
+   * secondo tocco non va perso dietro il messaggio di riuscita del primo. */
+  var SAVE_BUTTONS = ["note-send", "contacts-send", "anamnesis-send"];
+
+  function setSaving(on) {
+    saving = on;
+    SAVE_BUTTONS.forEach(function (id) {
+      $(id).disabled = on || ended;
+    });
+  }
 
   /** Richiesta cifrata per la scheda; i dati aggiornati, oppure `null` (messaggio già a schermo). */
-  async function record(request, button) {
-    if (saving || ended) return null;
-    saving = true;
-    if (button) button.disabled = true;
+  async function record(request) {
+    if (ended) return null;
+    if (saving) {
+      setStatus("Aspetta che finisca il salvataggio in corso, poi riprova.", true);
+      return null;
+    }
+    setSaving(true);
     try {
       var res;
       try {
@@ -442,8 +455,7 @@
       }
       return card;
     } finally {
-      saving = false;
-      if (button && !ended) button.disabled = false;
+      setSaving(false);
     }
   }
 
@@ -465,16 +477,13 @@
       return;
     }
     setStatus("Salvataggio…", false);
-    var card = await record(
-      {
-        op: "note",
-        visitDate: $("note-date").value || today(),
-        reason: reason,
-        body: body,
-        nextVisitDate: $("note-next").value || null,
-      },
-      $("note-send"),
-    );
+    var card = await record({
+      op: "note",
+      visitDate: $("note-date").value || today(),
+      reason: reason,
+      body: body,
+      nextVisitDate: $("note-next").value || null,
+    });
     if (!card) return;
     $("note-reason").value = "";
     $("note-body").value = "";
@@ -540,7 +549,7 @@
     $("card-forms").hidden = false;
   }
 
-  async function saveForm(op, fields, button, done) {
+  async function saveForm(op, fields, done) {
     var v = values(fields);
     if (unchanged(fields, v)) {
       setStatus("Nessuna modifica da salvare.", false);
@@ -548,7 +557,7 @@
     }
     v.op = op;
     setStatus("Salvataggio…", false);
-    var card = await record(v, button);
+    var card = await record(v);
     if (!card) return;
     fill(fields, card);
     setStatus(done, false);
@@ -559,10 +568,10 @@
       setStatus("Cognome e nome non possono restare vuoti.", true);
       return;
     }
-    saveForm("contacts", CONTACTS, $("contacts-send"), "Dati del paziente salvati.");
+    saveForm("contacts", CONTACTS, "Dati del paziente salvati.");
   });
   $("anamnesis-send").addEventListener("click", function () {
-    saveForm("anamnesis", ANAMNESIS, $("anamnesis-send"), "Anamnesi salvata.");
+    saveForm("anamnesis", ANAMNESIS, "Anamnesi salvata.");
   });
 
   // ───── fine ─────

@@ -4,7 +4,11 @@ Le stesse note, più brevi, accompagnano ogni release su GitHub e l'avviso di ag
 nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 [release su GitHub](https://github.com/giulioPong/MedNagement/releases).
 
-## Prossima versione
+## 0.7.0
+
+L'aggiornamento porta il database alla versione 12 dello schema (un indice nuovo e l'indice di
+ricerca ricostruito una volta, nessun dato cambia). Prima di farlo mette da parte una copia
+cifrata del database com'era.
 
 **Nuove funzioni**
 - **Il telefono alla poltrona**: la pagina che si apre dal QR di "Dal telefono" ha tre sezioni.
@@ -21,6 +25,10 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
   scheda e il diario si aggiornano da soli quando arriva qualcosa dal telefono.
 - L'app parte con lo **sfondo chiaro**. Chi aveva già salvato una preferenza la ritrova com'era;
   lo sfondo scuro resta in Impostazioni → Sfondo.
+
+**Correzioni**
+- "Dal telefono" funziona anche in una rete dello studio senza router verso l'esterno (indirizzi
+  messi a mano): prima diceva che il computer non era collegato a una rete locale.
 
 **Sotto il cofano**
 - Anche note, dati e anamnesi dal telefono sono segnati nel registro degli accessi
