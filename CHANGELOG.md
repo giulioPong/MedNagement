@@ -6,7 +6,9 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 
 ## 0.7.0
 
-Il database non cambia dalla 0.6.0: l'aggiornamento non tocca l'archivio.
+L'aggiornamento porta il database alla versione 12 dello schema (un indice nuovo e l'indice di
+ricerca ricostruito una volta, nessun dato cambia). Prima di farlo mette da parte una copia
+cifrata del database com'era.
 
 **Nuove funzioni**
 - **Il telefono alla poltrona**: la pagina che si apre dal QR di "Dal telefono" ha tre sezioni.
