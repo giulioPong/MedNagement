@@ -15,8 +15,7 @@
 }
 
 :root {
-  /* Tema chiaro: lo stesso indaco dell'app su fondo bianco sporco. Le schermate restano
-     quelle dell'app, scura. */
+  /* Tema chiaro: lo stesso indaco dell'app su fondo bianco sporco, come l'app. */
   --bg-app: #F7F8FB;
   --bg-surface: #FFFFFF;
   --bg-surface-hover: #F1F3F9;
@@ -113,14 +112,14 @@ section { padding: 96px 0; }
   font-weight: 700; text-decoration: none;
   color: var(--text-primary); background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  transition: background .15s, border-color .15s;
+  transition: background .15s, border-color .15s, translate .15s, box-shadow .15s;
 }
 .btn:hover { background: var(--bg-surface-hover); border-color: #B8C0D0; color: var(--text-primary); }
 .btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .btn-primary { background: var(--accent-solid); border-color: var(--accent-solid); color: #fff; }
-.btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; }
 .btn-ghost { background: transparent; border-color: transparent; color: var(--accent-primary); }
-.btn-ghost:hover { background: transparent; text-decoration: underline; }
+.btn-ghost:hover { background: transparent; text-decoration: underline; color: var(--accent-primary); }
 .btn svg .fill { fill: currentColor; stroke: none; }
 
 /* ── Apertura ── */
@@ -146,6 +145,71 @@ section { padding: 96px 0; }
 }
 .shot figcaption { color: var(--text-muted); font-size: 0.88rem; margin-top: 10px; }
 .shot-hero img { box-shadow: 0 30px 80px rgba(20, 24, 38, 0.22), 0 0 0 1px rgba(79, 70, 229, 0.10); }
+
+/* Scene: una foto dello studio con la schermata vera in un riquadro */
+.scene { position: relative; padding: 0 0 13% 0; }
+.scene .scene-main { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 14px; background: var(--bg-deep);
+  box-shadow: 0 18px 48px rgba(20, 24, 38, 0.16), 0 2px 6px rgba(20, 24, 38, 0.06); }
+.scene .scene-inset {
+  position: absolute; right: -3%; bottom: 0; width: 44%;
+  border: 1px solid var(--border-subtle); border-radius: 10px; overflow: hidden;
+  box-shadow: 0 16px 40px rgba(20, 24, 38, 0.24), 0 0 0 4px var(--bg-surface);
+}
+.scene .scene-inset img { border: 0; border-radius: 0; box-shadow: none; }
+.story.flip .scene .scene-inset { right: auto; left: -3%; }
+.scene figcaption { margin-top: 14px; max-width: 54%; }
+.story.flip .scene figcaption { margin-left: auto; text-align: right; }
+/* Scena senza riquadro: niente spazio sotto per il riquadro, didascalia a tutta larghezza */
+.scene.scene-solo { padding-bottom: 0; }
+.scene.scene-solo figcaption { max-width: none; }
+
+/* Ingrandimento delle schermate: un pulsante apre un popover (niente JavaScript). Si chiude
+   con Chiudi, con Esc, cliccando fuori o sull'immagine. Senza supporto per i popover il
+   pulsante non fa nulla e la schermata resta com'è. */
+.zoomable { display: block; position: relative; padding: 0; margin: 0; border: 0; background: var(--bg-surface); cursor: zoom-in; font: inherit; color: inherit; }
+.zoomable img { display: block; width: 100%; height: auto; }
+.zoom-hero { width: 100%; background: none; border-radius: 14px; }
+.zoom-hint {
+  position: absolute; top: 10px; right: 10px;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px 4px 8px; border-radius: 999px;
+  background: rgba(20, 24, 38, 0.72); color: #fff; font-size: 0.8rem; font-weight: 700;
+  pointer-events: none; transition: background .15s;
+}
+.zoom-hint::before { content: ""; width: 12px; height: 12px; border: 2px solid currentColor; border-radius: 50%; box-shadow: 4px 4px 0 -2.5px currentColor; translate: -1px -1px; }
+.zoomable:hover .zoom-hint, .zoomable:focus-visible .zoom-hint { background: var(--accent-solid); }
+.zoomable:focus-visible { outline: 3px solid var(--accent-primary); outline-offset: 4px; }
+
+.zoom { padding: 0; border: 0; background: transparent; overflow: visible; max-width: 94vw; max-height: 94vh; }
+.zoom:popover-open { display: flex; flex-direction: column; align-items: flex-end; gap: 12px; }
+.zoom::backdrop { background: rgba(10, 12, 20, 0.78); backdrop-filter: blur(4px); }
+.zoom-img { padding: 0; border: 0; background: none; cursor: zoom-out; display: block; }
+.zoom-img img { display: block; width: auto; height: auto; max-width: 94vw; max-height: calc(94vh - 60px); border-radius: 12px; box-shadow: 0 30px 90px rgba(0, 0, 0, 0.5); }
+.zoom-close { cursor: pointer; font: inherit; font-weight: 700; }
+@media (max-width: 900px) {
+  .scene:not(.scene-solo) { padding-bottom: 18%; }
+  .scene .scene-inset, .story.flip .scene .scene-inset { right: 0; left: auto; width: 48%; }
+  .scene figcaption, .story.flip .scene figcaption { max-width: 50%; margin-left: 0; text-align: left; }
+  .story .scene.scene-solo figcaption { max-width: none; }
+}
+
+/* ── Semplicità ── */
+.menu-shot { margin: 40px 0 0; }
+.menu-shot img {
+  display: block; width: 100%; height: auto;
+  border: 1px solid var(--border-subtle); border-radius: 12px;
+  box-shadow: var(--shadow-card), 0 12px 32px rgba(20, 24, 38, 0.08);
+}
+.menu-shot figcaption { color: var(--text-muted); font-size: 0.88rem; margin-top: 10px; }
+/* Sul telefono la barra intera sarebbe illeggibile: la si mostra più alta, dal lato delle voci */
+@media (max-width: 600px) { .menu-shot img { height: 40px; object-fit: cover; object-position: left center; } }
+.four { display: grid; gap: 18px; grid-template-columns: repeat(4, 1fr); margin-top: 32px; }
+@media (max-width: 1060px) { .four { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 600px) { .four { grid-template-columns: 1fr; } }
+.four .card h3 { font-size: 1.1rem; }
+.four kbd { color: var(--text-primary); }
+.simple-note { margin: 32px 0 0; color: var(--text-secondary); font-size: 1.08rem; }
+.simple-note strong { color: var(--text-primary); }
 
 /* ── Funzioni ── */
 .story { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 56px; align-items: center; margin-top: 88px; }
@@ -220,3 +284,95 @@ footer { padding: 40px 0 48px; border-top: 1px solid var(--border-subtle); backg
 .foot { display: grid; gap: 12px; }
 .foot p { color: var(--text-muted); font-size: 0.92rem; margin: 0; }
 .colophon { border-top: 1px solid var(--border-subtle); padding-top: 16px; margin-top: 8px !important; }
+
+/* ── Movimento ──
+   Solo CSS, niente JavaScript. Tutto ciò che si sposta sta dentro
+   `prefers-reduced-motion: no-preference`: chi chiede meno movimento vede la pagina ferma.
+   Le comparse allo scorrimento usano le animazioni legate allo scorrimento (`view()`); dove
+   il browser non le supporta la pagina resta semplicemente ferma e completa. */
+@media (prefers-reduced-motion: no-preference) {
+  /* Pulsanti e riquadri reagiscono al mouse */
+  .btn:hover { translate: 0 -1px; }
+  .btn-primary:hover { box-shadow: 0 8px 20px rgba(79, 70, 229, 0.28); }
+  .btn-ghost:hover { translate: none; }
+  .btn:active { translate: 0 1px; transition-duration: .05s; }
+
+  .card { transition: translate .25s ease, box-shadow .25s ease, border-color .25s ease; }
+  .icon-card:hover, .try-card:hover {
+    translate: 0 -4px;
+    border-color: #C9CFF5;
+    box-shadow: 0 2px 4px rgba(20, 24, 38, 0.05), 0 16px 36px rgba(20, 24, 38, 0.09);
+  }
+  .icon-card svg { transition: scale .25s ease, rotate .25s ease; }
+  .icon-card:hover svg { scale: 1.08; rotate: -4deg; }
+
+  .story .shot .scene-inset { transition: translate .35s ease, box-shadow .35s ease; }
+  .zoom-hero img { transition: translate .35s ease; }
+  .zoom-hero:hover img { translate: 0 -4px; }
+
+  /* L'ingrandimento compare con una breve dissolvenza */
+  .zoom { transition: opacity .2s ease, scale .2s ease, display .2s allow-discrete, overlay .2s allow-discrete; }
+  .zoom:not(:popover-open) { opacity: 0; scale: .96; }
+  .zoom::backdrop { transition: opacity .2s ease, display .2s allow-discrete, overlay .2s allow-discrete; }
+  .zoom:not(:popover-open)::backdrop { opacity: 0; }
+  @starting-style {
+    .zoom:popover-open { opacity: 0; scale: .96; }
+    .zoom:popover-open::backdrop { opacity: 0; }
+  }
+  .story .shot:hover .scene-inset {
+    translate: 0 -6px;
+    box-shadow: 0 26px 56px rgba(20, 24, 38, 0.28), 0 0 0 4px var(--bg-surface);
+  }
+
+  /* Apertura: testo e schermata entrano una volta, all'arrivo sulla pagina */
+  @keyframes rise { from { opacity: 0; translate: 0 18px; } }
+  @keyframes rise-shot { from { opacity: 0; translate: 0 28px; scale: 0.97; } }
+  .hero-copy > * { animation: rise .7s cubic-bezier(.2, .7, .2, 1) backwards; }
+  .hero-copy > :nth-child(2) { animation-delay: .08s; }
+  .hero-copy > :nth-child(3) { animation-delay: .16s; }
+  .hero-copy > :nth-child(4) { animation-delay: .24s; }
+  .hero-copy > :nth-child(n+5) { animation-delay: .32s; }
+  .shot-hero { animation: rise-shot .7s .1s cubic-bezier(.2, .7, .2, 1) backwards; }
+
+  @supports ((animation-timeline: view()) and (animation-range: entry)) {
+    /* Le comparse laterali non devono allargare la pagina sul telefono */
+    #funzioni { overflow-x: clip; }
+
+    @keyframes reveal { from { opacity: 0; translate: 0 32px; } }
+    @keyframes reveal-shot { from { opacity: 0; translate: 0 40px; scale: 0.96; } }
+    @keyframes reveal-side { from { opacity: 0; translate: -28px 0; } }
+    @keyframes reveal-side-flip { from { opacity: 0; translate: 28px 0; } }
+
+    /* Titoli di sezione, riquadri, elenchi */
+    section:not(.hero) .wrap > :is(.eyebrow, h2, .sub),
+    .three > *, .four > *, .menu-shot, .simple-note, .two-col > li, .also, .try-card {
+      animation: reveal linear backwards;
+      animation-timeline: view();
+      animation-range: entry 0% entry 80%;
+    }
+    /* I riquadri affiancati entrano uno dopo l'altro */
+    .three > :nth-child(2), .four > :nth-child(even), .two-col > li:nth-child(even), .try-card + .try-card { animation-range: entry 10% entry 95%; }
+    .three > :nth-child(3) { animation-range: entry 20% cover 30%; }
+
+    /* Le funzioni: testo da un lato, schermata che sale */
+    .story .shot {
+      animation: reveal-shot linear backwards;
+      animation-timeline: view();
+      animation-range: entry 0% cover 35%;
+    }
+    .story .story-text {
+      animation: reveal-side linear backwards;
+      animation-timeline: view();
+      animation-range: entry 10% cover 35%;
+    }
+    .story.flip .story-text { animation-name: reveal-side-flip; }
+
+    /* Testata: compare un'ombra appena si scorre */
+    @keyframes lift-header { to { box-shadow: 0 6px 24px rgba(20, 24, 38, 0.08); } }
+    .top {
+      animation: lift-header linear both;
+      animation-timeline: scroll();
+      animation-range: 0 120px;
+    }
+  }
+}

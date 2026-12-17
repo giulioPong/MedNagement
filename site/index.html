@@ -7,7 +7,7 @@
   <meta name="referrer" content="no-referrer" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>MedNagement · l'archivio dello studio dentistico</title>
-  <meta name="description" content="L'archivio clinico dello studio dentistico: schede dei pazienti, odontogramma, radiografie e consensi sul computer dello studio. Veloce, funziona offline, senza abbonamenti." />
+  <meta name="description" content="L'archivio clinico dello studio dentistico, semplice e intuitivo: schede dei pazienti, odontogramma, radiografie e consensi sul computer dello studio. Funziona offline, senza abbonamenti." />
   <meta name="color-scheme" content="light" />
   <link rel="icon" type="image/png" href="icon.png" />
   <link rel="preload" href="fonts/atkinson-hyperlegible-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
@@ -38,8 +38,8 @@
       <div class="wrap hero-grid">
         <div class="hero-copy">
           <p class="eyebrow">Per lo studio dentistico</p>
-          <h1>L'archivio clinico del tuo studio. <em>Veloce, offline, senza abbonamenti.</em></h1>
-          <p class="lead">Schede dei pazienti, odontogramma, radiografie e consensi in un unico programma, sul computer dello studio. Niente cloud, niente canoni, niente contratti: i dati restano tuoi.</p>
+          <h1>L'archivio clinico del tuo studio. <em>Semplice, offline, senza abbonamenti.</em></h1>
+          <p class="lead">Schede dei pazienti, odontogramma, radiografie e consensi in un programma chiaro e intuitivo: lo apri e sai già dove mettere le mani. Sul computer dello studio, senza cloud né canoni.</p>
           <div class="cta">
             <a class="btn btn-primary" href="demo/">
               <svg aria-hidden="true" viewBox="0 0 24 24"><path class="fill" d="M7 4.5v15l12-7.5z"/></svg>
@@ -53,13 +53,53 @@
           <p class="fine">La demo si apre nel browser, con pazienti inventati: non installi nulla.</p>
         </div>
         <figure class="shot shot-hero">
-          <img src="img/scheda.png" width="1710" height="1440" alt="Scheda di un paziente: nome, età, allergie in rosso, denti da trattare, ultima visita e le sezioni Panoramica, Odontogramma, Diario clinico e Documenti." />
+          <button type="button" class="zoomable zoom-hero" popovertarget="zoom-scheda" aria-label="Ingrandisci la schermata della scheda del paziente"><img src="img/scheda.png" width="1710" height="1440" alt="Scheda di un paziente: nome, età, allergie in rosso, denti da trattare, ultima visita e le sezioni Panoramica, Odontogramma, Diario clinico e Documenti." /><span class="zoom-hint" aria-hidden="true">Ingrandisci</span></button>
+          <div popover id="zoom-scheda" class="zoom" aria-label="Schermata della scheda del paziente, ingrandita"><button type="button" class="zoom-img" popovertarget="zoom-scheda" popovertargetaction="hide" aria-label="Chiudi l'ingrandimento"><img src="img/scheda.png" width="1710" height="1440" loading="lazy" alt="Scheda di un paziente: nome, età, allergie in rosso, denti da trattare, ultima visita e le sezioni Panoramica, Odontogramma, Diario clinico e Documenti." /></button><button type="button" class="btn zoom-close" popovertarget="zoom-scheda" popovertargetaction="hide">Chiudi</button></div>
         </figure>
       </div>
     </section>
 
+    <!-- Semplicità -->
+    <section class="band" id="semplice">
+      <div class="wrap">
+        <p class="eyebrow">Semplice, davvero</p>
+        <h2>Lo apri e sai già cosa fare.</h2>
+        <p class="sub">MedNagement fa le cose che servono in studio e le fa in modo chiaro. Niente menu infiniti, niente funzioni che non userai, niente corsi per imparare a usarlo.</p>
+
+        <figure class="menu-shot">
+          <img src="img/menu.png" width="1710" height="106" alt="La barra del programma: MedNagement, Pazienti, Cestino, Impostazioni e il pulsante Blocca archivio." />
+          <figcaption>Questo è il menu del programma, per intero.</figcaption>
+        </figure>
+
+        <div class="four">
+          <article class="card icon-card">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+            <h3>Tre voci di menu</h3>
+            <p>Pazienti, Cestino, Impostazioni. Tutto il resto lo trovi nella scheda del paziente.</p>
+          </article>
+          <article class="card icon-card">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg>
+            <h3>Trovi chiunque in un attimo</h3>
+            <p>Scrivi le prime lettere del cognome o il codice fiscale. Da qualsiasi schermata, <kbd>Ctrl</kbd>+<kbd>F</kbd> ti riporta alla ricerca.</p>
+          </article>
+          <article class="card icon-card">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 9h16M9.5 4v5M15 4v5"/></svg>
+            <h3>Una scheda, quattro sezioni</h3>
+            <p>Panoramica, odontogramma, diario clinico e documenti. Sempre nello stesso posto, per ogni paziente.</p>
+          </article>
+          <article class="card icon-card">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+            <h3>Si legge senza fatica</h3>
+            <p>Testi grandi, con un carattere pensato per chi vede meno bene. Parole dello studio, non da informatici.</p>
+          </article>
+        </div>
+
+        <p class="simple-note"><strong>Niente agenda, niente fatture: fa l'archivio clinico, e basta.</strong> È proprio per questo che resta semplice.</p>
+      </div>
+    </section>
+
     <!-- Perché cambiare -->
-    <section class="band" id="perche">
+    <section id="perche">
       <div class="wrap">
         <p class="eyebrow">Perché sceglierlo</p>
         <h2>Tre buoni motivi per cambiare.</h2>
@@ -84,7 +124,7 @@
     </section>
 
     <!-- Funzioni -->
-    <section id="funzioni">
+    <section class="band" id="funzioni">
       <div class="wrap">
         <p class="eyebrow">In studio</p>
         <h2>Tutto sotto mano, tra un paziente e l'altro.</h2>
@@ -95,7 +135,11 @@
             <p>Segni lo stato di ogni dente con un clic: carie, otturazione, devitalizzato, corona, impianto, da estrarre. Anche i denti da latte.</p>
             <p>I denti da trattare compaiono in cima alla scheda, accanto alle <strong class="red">allergie, sempre in rosso</strong>.</p>
           </div>
-          <figure class="shot"><img src="img/odontogramma.png" width="1710" height="1440" loading="lazy" alt="Odontogramma con numerazione FDI: otturazione sul 16, devitalizzato e corona sul 26, carie sul 46, impianto sul 47, 36 mancante." /></figure>
+          <figure class="shot scene">
+            <img class="scene-main" src="img/scena-odontogramma.jpg" width="1400" height="788" loading="lazy" alt="Un dentista alla scrivania dello studio guarda l'odontogramma di un paziente sul monitor." />
+            <button type="button" class="zoomable scene-inset" popovertarget="zoom-odontogramma" aria-label="Ingrandisci la schermata dell'odontogramma"><img src="img/odontogramma.png" width="1710" height="1440" loading="lazy" alt="Odontogramma con numerazione FDI: otturazione sul 16, devitalizzato e corona sul 26, carie sul 46, impianto sul 47, 36 mancante." /><span class="zoom-hint" aria-hidden="true">Ingrandisci</span></button>
+          <div popover id="zoom-odontogramma" class="zoom" aria-label="Schermata dell'odontogramma, ingrandita"><button type="button" class="zoom-img" popovertarget="zoom-odontogramma" popovertargetaction="hide" aria-label="Chiudi l'ingrandimento"><img src="img/odontogramma.png" width="1710" height="1440" loading="lazy" alt="Odontogramma con numerazione FDI: otturazione sul 16, devitalizzato e corona sul 26, carie sul 46, impianto sul 47, 36 mancante." /></button><button type="button" class="btn zoom-close" popovertarget="zoom-odontogramma" popovertargetaction="hide">Chiudi</button></div>
+          </figure>
         </article>
 
         <article class="story flip">
@@ -104,7 +148,10 @@
             <p>A tutto schermo su fondo nero, con zoom, negativo, luminosità e contrasto. Apre foto, PDF e i formati di sensori e ortopantomografi: <strong>TIFF e DICOM</strong>.</p>
             <p>Ogni documento ha la sua categoria: panoramica, endorale, consenso, preventivo…</p>
           </div>
-          <figure class="shot"><img src="img/anteprima.jpg" width="1710" height="1440" loading="lazy" alt="Visualizzatore delle radiografie con i comandi di zoom, negativo, luminosità e contrasto, su un'immagine simulata." /><figcaption>Nella demo le radiografie sono immagini simulate.</figcaption></figure>
+          <figure class="shot scene scene-solo">
+            <img class="scene-main" src="img/scena-radiografie.jpg" width="1400" height="788" loading="lazy" alt="Un dentista mostra a un paziente la panoramica sul monitor, indicando un dente con la penna." />
+            <figcaption>Nella demo le radiografie sono immagini simulate.</figcaption>
+          </figure>
         </article>
 
         <article class="story">
@@ -113,7 +160,11 @@
             <p>Inquadri il codice con il telefono e scatti foto una dopo l'altra, fotografi documenti, scrivi la nota della seduta e aggiorni recapiti e anamnesi con il paziente davanti. Tutto arriva subito nella scheda.</p>
             <p>Senza cavi e senza app da installare: passa cifrato sulla Wi-Fi dello studio.</p>
           </div>
-          <figure class="shot"><img src="img/telefono.png" width="1710" height="1440" loading="lazy" alt="Finestra Foto e documenti dal telefono per Rossi Mario, con il codice QR da inquadrare e le istruzioni in tre passi." /></figure>
+          <figure class="shot scene">
+            <img class="scene-main" src="img/scena-telefono.jpg" width="1400" height="788" loading="lazy" alt="Alla poltrona l'assistente fotografa con il telefono il consenso firmato; sul monitor c'è la scheda del paziente." />
+            <button type="button" class="zoomable scene-inset" popovertarget="zoom-telefono" aria-label="Ingrandisci la schermata Dal telefono"><img src="img/telefono.png" width="1710" height="1440" loading="lazy" alt="Finestra Dal telefono per Rossi Mario, con il codice QR da inquadrare e le istruzioni in tre passi." /><span class="zoom-hint" aria-hidden="true">Ingrandisci</span></button>
+          <div popover id="zoom-telefono" class="zoom" aria-label="Schermata Dal telefono, ingrandita"><button type="button" class="zoom-img" popovertarget="zoom-telefono" popovertargetaction="hide" aria-label="Chiudi l'ingrandimento"><img src="img/telefono.png" width="1710" height="1440" loading="lazy" alt="Finestra Dal telefono per Rossi Mario, con il codice QR da inquadrare e le istruzioni in tre passi." /></button><button type="button" class="btn zoom-close" popovertarget="zoom-telefono" popovertargetaction="hide">Chiudi</button></div>
+          </figure>
         </article>
 
         <article class="story flip">
@@ -122,7 +173,11 @@
             <p>Nel diario clinico annoti ogni visita con i denti trattati e la data del prossimo richiamo. All'apertura vedi i richiami in arrivo.</p>
             <p>Consenso informato e informativa privacy si stampano già compilati con i dati del paziente.</p>
           </div>
-          <figure class="shot"><img src="img/diario.png" width="1710" height="1440" loading="lazy" alt="Diario clinico di un paziente con le visite, i denti trattati, i documenti collegati e la data del richiamo." /></figure>
+          <figure class="shot scene">
+            <img class="scene-main" src="img/scena-diario.jpg" width="1400" height="788" loading="lazy" alt="La scrivania dello studio a fine giornata, con il diario clinico di un paziente aperto sul monitor." />
+            <button type="button" class="zoomable scene-inset" popovertarget="zoom-diario" aria-label="Ingrandisci la schermata del diario clinico"><img src="img/diario.png" width="1710" height="1440" loading="lazy" alt="Diario clinico di un paziente con le visite, i denti trattati, i documenti collegati e la data del richiamo." /><span class="zoom-hint" aria-hidden="true">Ingrandisci</span></button>
+          <div popover id="zoom-diario" class="zoom" aria-label="Schermata del diario clinico, ingrandita"><button type="button" class="zoom-img" popovertarget="zoom-diario" popovertargetaction="hide" aria-label="Chiudi l'ingrandimento"><img src="img/diario.png" width="1710" height="1440" loading="lazy" alt="Diario clinico di un paziente con le visite, i denti trattati, i documenti collegati e la data del richiamo." /></button><button type="button" class="btn zoom-close" popovertarget="zoom-diario" popovertargetaction="hide">Chiudi</button></div>
+          </figure>
         </article>
 
         <div class="also">
@@ -139,7 +194,7 @@
     </section>
 
     <!-- Sicurezza e privacy -->
-    <section class="band" id="dati">
+    <section id="dati">
       <div class="wrap">
         <p class="eyebrow">Sicurezza e privacy</p>
         <h2>I dati dei tuoi pazienti, al sicuro nello studio.</h2>
@@ -153,7 +208,7 @@
     </section>
 
     <!-- Prova -->
-    <section id="prova">
+    <section class="band" id="prova">
       <div class="wrap">
         <p class="eyebrow">Provalo senza impegno</p>
         <h2>Guardalo con i tuoi occhi.</h2>
