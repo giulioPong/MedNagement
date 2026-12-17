@@ -117,9 +117,9 @@ section { padding: 96px 0; }
 .btn:hover { background: var(--bg-surface-hover); border-color: #B8C0D0; color: var(--text-primary); }
 .btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 .btn-primary { background: var(--accent-solid); border-color: var(--accent-solid); color: #fff; }
-.btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; }
 .btn-ghost { background: transparent; border-color: transparent; color: var(--accent-primary); }
-.btn-ghost:hover { background: transparent; text-decoration: underline; }
+.btn-ghost:hover { background: transparent; text-decoration: underline; color: var(--accent-primary); }
 .btn svg .fill { fill: currentColor; stroke: none; }
 
 /* ── Apertura ── */
