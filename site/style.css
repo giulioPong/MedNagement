@@ -42,7 +42,6 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 html { scroll-behavior: smooth; scroll-padding-top: 80px; }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 
 body {
   margin: 0;
@@ -286,93 +285,92 @@ footer { padding: 40px 0 48px; border-top: 1px solid var(--border-subtle); backg
 .colophon { border-top: 1px solid var(--border-subtle); padding-top: 16px; margin-top: 8px !important; }
 
 /* ── Movimento ──
-   Solo CSS, niente JavaScript. Tutto ciò che si sposta sta dentro
-   `prefers-reduced-motion: no-preference`: chi chiede meno movimento vede la pagina ferma.
+   Solo CSS, niente JavaScript. Le animazioni valgono per tutti, anche con la preferenza
+   di sistema per il movimento ridotto: scelta voluta, sono brevi e non si ripetono.
    Le comparse allo scorrimento usano le animazioni legate allo scorrimento (`view()`); dove
    il browser non le supporta la pagina resta semplicemente ferma e completa. */
-@media (prefers-reduced-motion: no-preference) {
-  /* Pulsanti e riquadri reagiscono al mouse */
-  .btn:hover { translate: 0 -1px; }
-  .btn-primary:hover { box-shadow: 0 8px 20px rgba(79, 70, 229, 0.28); }
-  .btn-ghost:hover { translate: none; }
-  .btn:active { translate: 0 1px; transition-duration: .05s; }
+/* Pulsanti e riquadri reagiscono al mouse */
+.btn:hover { translate: 0 -1px; }
+.btn-primary:hover { box-shadow: 0 8px 20px rgba(79, 70, 229, 0.28); }
+.btn-ghost:hover { translate: none; }
+.btn:active { translate: 0 1px; transition-duration: .05s; }
 
-  .card { transition: translate .25s ease, box-shadow .25s ease, border-color .25s ease; }
-  .icon-card:hover, .try-card:hover {
-    translate: 0 -4px;
-    border-color: #C9CFF5;
-    box-shadow: 0 2px 4px rgba(20, 24, 38, 0.05), 0 16px 36px rgba(20, 24, 38, 0.09);
+.card { transition: translate .25s ease, box-shadow .25s ease, border-color .25s ease; }
+.icon-card:hover, .try-card:hover {
+  translate: 0 -4px;
+  border-color: #C9CFF5;
+  box-shadow: 0 2px 4px rgba(20, 24, 38, 0.05), 0 16px 36px rgba(20, 24, 38, 0.09);
+}
+.icon-card svg { transition: scale .25s ease, rotate .25s ease; }
+.icon-card:hover svg { scale: 1.08; rotate: -4deg; }
+
+.story .shot .scene-inset { transition: translate .35s ease, box-shadow .35s ease; }
+.zoom-hero img { transition: translate .35s ease; }
+.zoom-hero:hover img { translate: 0 -4px; }
+
+/* L'ingrandimento compare con una breve dissolvenza */
+.zoom { transition: opacity .2s ease, scale .2s ease, display .2s allow-discrete, overlay .2s allow-discrete; }
+.zoom:not(:popover-open) { opacity: 0; scale: .96; }
+.zoom::backdrop { transition: opacity .2s ease, display .2s allow-discrete, overlay .2s allow-discrete; }
+.zoom:not(:popover-open)::backdrop { opacity: 0; }
+@starting-style {
+  .zoom:popover-open { opacity: 0; scale: .96; }
+  .zoom:popover-open::backdrop { opacity: 0; }
+}
+.story .shot:hover .scene-inset {
+  translate: 0 -6px;
+  box-shadow: 0 26px 56px rgba(20, 24, 38, 0.28), 0 0 0 4px var(--bg-surface);
+}
+
+/* Apertura: testo e schermata entrano una volta, all'arrivo sulla pagina */
+@keyframes rise { from { opacity: 0; translate: 0 18px; } }
+@keyframes rise-shot { from { opacity: 0; translate: 0 28px; scale: 0.97; } }
+.hero-copy > * { animation: rise .7s cubic-bezier(.2, .7, .2, 1) backwards; }
+.hero-copy > :nth-child(2) { animation-delay: .08s; }
+.hero-copy > :nth-child(3) { animation-delay: .16s; }
+.hero-copy > :nth-child(4) { animation-delay: .24s; }
+.hero-copy > :nth-child(n+5) { animation-delay: .32s; }
+.shot-hero { animation: rise-shot .7s .1s cubic-bezier(.2, .7, .2, 1) backwards; }
+
+@supports ((animation-timeline: view()) and (animation-range: entry)) {
+  /* Le comparse laterali non devono allargare la pagina sul telefono */
+  #funzioni { overflow-x: clip; }
+
+  @keyframes reveal { from { opacity: 0; translate: 0 32px; } }
+  @keyframes reveal-shot { from { opacity: 0; translate: 0 40px; scale: 0.96; } }
+  @keyframes reveal-side { from { opacity: 0; translate: -28px 0; } }
+  @keyframes reveal-side-flip { from { opacity: 0; translate: 28px 0; } }
+
+  /* Titoli di sezione, riquadri, elenchi */
+  section:not(.hero) .wrap > :is(.eyebrow, h2, .sub),
+  .three > *, .four > *, .menu-shot, .simple-note, .two-col > li, .also, .try-card {
+    animation: reveal linear backwards;
+    animation-timeline: view();
+    animation-range: entry 0% entry 80%;
   }
-  .icon-card svg { transition: scale .25s ease, rotate .25s ease; }
-  .icon-card:hover svg { scale: 1.08; rotate: -4deg; }
+  /* I riquadri affiancati entrano uno dopo l'altro */
+  .three > :nth-child(2), .four > :nth-child(even), .two-col > li:nth-child(even), .try-card + .try-card { animation-range: entry 10% entry 95%; }
+  .three > :nth-child(3) { animation-range: entry 20% cover 30%; }
 
-  .story .shot .scene-inset { transition: translate .35s ease, box-shadow .35s ease; }
-  .zoom-hero img { transition: translate .35s ease; }
-  .zoom-hero:hover img { translate: 0 -4px; }
-
-  /* L'ingrandimento compare con una breve dissolvenza */
-  .zoom { transition: opacity .2s ease, scale .2s ease, display .2s allow-discrete, overlay .2s allow-discrete; }
-  .zoom:not(:popover-open) { opacity: 0; scale: .96; }
-  .zoom::backdrop { transition: opacity .2s ease, display .2s allow-discrete, overlay .2s allow-discrete; }
-  .zoom:not(:popover-open)::backdrop { opacity: 0; }
-  @starting-style {
-    .zoom:popover-open { opacity: 0; scale: .96; }
-    .zoom:popover-open::backdrop { opacity: 0; }
+  /* Le funzioni: testo da un lato, schermata che sale */
+  .story .shot {
+    animation: reveal-shot linear backwards;
+    animation-timeline: view();
+    animation-range: entry 0% cover 35%;
   }
-  .story .shot:hover .scene-inset {
-    translate: 0 -6px;
-    box-shadow: 0 26px 56px rgba(20, 24, 38, 0.28), 0 0 0 4px var(--bg-surface);
+  .story .story-text {
+    animation: reveal-side linear backwards;
+    animation-timeline: view();
+    animation-range: entry 10% cover 35%;
   }
+  .story.flip .story-text { animation-name: reveal-side-flip; }
 
-  /* Apertura: testo e schermata entrano una volta, all'arrivo sulla pagina */
-  @keyframes rise { from { opacity: 0; translate: 0 18px; } }
-  @keyframes rise-shot { from { opacity: 0; translate: 0 28px; scale: 0.97; } }
-  .hero-copy > * { animation: rise .7s cubic-bezier(.2, .7, .2, 1) backwards; }
-  .hero-copy > :nth-child(2) { animation-delay: .08s; }
-  .hero-copy > :nth-child(3) { animation-delay: .16s; }
-  .hero-copy > :nth-child(4) { animation-delay: .24s; }
-  .hero-copy > :nth-child(n+5) { animation-delay: .32s; }
-  .shot-hero { animation: rise-shot .7s .1s cubic-bezier(.2, .7, .2, 1) backwards; }
-
-  @supports ((animation-timeline: view()) and (animation-range: entry)) {
-    /* Le comparse laterali non devono allargare la pagina sul telefono */
-    #funzioni { overflow-x: clip; }
-
-    @keyframes reveal { from { opacity: 0; translate: 0 32px; } }
-    @keyframes reveal-shot { from { opacity: 0; translate: 0 40px; scale: 0.96; } }
-    @keyframes reveal-side { from { opacity: 0; translate: -28px 0; } }
-    @keyframes reveal-side-flip { from { opacity: 0; translate: 28px 0; } }
-
-    /* Titoli di sezione, riquadri, elenchi */
-    section:not(.hero) .wrap > :is(.eyebrow, h2, .sub),
-    .three > *, .four > *, .menu-shot, .simple-note, .two-col > li, .also, .try-card {
-      animation: reveal linear backwards;
-      animation-timeline: view();
-      animation-range: entry 0% entry 80%;
-    }
-    /* I riquadri affiancati entrano uno dopo l'altro */
-    .three > :nth-child(2), .four > :nth-child(even), .two-col > li:nth-child(even), .try-card + .try-card { animation-range: entry 10% entry 95%; }
-    .three > :nth-child(3) { animation-range: entry 20% cover 30%; }
-
-    /* Le funzioni: testo da un lato, schermata che sale */
-    .story .shot {
-      animation: reveal-shot linear backwards;
-      animation-timeline: view();
-      animation-range: entry 0% cover 35%;
-    }
-    .story .story-text {
-      animation: reveal-side linear backwards;
-      animation-timeline: view();
-      animation-range: entry 10% cover 35%;
-    }
-    .story.flip .story-text { animation-name: reveal-side-flip; }
-
-    /* Testata: compare un'ombra appena si scorre */
-    @keyframes lift-header { to { box-shadow: 0 6px 24px rgba(20, 24, 38, 0.08); } }
-    .top {
-      animation: lift-header linear both;
-      animation-timeline: scroll();
-      animation-range: 0 120px;
-    }
+  /* Testata: compare un'ombra appena si scorre */
+  @keyframes lift-header { to { box-shadow: 0 6px 24px rgba(20, 24, 38, 0.08); } }
+  .top {
+    animation: lift-header linear both;
+    animation-timeline: scroll();
+    animation-range: 0 120px;
   }
 }
+
