@@ -2334,6 +2334,7 @@ dependencies = [
 name = "mednagement"
 version = "0.6.0"
 dependencies = [
+ "aes",
  "aes-gcm",
  "argon2",
  "crypto_secretbox",

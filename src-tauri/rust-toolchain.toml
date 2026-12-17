@@ -1,0 +1,6 @@
+# Toolchain fissata: stessa versione di Rust in sviluppo, in CI e per le release (build
+# ripetibili). Per aggiornarla: cambia il numero, `cargo test`, e una release di prova.
+# Il fuzzing (fuzz/) usa la nightly esplicitamente: `cargo +nightly fuzz run http`.
+[toolchain]
+channel = "1.100.0"
+profile = "minimal"

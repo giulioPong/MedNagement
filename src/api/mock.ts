@@ -559,7 +559,7 @@ const handlers: MockHandlers = {
     return { ...audit };
   },
   system_info: async (a) => {
-    return { appVersion: "0.3.1", schemaVersion: 11, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" };
+    return { appVersion: "0.3.1", schemaVersion: 12, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" };
   },
   verify_archive: async (a) => {
     const list = documents;
@@ -745,13 +745,13 @@ const handlers: MockHandlers = {
     if (!folder) fail("INVALID_INPUT", "La cartella non esiste: collega il disco del backup e riprova.");
     Object.assign(backup, { enabled: true, folder, time: String(a.time), taskActive: true });
     await wait(900);
-    return { atMs: Date.now(), ok: true, warning: false, message: "OK backup completo: 11 documenti (11 nuovi), 68000000 byte copiati (app aperta) in 900 ms" };
+    return { atMs: Date.now(), ok: true, warning: false, message: "OK backup completo: 11 documenti (11 nuovi), 68000000 byte copiati in 900 ms (app aperta, snapshot di 0 minuti fa)" };
   },
   run_backup_now: async (a) => {
     if (!backup.enabled) fail("INVALID_STATE", "Il backup notturno non è attivo.");
     await wait(700);
     if (params.has("discoassente")) fail("IO_ERROR", "Backup non riuscito: cartella del backup non trovata: il disco del backup è collegato?.");
-    return { atMs: Date.now(), ok: true, warning: false, message: "OK backup completo: 11 documenti (0 nuovi), 1843200 byte copiati (app aperta) in 700 ms" };
+    return { atMs: Date.now(), ok: true, warning: false, message: "OK backup completo: 11 documenti (0 nuovi), 1843200 byte copiati in 700 ms (app aperta, snapshot di 0 minuti fa)" };
   },
   disable_backup: async (a) => {
     Object.assign(backup, { enabled: false, taskActive: false });
