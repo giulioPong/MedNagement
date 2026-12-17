@@ -159,15 +159,19 @@ section { padding: 96px 0; }
 .scene figcaption { margin-top: 14px; max-width: 54%; }
 .story.flip .scene figcaption { margin-left: auto; text-align: right; }
 .scene-still { display: none; }
+/* Scena senza riquadro: niente spazio sotto per il riquadro, didascalia a tutta larghezza */
+.scene.scene-solo { padding-bottom: 0; }
+.scene.scene-solo figcaption { max-width: none; }
 /* Chi chiede meno movimento vede la foto ferma al posto del video */
 @media (prefers-reduced-motion: reduce) {
   .scene video.scene-main { display: none; }
   .scene .scene-still { display: block; }
 }
 @media (max-width: 900px) {
-  .scene { padding-bottom: 18%; }
+  .scene:not(.scene-solo) { padding-bottom: 18%; }
   .scene .scene-inset, .story.flip .scene .scene-inset { right: 0; left: auto; width: 48%; }
   .scene figcaption, .story.flip .scene figcaption { max-width: 50%; margin-left: 0; text-align: left; }
+  .story .scene.scene-solo figcaption { max-width: none; }
 }
 
 /* ── Funzioni ── */
