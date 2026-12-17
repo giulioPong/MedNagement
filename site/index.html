@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <!-- Nessun JavaScript, nessuna risorsa esterna: lo dice la CSP, lo si verifica nella scheda Network. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'" />
   <meta name="referrer" content="no-referrer" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>MedNagement · l'archivio dello studio dentistico</title>
@@ -95,7 +95,11 @@
             <p>Segni lo stato di ogni dente con un clic: carie, otturazione, devitalizzato, corona, impianto, da estrarre. Anche i denti da latte.</p>
             <p>I denti da trattare compaiono in cima alla scheda, accanto alle <strong class="red">allergie, sempre in rosso</strong>.</p>
           </div>
-          <figure class="shot"><img src="img/odontogramma.png" width="1710" height="1440" loading="lazy" alt="Odontogramma con numerazione FDI: otturazione sul 16, devitalizzato e corona sul 26, carie sul 46, impianto sul 47, 36 mancante." /></figure>
+          <figure class="shot scene">
+            <img class="scene-main" src="img/scena-odontogramma.jpg" width="1400" height="788" loading="lazy" alt="Un dentista alla scrivania dello studio guarda l'odontogramma di un paziente sul monitor." />
+            <img class="scene-inset" src="img/odontogramma.png" width="1710" height="1440" loading="lazy" alt="Odontogramma con numerazione FDI: otturazione sul 16, devitalizzato e corona sul 26, carie sul 46, impianto sul 47, 36 mancante." />
+            <figcaption>Scena illustrativa. Nel riquadro, il programma vero.</figcaption>
+          </figure>
         </article>
 
         <article class="story flip">
@@ -104,7 +108,11 @@
             <p>A tutto schermo su fondo nero, con zoom, negativo, luminosità e contrasto. Apre foto, PDF e i formati di sensori e ortopantomografi: <strong>TIFF e DICOM</strong>.</p>
             <p>Ogni documento ha la sua categoria: panoramica, endorale, consenso, preventivo…</p>
           </div>
-          <figure class="shot"><img src="img/anteprima.jpg" width="1710" height="1440" loading="lazy" alt="Visualizzatore delle radiografie con i comandi di zoom, negativo, luminosità e contrasto, su un'immagine simulata." /><figcaption>Nella demo le radiografie sono immagini simulate.</figcaption></figure>
+          <figure class="shot scene">
+            <img class="scene-main" src="img/scena-radiografie.jpg" width="1400" height="788" loading="lazy" alt="Un dentista mostra a un paziente la panoramica sul monitor, indicando un dente con la penna." />
+            <img class="scene-inset" src="img/anteprima.jpg" width="1710" height="1440" loading="lazy" alt="Visualizzatore delle radiografie con i comandi di zoom, negativo, luminosità e contrasto, su un'immagine simulata." />
+            <figcaption>Scena illustrativa. Nel riquadro, il programma vero; nella demo le radiografie sono immagini simulate.</figcaption>
+          </figure>
         </article>
 
         <article class="story">
@@ -113,7 +121,12 @@
             <p>Inquadri il codice con il telefono e scatti foto una dopo l'altra, fotografi documenti, scrivi la nota della seduta e aggiorni recapiti e anamnesi con il paziente davanti. Tutto arriva subito nella scheda.</p>
             <p>Senza cavi e senza app da installare: passa cifrato sulla Wi-Fi dello studio.</p>
           </div>
-          <figure class="shot"><img src="img/telefono.png" width="1710" height="1440" loading="lazy" alt="Finestra Foto e documenti dal telefono per Rossi Mario, con il codice QR da inquadrare e le istruzioni in tre passi." /></figure>
+          <figure class="shot scene">
+            <video class="scene-main" src="img/scena-telefono.mp4" poster="img/scena-telefono.jpg" width="1280" height="720" autoplay loop muted playsinline preload="metadata" controls aria-label="Alla poltrona l'assistente fotografa il consenso firmato con il telefono e il documento compare nella scheda sul monitor."></video>
+            <img class="scene-still" src="img/scena-telefono.jpg" width="1400" height="788" loading="lazy" alt="Alla poltrona l'assistente fotografa con il telefono il consenso firmato; sul monitor c'è la scheda del paziente." />
+            <img class="scene-inset" src="img/telefono.png" width="1710" height="1440" loading="lazy" alt="Finestra Dal telefono per Rossi Mario, con il codice QR da inquadrare e le istruzioni in tre passi." />
+            <figcaption>Scena illustrativa. Nel riquadro, il programma vero.</figcaption>
+          </figure>
         </article>
 
         <article class="story flip">
@@ -122,7 +135,11 @@
             <p>Nel diario clinico annoti ogni visita con i denti trattati e la data del prossimo richiamo. All'apertura vedi i richiami in arrivo.</p>
             <p>Consenso informato e informativa privacy si stampano già compilati con i dati del paziente.</p>
           </div>
-          <figure class="shot"><img src="img/diario.png" width="1710" height="1440" loading="lazy" alt="Diario clinico di un paziente con le visite, i denti trattati, i documenti collegati e la data del richiamo." /></figure>
+          <figure class="shot scene">
+            <img class="scene-main" src="img/scena-diario.jpg" width="1400" height="788" loading="lazy" alt="La scrivania dello studio a fine giornata, con il diario clinico di un paziente aperto sul monitor." />
+            <img class="scene-inset" src="img/diario.png" width="1710" height="1440" loading="lazy" alt="Diario clinico di un paziente con le visite, i denti trattati, i documenti collegati e la data del richiamo." />
+            <figcaption>Scena illustrativa. Nel riquadro, il programma vero.</figcaption>
+          </figure>
         </article>
 
         <div class="also">
