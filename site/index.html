@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <!-- Nessun JavaScript, nessuna risorsa esterna: lo dice la CSP, lo si verifica nella scheda Network. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; media-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'" />
   <meta name="referrer" content="no-referrer" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>MedNagement · l'archivio dello studio dentistico</title>
@@ -53,7 +53,8 @@
           <p class="fine">La demo si apre nel browser, con pazienti inventati: non installi nulla.</p>
         </div>
         <figure class="shot shot-hero">
-          <img src="img/scheda.png" width="1710" height="1440" alt="Scheda di un paziente: nome, età, allergie in rosso, denti da trattare, ultima visita e le sezioni Panoramica, Odontogramma, Diario clinico e Documenti." />
+          <button type="button" class="zoomable zoom-hero" popovertarget="zoom-scheda" aria-label="Ingrandisci la schermata della scheda del paziente"><img src="img/scheda.png" width="1710" height="1440" alt="Scheda di un paziente: nome, età, allergie in rosso, denti da trattare, ultima visita e le sezioni Panoramica, Odontogramma, Diario clinico e Documenti." /><span class="zoom-hint" aria-hidden="true">Ingrandisci</span></button>
+          <div popover id="zoom-scheda" class="zoom" aria-label="Schermata della scheda del paziente, ingrandita"><button type="button" class="zoom-img" popovertarget="zoom-scheda" popovertargetaction="hide" aria-label="Chiudi l'ingrandimento"><img src="img/scheda.png" width="1710" height="1440" loading="lazy" alt="Scheda di un paziente: nome, età, allergie in rosso, denti da trattare, ultima visita e le sezioni Panoramica, Odontogramma, Diario clinico e Documenti." /></button><button type="button" class="btn zoom-close" popovertarget="zoom-scheda" popovertargetaction="hide">Chiudi</button></div>
         </figure>
       </div>
     </section>
@@ -97,8 +98,8 @@
           </div>
           <figure class="shot scene">
             <img class="scene-main" src="img/scena-odontogramma.jpg" width="1400" height="788" loading="lazy" alt="Un dentista alla scrivania dello studio guarda l'odontogramma di un paziente sul monitor." />
-            <img class="scene-inset" src="img/odontogramma.png" width="1710" height="1440" loading="lazy" alt="Odontogramma con numerazione FDI: otturazione sul 16, devitalizzato e corona sul 26, carie sul 46, impianto sul 47, 36 mancante." />
-            <figcaption>Scena illustrativa. Nel riquadro, il programma vero.</figcaption>
+            <button type="button" class="zoomable scene-inset" popovertarget="zoom-odontogramma" aria-label="Ingrandisci la schermata dell'odontogramma"><img src="img/odontogramma.png" width="1710" height="1440" loading="lazy" alt="Odontogramma con numerazione FDI: otturazione sul 16, devitalizzato e corona sul 26, carie sul 46, impianto sul 47, 36 mancante." /><span class="zoom-hint" aria-hidden="true">Ingrandisci</span></button>
+          <div popover id="zoom-odontogramma" class="zoom" aria-label="Schermata dell'odontogramma, ingrandita"><button type="button" class="zoom-img" popovertarget="zoom-odontogramma" popovertargetaction="hide" aria-label="Chiudi l'ingrandimento"><img src="img/odontogramma.png" width="1710" height="1440" loading="lazy" alt="Odontogramma con numerazione FDI: otturazione sul 16, devitalizzato e corona sul 26, carie sul 46, impianto sul 47, 36 mancante." /></button><button type="button" class="btn zoom-close" popovertarget="zoom-odontogramma" popovertargetaction="hide">Chiudi</button></div>
           </figure>
         </article>
 
@@ -110,7 +111,7 @@
           </div>
           <figure class="shot scene scene-solo">
             <img class="scene-main" src="img/scena-radiografie.jpg" width="1400" height="788" loading="lazy" alt="Un dentista mostra a un paziente la panoramica sul monitor, indicando un dente con la penna." />
-            <figcaption>Scena illustrativa. Nella demo le radiografie sono immagini simulate.</figcaption>
+            <figcaption>Nella demo le radiografie sono immagini simulate.</figcaption>
           </figure>
         </article>
 
@@ -121,10 +122,9 @@
             <p>Senza cavi e senza app da installare: passa cifrato sulla Wi-Fi dello studio.</p>
           </div>
           <figure class="shot scene">
-            <video class="scene-main" src="img/scena-telefono.mp4" poster="img/scena-telefono.jpg" width="1280" height="720" autoplay loop muted playsinline preload="metadata" controls aria-label="Alla poltrona l'assistente fotografa il consenso firmato con il telefono e il documento compare nella scheda sul monitor."></video>
-            <img class="scene-still" src="img/scena-telefono.jpg" width="1400" height="788" loading="lazy" alt="Alla poltrona l'assistente fotografa con il telefono il consenso firmato; sul monitor c'è la scheda del paziente." />
-            <img class="scene-inset" src="img/telefono.png" width="1710" height="1440" loading="lazy" alt="Finestra Dal telefono per Rossi Mario, con il codice QR da inquadrare e le istruzioni in tre passi." />
-            <figcaption>Scena illustrativa. Nel riquadro, il programma vero.</figcaption>
+            <img class="scene-main" src="img/scena-telefono.jpg" width="1400" height="788" loading="lazy" alt="Alla poltrona l'assistente fotografa con il telefono il consenso firmato; sul monitor c'è la scheda del paziente." />
+            <button type="button" class="zoomable scene-inset" popovertarget="zoom-telefono" aria-label="Ingrandisci la schermata Dal telefono"><img src="img/telefono.png" width="1710" height="1440" loading="lazy" alt="Finestra Dal telefono per Rossi Mario, con il codice QR da inquadrare e le istruzioni in tre passi." /><span class="zoom-hint" aria-hidden="true">Ingrandisci</span></button>
+          <div popover id="zoom-telefono" class="zoom" aria-label="Schermata Dal telefono, ingrandita"><button type="button" class="zoom-img" popovertarget="zoom-telefono" popovertargetaction="hide" aria-label="Chiudi l'ingrandimento"><img src="img/telefono.png" width="1710" height="1440" loading="lazy" alt="Finestra Dal telefono per Rossi Mario, con il codice QR da inquadrare e le istruzioni in tre passi." /></button><button type="button" class="btn zoom-close" popovertarget="zoom-telefono" popovertargetaction="hide">Chiudi</button></div>
           </figure>
         </article>
 
@@ -136,8 +136,8 @@
           </div>
           <figure class="shot scene">
             <img class="scene-main" src="img/scena-diario.jpg" width="1400" height="788" loading="lazy" alt="La scrivania dello studio a fine giornata, con il diario clinico di un paziente aperto sul monitor." />
-            <img class="scene-inset" src="img/diario.png" width="1710" height="1440" loading="lazy" alt="Diario clinico di un paziente con le visite, i denti trattati, i documenti collegati e la data del richiamo." />
-            <figcaption>Scena illustrativa. Nel riquadro, il programma vero.</figcaption>
+            <button type="button" class="zoomable scene-inset" popovertarget="zoom-diario" aria-label="Ingrandisci la schermata del diario clinico"><img src="img/diario.png" width="1710" height="1440" loading="lazy" alt="Diario clinico di un paziente con le visite, i denti trattati, i documenti collegati e la data del richiamo." /><span class="zoom-hint" aria-hidden="true">Ingrandisci</span></button>
+          <div popover id="zoom-diario" class="zoom" aria-label="Schermata del diario clinico, ingrandita"><button type="button" class="zoom-img" popovertarget="zoom-diario" popovertargetaction="hide" aria-label="Chiudi l'ingrandimento"><img src="img/diario.png" width="1710" height="1440" loading="lazy" alt="Diario clinico di un paziente con le visite, i denti trattati, i documenti collegati e la data del richiamo." /></button><button type="button" class="btn zoom-close" popovertarget="zoom-diario" popovertargetaction="hide">Chiudi</button></div>
           </figure>
         </article>
 
