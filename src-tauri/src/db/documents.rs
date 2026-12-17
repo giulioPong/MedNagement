@@ -196,6 +196,11 @@ impl Db {
                 false => report.skipped += 1,
             }
         }
+        if report.documents + report.patients > 0 {
+            // le pagine azzerate da `secure_delete` non devono restare come copie vecchie nel
+            // `-wal`; non riuscirci non annulla l'eliminazione (lo completa la chiusura)
+            let _ = self.checkpoint_truncate();
+        }
         Ok(report)
     }
 

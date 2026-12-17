@@ -67,7 +67,10 @@ jobs:
       - run: npm ci
       # tauri::generate_context! vuole la cartella dist anche per compilare i test
       - run: npm run build
-      - uses: dtolnay/rust-toolchain@stable
+      # la versione di src-tauri/rust-toolchain.toml
+      - name: Toolchain Rust fissata
+        working-directory: src-tauri
+        run: rustup toolchain install
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
@@ -83,6 +86,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+      - name: Toolchain Rust fissata
+        working-directory: src-tauri
+        run: rustup toolchain install
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-audit
@@ -90,3 +96,26 @@ jobs:
       - name: cargo audit
         working-directory: src-tauri
         run: cargo audit
+
+  fuzz:
+    # Il parser HTTP del server "Dal telefono" è l'unico codice raggiungibile dalla rete senza
+    # credenziali: un minuto di libFuzzer a ogni controllo. Il crate di fuzz è piccolo (non
+    # compila Tauri né SQLCipher), quindi basta Linux con la nightly.
+    name: Fuzz (parser HTTP del telefono, 60 s)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@nightly
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-fuzz
+      - name: cargo fuzz run http
+        working-directory: src-tauri/fuzz
+        run: cargo +nightly fuzz run http -- -max_total_time=60
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: fuzz-crash
+          path: src-tauri/fuzz/artifacts/
+          retention-days: 7

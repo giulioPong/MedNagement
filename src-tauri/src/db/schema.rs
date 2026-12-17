@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) const MIGRATIONS: &[&str] =
-    &[MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4, MIGRATION_V5, MIGRATION_V6, MIGRATION_V7, MIGRATION_V8, MIGRATION_V9, MIGRATION_V10, MIGRATION_V11];
+    &[MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4, MIGRATION_V5, MIGRATION_V6, MIGRATION_V7, MIGRATION_V8, MIGRATION_V9, MIGRATION_V10, MIGRATION_V11, MIGRATION_V12];
 
 /// MIGRATION_V1 è congelata: il test `migration_v1_congelata` fallisce se cambia. Un DB già
 /// creato non la rieseguirebbe, quindi ogni modifica allo schema va in una MIGRATION_V2.
@@ -379,4 +379,20 @@ ALTER TABLE patients ADD COLUMN guardian_fiscal_code TEXT CHECK (
     guardian_fiscal_code IS NULL OR (length(guardian_fiscal_code) = 16 AND guardian_fiscal_code NOT GLOB '*[^0-9A-Z]*'));
 ALTER TABLE patients ADD COLUMN guardian_phone TEXT CHECK (guardian_phone IS NULL OR length(guardian_phone) <= 30);
 ALTER TABLE patients ADD COLUMN guardian_email TEXT CHECK (guardian_email IS NULL OR length(guardian_email) <= 254);
+"#;
+
+/// V12: eliminazione definitiva senza residui e ordinamento per nome su indice.
+/// - `secure-delete` di FTS5 toglie davvero i termini dall'indice di ricerca quando una scheda
+///   viene eliminata, invece di aggiungere un segno di cancellazione che lascia i trigrammi di
+///   nome e codice fiscale nei segmenti vecchi fino alla prossima fusione. È un'impostazione
+///   salvata nell'indice; `rebuild` lo ricostruisce dalla tabella `patients` e porta via i
+///   residui delle eliminazioni già fatte.
+/// - L'elenco ordinato per nome (`PatientSort::Name`) usa `COLLATE NOCASE`: con un indice
+///   uguale (preceduto da `deleted_at`, che l'elenco filtra con `IS NULL`) niente ordinamento
+///   di tutta la tabella a ogni pagina.
+pub(super) const MIGRATION_V12: &str = r#"
+INSERT INTO patients_fts(patients_fts, rank) VALUES ('secure-delete', 1);
+INSERT INTO patients_fts(patients_fts) VALUES ('rebuild');
+CREATE INDEX idx_patients_name_nocase ON patients(
+    deleted_at, last_name COLLATE NOCASE, first_name COLLATE NOCASE, id);
 "#;

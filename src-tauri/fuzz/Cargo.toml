@@ -1,0 +1,28 @@
+# Fuzzing con cargo-fuzz (libFuzzer, serve la nightly):
+#   cargo install cargo-fuzz
+#   cd src-tauri/fuzz && cargo +nightly fuzz run http -- -max_total_time=60
+# Crate separato e piccolo: il bersaglio include direttamente `src/phone/http.rs` (solo la
+# libreria standard), senza compilare Tauri e SQLCipher.
+
+[package]
+name = "mednagement-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+
+# non fa parte del pacchetto dell'app
+[workspace]
+members = ["."]
+
+[[bin]]
+name = "http"
+path = "fuzz_targets/http.rs"
+test = false
+doc = false
+bench = false

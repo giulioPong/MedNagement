@@ -85,3 +85,5 @@ opt-level = 3
 
 [dev-dependencies]
 dicom-core = "0.10"
+# test della cancellazione sicura: decifra le pagine di SQLCipher per cercarvi i dati eliminati
+aes = "0.8"
