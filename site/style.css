@@ -193,6 +193,24 @@ section { padding: 96px 0; }
   .story .scene.scene-solo figcaption { max-width: none; }
 }
 
+/* ── Semplicità ── */
+.menu-shot { margin: 40px 0 0; }
+.menu-shot img {
+  display: block; width: 100%; height: auto;
+  border: 1px solid var(--border-subtle); border-radius: 12px;
+  box-shadow: var(--shadow-card), 0 12px 32px rgba(20, 24, 38, 0.08);
+}
+.menu-shot figcaption { color: var(--text-muted); font-size: 0.88rem; margin-top: 10px; }
+/* Sul telefono la barra intera sarebbe illeggibile: la si mostra più alta, dal lato delle voci */
+@media (max-width: 600px) { .menu-shot img { height: 40px; object-fit: cover; object-position: left center; } }
+.four { display: grid; gap: 18px; grid-template-columns: repeat(4, 1fr); margin-top: 32px; }
+@media (max-width: 1060px) { .four { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 600px) { .four { grid-template-columns: 1fr; } }
+.four .card h3 { font-size: 1.1rem; }
+.four kbd { color: var(--text-primary); }
+.simple-note { margin: 32px 0 0; color: var(--text-secondary); font-size: 1.08rem; }
+.simple-note strong { color: var(--text-primary); }
+
 /* ── Funzioni ── */
 .story { display: grid; grid-template-columns: 0.9fr 1.1fr; gap: 56px; align-items: center; margin-top: 88px; }
 .story.flip .story-text { order: 2; }
@@ -327,13 +345,13 @@ footer { padding: 40px 0 48px; border-top: 1px solid var(--border-subtle); backg
 
     /* Titoli di sezione, riquadri, elenchi */
     section:not(.hero) .wrap > :is(.eyebrow, h2, .sub),
-    .three > *, .two-col > li, .also, .try-card {
+    .three > *, .four > *, .menu-shot, .simple-note, .two-col > li, .also, .try-card {
       animation: reveal linear backwards;
       animation-timeline: view();
       animation-range: entry 0% entry 80%;
     }
     /* I riquadri affiancati entrano uno dopo l'altro */
-    .three > :nth-child(2), .two-col > li:nth-child(even), .try-card + .try-card { animation-range: entry 10% entry 95%; }
+    .three > :nth-child(2), .four > :nth-child(even), .two-col > li:nth-child(even), .try-card + .try-card { animation-range: entry 10% entry 95%; }
     .three > :nth-child(3) { animation-range: entry 20% cover 30%; }
 
     /* Le funzioni: testo da un lato, schermata che sale */
