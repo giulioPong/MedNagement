@@ -32,8 +32,8 @@ pub enum FontScale {
 #[ts(export)]
 #[serde(rename_all = "lowercase")]
 pub enum Theme {
-    #[default]
     Dark,
+    #[default]
     Light,
 }
 
@@ -57,7 +57,7 @@ pub struct Preferences {
     pub font_scale: FontScale,
     /// Controllo degli aggiornamenti all'avvio (una richiesta a GitHub, senza dati dello studio).
     pub check_updates_on_start: bool,
-    /// Sfondo scuro (di serie) o chiaro.
+    /// Sfondo chiaro (di serie) o scuro.
     pub theme: Theme,
     /// Nome dello studio, mostrato nella schermata iniziale e in alto. Vuoto = solo "MedNagement".
     pub studio_name: String,
@@ -74,7 +74,7 @@ pub struct Preferences {
 
 impl Default for Preferences {
     fn default() -> Self {
-        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal, check_updates_on_start: true, theme: Theme::Dark, studio_name: String::new(), patient_tab: PatientTab::Overview, lock_on_session_events: true, animations: true, phone_idle_minutes: DEFAULT_PHONE_IDLE_MINUTES }
+        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal, check_updates_on_start: true, theme: Theme::Light, studio_name: String::new(), patient_tab: PatientTab::Overview, lock_on_session_events: true, animations: true, phone_idle_minutes: DEFAULT_PHONE_IDLE_MINUTES }
     }
 }
 

@@ -104,6 +104,15 @@ export function usePatientActions(id: string, opts: { studio: string; onDeleted:
     }
   }, [id]);
 
+  /** Dati della scheda cambiati altrove (dal telefono: nome, recapiti, anamnesi, visite). */
+  const reloadPatient = useCallback(async () => {
+    try {
+      setPatient(await api.getPatient(id));
+    } catch (e) {
+      setFeedback({ tone: "danger", text: errorMessage(e) });
+    }
+  }, [id]);
+
   /** "Riprova" dopo un caricamento non riuscito: di nuovo lo stato di caricamento, poi i dati. */
   const retryLoad = useCallback(() => {
     setLoadError(null);
@@ -318,6 +327,7 @@ export function usePatientActions(id: string, opts: { studio: string; onDeleted:
     trashDocument,
     afterUpload,
     reloadDocs,
+    reloadPatient,
     deletePatient,
     restorePatient,
   };

@@ -2,7 +2,8 @@
 // (`#k=...`), che il browser non manda al server. Foto e documenti fotografati vengono
 // ridimensionati in JPEG (questo toglie anche i dati nascosti, come la posizione), gli altri
 // file partono così come sono. Ogni invio è cifrato con nacl.secretbox: tipo (`Kind` in Rust),
-// lunghezza del nome, nome scelto qui e file.
+// lunghezza del nome, nome scelto qui e file. Nota di seduta, dati del paziente e anamnesi
+// passano da `/scheda` come JSON cifrato, e la risposta (i dati attuali) torna cifrata.
 "use strict";
 (function () {
   var MAX_SIDE = 3500;
@@ -30,10 +31,6 @@
     [$("pick"), PHOTO],
     [$("file"), FILE],
   ];
-  var inputs = sources.map(function (s) {
-    return s[0];
-  });
-  var controls = Array.prototype.slice.call(document.querySelectorAll(".button"));
 
   function setStatus(text, bad) {
     statusLine.textContent = text;
@@ -42,12 +39,12 @@
 
   /** Fine del collegamento: niente più invii da questa pagina. */
   function disable(text, bad) {
-    controls.forEach(function (b) {
+    ended = true;
+    Array.prototype.forEach.call(document.querySelectorAll(".button"), function (b) {
       b.classList.add("off");
-      if (b.tagName === "BUTTON") b.disabled = true;
     });
-    inputs.forEach(function (i) {
-      i.disabled = true;
+    Array.prototype.forEach.call(document.querySelectorAll("button, input, textarea"), function (el) {
+      if (!el.closest(".tabs")) el.disabled = true;
     });
     confirmBox.hidden = true;
     queue = [];
@@ -75,6 +72,64 @@
   if (who) $("who").textContent = who;
   // il token del QR è già stato usato: la sessione ora è nel cookie
   if (location.search) history.replaceState(null, "", "/" + location.hash);
+
+  // ───── sezioni ─────
+
+  var tabs = ["files", "note", "card"];
+
+  function showTab(name) {
+    tabs.forEach(function (t) {
+      $(t).hidden = t !== name;
+      $("tab-" + t).setAttribute("aria-selected", t === name ? "true" : "false");
+    });
+    setStatus("", false);
+    if (name === "card") loadCard();
+  }
+
+  tabs.forEach(function (t) {
+    $("tab-" + t).addEventListener("click", function () {
+      showTab(t);
+    });
+  });
+
+  // ───── cifratura ─────
+
+  /** `nonce || secretbox(plain)`; azzera `plain`. */
+  function seal(plain) {
+    var nonce = nacl.randomBytes(24);
+    var box = nacl.secretbox(plain, nonce, key);
+    plain.fill(0);
+    var out = new Uint8Array(nonce.length + box.length);
+    out.set(nonce, 0);
+    out.set(box, nonce.length);
+    return out;
+  }
+
+  /** Apre `nonce || secretbox(JSON)` arrivato dal computer; `null` se non è autentico. */
+  function openReply(bytes) {
+    if (bytes.length < 24 + 16) return null;
+    var plain = nacl.secretbox.open(bytes.subarray(24), bytes.subarray(0, 24), key);
+    if (!plain) return null;
+    try {
+      return JSON.parse(new TextDecoder().decode(plain));
+    } catch (e) {
+      return null;
+    } finally {
+      plain.fill(0);
+    }
+  }
+
+  function post(path, body) {
+    return fetch(path, {
+      method: "POST",
+      body: body,
+      credentials: "same-origin",
+      cache: "no-store",
+      headers: { "Content-Type": "application/octet-stream" },
+    });
+  }
+
+  // ───── foto e file ─────
 
   function viaImg(file) {
     return new Promise(function (resolve, reject) {
@@ -120,17 +175,6 @@
     return new Uint8Array(await blob.arrayBuffer());
   }
 
-  /** `nonce || secretbox(plain)`; azzera `plain`. */
-  function seal(plain) {
-    var nonce = nacl.randomBytes(24);
-    var box = nacl.secretbox(plain, nonce, key);
-    plain.fill(0);
-    var out = new Uint8Array(nonce.length + box.length);
-    out.set(nonce, 0);
-    out.set(box, nonce.length);
-    return out;
-  }
-
   /** Nome in UTF-8, al massimo 255 byte (un byte ne dice la lunghezza). */
   function nameBytes(name) {
     var enc = new TextEncoder();
@@ -168,44 +212,100 @@
     return [name.slice(0, dot), name.slice(dot)];
   }
 
-  // ───── scelta del nome ─────
+  // ───── scelta del nome, con più scatti di fila ─────
 
+  /** File in attesa di conferma: `{ files: [{ file, url }], kind, camera }`. */
   var pending = null;
 
-  function ask(files, kind) {
-    pending = { files: files, kind: kind };
-    var one = files.length === 1;
-    var ext = kind === FILE ? (one ? splitName(files[0].name || "")[1] : "") : ".jpg";
+  function ask(files, kind, camera) {
+    pending = { files: [], kind: kind, camera: camera };
+    nameInput.value = kind === FILE && files.length === 1 ? splitName(files[0].name || "")[0].slice(0, MAX_NAME) : "";
+    addPending(files);
+    choose.hidden = true;
+    confirmBox.hidden = false;
+    if (!camera) nameInput.focus();
+  }
+
+  function addPending(files) {
+    files.forEach(function (f) {
+      var url = pending.kind !== FILE && /^image\//.test(f.type || "") ? URL.createObjectURL(f) : null;
+      pending.files.push({ file: f, url: url });
+    });
+    renderPending();
+  }
+
+  function renderPending() {
+    var kind = pending.kind;
+    var n = pending.files.length;
+    var one = n === 1;
+    var ext = kind === FILE ? (one ? splitName(pending.files[0].file.name || "")[1] : "") : ".jpg";
     $("ext").textContent = ext;
     $("ext").hidden = !ext;
-    nameInput.value = kind === FILE && one ? splitName(files[0].name || "")[0].slice(0, MAX_NAME) : "";
     if (kind === FILE) {
-      $("confirm-what").textContent = one ? files[0].name || "1 file" : files.length + " file";
+      $("confirm-what").textContent = one ? pending.files[0].file.name || "1 file" : n + " file";
       nameInput.placeholder = one ? "Nome del file" : "Facoltativo";
       $("name-hint").textContent = one ? "" : "Se lo lasci vuoto, i file tengono i loro nomi.";
     } else {
-      $("confirm-what").textContent = one ? (kind === PAPER ? "Documento fotografato" : "Foto") : files.length + " " + (kind === PAPER ? "documenti" : "foto");
+      var paper = kind === PAPER;
+      $("confirm-what").textContent = one ? (paper ? "Documento fotografato" : "Foto") : n + " " + (paper ? "documenti" : "foto");
       nameInput.placeholder = "Facoltativo";
-      $("name-hint").textContent = 'Se lo lasci vuoto: "' + (kind === PAPER ? "Documento" : "Foto") + ' dal telefono" con data e ora.';
+      $("name-hint").textContent = 'Se lo lasci vuoto: "' + (paper ? "Documento" : "Foto") + ' dal telefono" con data e ora.';
     }
     $("confirm-many").hidden = one;
-    var preview = $("preview");
-    if (preview.src) URL.revokeObjectURL(preview.src);
-    preview.removeAttribute("src");
-    preview.hidden = true;
-    if (one && /^image\//.test(files[0].type || "")) {
-      preview.src = URL.createObjectURL(files[0]);
-      preview.hidden = false;
-    }
-    choose.hidden = true;
-    confirmBox.hidden = false;
-    nameInput.focus();
+    // altri scatti con la fotocamera, o altri file dalla stessa fonte
+    var more = $("more");
+    more.multiple = !pending.camera;
+    more.accept = kind === FILE ? "" : "image/*";
+    if (pending.camera) more.setAttribute("capture", "environment");
+    else more.removeAttribute("capture");
+    $("more-label").textContent = pending.camera
+      ? kind === PAPER
+        ? "Fotografa un'altra pagina"
+        : "Scatta un'altra"
+      : kind === FILE
+        ? "Aggiungi altri file"
+        : "Aggiungi altre foto";
+    $("send").textContent = one ? "Invia" : "Invia tutti (" + n + ")";
+
+    var list = $("thumbs");
+    list.textContent = "";
+    pending.files.forEach(function (p, i) {
+      var li = document.createElement("li");
+      if (p.url) {
+        var img = document.createElement("img");
+        img.src = p.url;
+        img.alt = (kind === PAPER ? "Documento " : "Foto ") + (i + 1);
+        li.appendChild(img);
+      } else {
+        li.className = "file";
+        li.textContent = p.file.name || "File " + (i + 1);
+      }
+      var x = document.createElement("button");
+      x.type = "button";
+      x.textContent = "✕";
+      x.setAttribute("aria-label", "Togli " + (p.url ? (kind === PAPER ? "il documento " : "la foto ") + (i + 1) : p.file.name || "il file"));
+      x.addEventListener("click", function () {
+        removePending(i);
+      });
+      li.appendChild(x);
+      list.appendChild(li);
+    });
+  }
+
+  function removePending(i) {
+    var gone = pending.files.splice(i, 1)[0];
+    if (gone && gone.url) URL.revokeObjectURL(gone.url);
+    if (pending.files.length === 0) closeAsk();
+    else renderPending();
   }
 
   function closeAsk() {
-    var preview = $("preview");
-    if (preview.src) URL.revokeObjectURL(preview.src);
-    preview.removeAttribute("src");
+    if (pending) {
+      pending.files.forEach(function (p) {
+        if (p.url) URL.revokeObjectURL(p.url);
+      });
+    }
+    $("thumbs").textContent = "";
     pending = null;
     confirmBox.hidden = true;
     choose.hidden = false;
@@ -213,7 +313,9 @@
 
   function confirmSend() {
     if (!pending) return;
-    var files = pending.files;
+    var files = pending.files.map(function (p) {
+      return p.file;
+    });
     var kind = pending.kind;
     var typed = nameInput.value.replace(/\s+/g, " ").trim().slice(0, MAX_NAME);
     files.forEach(function (f, i) {
@@ -239,7 +341,7 @@
     }
   });
 
-  // ───── invio ─────
+  // ───── invio dei file ─────
 
   var count = 0;
 
@@ -269,13 +371,7 @@
     row.textContent = label + ": invio…";
     var res;
     try {
-      res = await fetch("/file", {
-        method: "POST",
-        body: packItem(item.kind, item.name, data),
-        credentials: "same-origin",
-        cache: "no-store",
-        headers: { "Content-Type": "application/octet-stream" },
-      });
+      res = await post("/file", packItem(item.kind, item.name, data));
     } catch (e) {
       row.className = "bad";
       row.textContent = label + ": non inviato.";
@@ -307,27 +403,179 @@
     input.addEventListener("change", function () {
       var files = Array.prototype.slice.call(input.files || []);
       input.value = "";
-      if (files.length > 0) ask(files, source[1]);
+      if (files.length > 0) ask(files, source[1], input.hasAttribute("capture"));
     });
+  });
+  $("more").addEventListener("change", function () {
+    var files = Array.prototype.slice.call($("more").files || []);
+    $("more").value = "";
+    if (files.length > 0 && pending) addPending(files);
+  });
+
+  // ───── nota di seduta, dati e anamnesi ─────
+
+  var saving = false;
+
+  /** Richiesta cifrata per la scheda; i dati aggiornati, oppure `null` (messaggio già a schermo). */
+  async function record(request, button) {
+    if (saving || ended) return null;
+    saving = true;
+    if (button) button.disabled = true;
+    try {
+      var res;
+      try {
+        res = await post("/scheda", seal(new TextEncoder().encode(JSON.stringify(request))));
+      } catch (e) {
+        disable("Il computer non risponde: il collegamento è stato chiuso, oppure il telefono non è sulla rete Wi-Fi dello studio.");
+        return null;
+      }
+      if (!res.ok) {
+        var message = await res.text();
+        if (res.status === 403 || res.status === 423) disable(message);
+        else setStatus(message, true);
+        return null;
+      }
+      var card = openReply(new Uint8Array(await res.arrayBuffer()));
+      if (!card) {
+        setStatus("Risposta del computer non valida: riprova.", true);
+        return null;
+      }
+      return card;
+    } finally {
+      saving = false;
+      if (button && !ended) button.disabled = false;
+    }
+  }
+
+  function today() {
+    var d = new Date();
+    var pad = function (n) {
+      return (n < 10 ? "0" : "") + n;
+    };
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  }
+  $("note-date").value = today();
+  $("note-date").max = today();
+
+  $("note-send").addEventListener("click", async function () {
+    var reason = $("note-reason").value.trim();
+    var body = $("note-body").value.trim();
+    if (!reason && !body) {
+      setStatus("Scrivi il motivo o l'appunto.", true);
+      return;
+    }
+    setStatus("Salvataggio…", false);
+    var card = await record(
+      {
+        op: "note",
+        visitDate: $("note-date").value || today(),
+        reason: reason,
+        body: body,
+        nextVisitDate: $("note-next").value || null,
+      },
+      $("note-send"),
+    );
+    if (!card) return;
+    $("note-reason").value = "";
+    $("note-body").value = "";
+    $("note-next").value = "";
+    setStatus("Nota salvata nel diario.", false);
+    var row = addRow("Nota" + (reason ? ": " + reason : ""));
+    row.className = "ok";
+    row.textContent = "Nota" + (reason ? " (" + reason + ")" : "") + ": salvata nel diario.";
+  });
+
+  /** Campi dei due moduli della scheda, con il nome nel JSON. */
+  var CONTACTS = [
+    ["c-last", "lastName"],
+    ["c-first", "firstName"],
+    ["c-phone", "phone"],
+    ["c-email", "email"],
+    ["c-address", "address"],
+  ];
+  var ANAMNESIS = [
+    ["a-allergies", "allergies"],
+    ["a-conditions", "conditions"],
+    ["a-medications", "medications"],
+    ["a-notes", "clinicalNotes"],
+  ];
+  /** Ultimi dati arrivati dal computer: per sapere se c'è qualcosa da salvare. */
+  var saved = null;
+  var cardLoaded = false;
+
+  function fill(fields, card) {
+    fields.forEach(function (f) {
+      $(f[0]).value = card[f[1]] || "";
+      saved[f[1]] = card[f[1]] || "";
+    });
+  }
+
+  function values(fields) {
+    var out = {};
+    fields.forEach(function (f) {
+      out[f[1]] = $(f[0]).value.trim();
+    });
+    return out;
+  }
+
+  function unchanged(fields, v) {
+    return fields.every(function (f) {
+      return v[f[1]] === (saved[f[1]] || "").trim();
+    });
+  }
+
+  async function loadCard() {
+    if (cardLoaded || ended) return;
+    $("card-wait").textContent = "Caricamento dei dati…";
+    var card = await record({ op: "read" });
+    if (!card) {
+      $("card-wait").textContent = "Dati non disponibili. Riapri questa sezione per riprovare.";
+      return;
+    }
+    saved = {};
+    fill(CONTACTS, card);
+    fill(ANAMNESIS, card);
+    cardLoaded = true;
+    $("card-wait").hidden = true;
+    $("card-forms").hidden = false;
+  }
+
+  async function saveForm(op, fields, button, done) {
+    var v = values(fields);
+    if (unchanged(fields, v)) {
+      setStatus("Nessuna modifica da salvare.", false);
+      return;
+    }
+    v.op = op;
+    setStatus("Salvataggio…", false);
+    var card = await record(v, button);
+    if (!card) return;
+    fill(fields, card);
+    setStatus(done, false);
+  }
+
+  $("contacts-send").addEventListener("click", function () {
+    if (!$("c-last").value.trim() || !$("c-first").value.trim()) {
+      setStatus("Cognome e nome non possono restare vuoti.", true);
+      return;
+    }
+    saveForm("contacts", CONTACTS, $("contacts-send"), "Dati del paziente salvati.");
+  });
+  $("anamnesis-send").addEventListener("click", function () {
+    saveForm("anamnesis", ANAMNESIS, $("anamnesis-send"), "Anamnesi salvata.");
   });
 
   // ───── fine ─────
 
   async function finish(lock) {
-    if (busy || queue.length > 0) {
+    if (busy || queue.length > 0 || saving) {
       setStatus("Aspetta che finiscano gli invii, poi disconnetti.", true);
       return;
     }
     if (lock && !window.confirm("Bloccare l'archivio sul computer? Per riaprirlo servirà la password.")) return;
     var res;
     try {
-      res = await fetch("/fine", {
-        method: "POST",
-        body: seal(new Uint8Array([lock ? 1 : 0])),
-        credentials: "same-origin",
-        cache: "no-store",
-        headers: { "Content-Type": "application/octet-stream" },
-      });
+      res = await post("/fine", seal(new Uint8Array([lock ? 1 : 0])));
     } catch (e) {
       disable("Il computer non risponde: il collegamento è già chiuso.");
       return;
@@ -338,7 +586,6 @@
       else setStatus(message, true);
       return;
     }
-    ended = true;
     disable(
       lock ? "Disconnesso e archivio bloccato sul computer. Puoi chiudere questa pagina." : "Disconnesso. Puoi chiudere questa pagina.",
       false,

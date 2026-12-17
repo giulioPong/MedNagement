@@ -72,8 +72,8 @@ try {
   await shot("anteprima", { jpeg: true });
 
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Dal telefono" }).click();
-  await page.getByRole("heading", { name: /^Foto e documenti dal telefono/ }).waitFor();
+  await page.getByRole("button", { name: "Dal telefono" }).first().click();
+  await page.getByRole("heading", { name: /^Dal telefono per/ }).waitFor();
   await shot("telefono");
 
   await browser.close();

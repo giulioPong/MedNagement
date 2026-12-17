@@ -18,17 +18,20 @@ afterEach(() => {
 
 function renderDialog() {
   const onReceived = vi.fn();
+  const onUpdated = vi.fn();
   const onClose = vi.fn();
-  const r = render(<PhoneDialog patientId="p1" patientName="Rossi Mario" onReceived={onReceived} onClose={onClose} />);
-  const dialog = screen.getByRole("dialog", { name: "Foto e documenti dal telefono per Rossi Mario" });
-  return { ...r, dialog, onReceived, onClose, user: userEvent.setup({ advanceTimers: vi.advanceTimersByTime }) };
+  const r = render(
+    <PhoneDialog patientId="p1" patientName="Rossi Mario" onReceived={onReceived} onUpdated={onUpdated} onClose={onClose} />,
+  );
+  const dialog = screen.getByRole("dialog", { name: "Dal telefono per Rossi Mario" });
+  return { ...r, dialog, onReceived, onUpdated, onClose, user: userEvent.setup({ advanceTimers: vi.advanceTimersByTime }) };
 }
 
 describe("PhoneDialog", () => {
   it("mostra il codice, poi il telefono collegato e i file ricevuti; chiudendo si scollega", async () => {
     await api.unlock(PASSWORD).catch(() => {});
     const stop = vi.spyOn(api, "phoneStop");
-    const { dialog, onReceived, onClose, user, unmount } = renderDialog();
+    const { dialog, onReceived, onUpdated, onClose, user, unmount } = renderDialog();
 
     expect(await within(dialog).findByRole("img", { name: /Codice da inquadrare/ })).toBeTruthy();
     expect(within(dialog).getByText(/Il codice vale 2 minuti/)).toBeTruthy();
@@ -40,7 +43,14 @@ describe("PhoneDialog", () => {
     expect(onReceived).not.toHaveBeenCalled();
 
     await act(() => vi.advanceTimersByTimeAsync(2600));
-    expect(within(dialog).getByText(/1 file ricevuto e salvato nella scheda/)).toBeTruthy();
+    expect(within(dialog).getByText("Salvati nella scheda: 1 file.")).toBeTruthy();
+    expect(onReceived).toHaveBeenCalledTimes(1);
+    expect(onUpdated).not.toHaveBeenCalled();
+
+    // una nota scritta sul telefono: la scheda si ricarica
+    await act(() => vi.advanceTimersByTimeAsync(2100));
+    expect(within(dialog).getByText("Salvati nella scheda: 1 file e 1 nota o modifica alla scheda.")).toBeTruthy();
+    expect(onUpdated).toHaveBeenCalledTimes(1);
     expect(onReceived).toHaveBeenCalledTimes(1);
 
     await user.click(within(dialog).getByRole("button", { name: "Disconnetti" }));

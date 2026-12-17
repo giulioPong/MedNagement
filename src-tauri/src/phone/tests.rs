@@ -60,6 +60,8 @@ struct Test {
     changes: Arc<Mutex<Vec<Snapshot>>>,
     /// Il telefono ha chiesto di bloccare l'archivio.
     locked: Arc<AtomicBool>,
+    /// Richieste per la scheda arrivate (JSON decifrato).
+    records: Arc<Mutex<Vec<String>>>,
 }
 
 /// Categoria finta, come la sceglierebbe l'archivio.
@@ -78,8 +80,20 @@ fn start(limits: Limits) -> Test {
     let fail_save = Arc::new(Mutex::new(None));
     let changes = Arc::new(Mutex::new(Vec::new()));
     let locked = Arc::new(AtomicBool::new(false));
+    let records = Arc::new(Mutex::new(Vec::new()));
     let (s, a, f, c, l) = (saved.clone(), alive.clone(), fail_save.clone(), changes.clone(), locked.clone());
+    let (r, rf) = (records.clone(), fail_save.clone());
     let hooks = Hooks {
+        // finta scheda: "leggi" non cambia nulla, il resto sì; risponde con la richiesta
+        record: Box::new(move |json| {
+            if let Some(e) = guard(&rf).take() {
+                return Err(e);
+            }
+            let text = String::from_utf8(json.to_vec()).unwrap();
+            let changed = !text.contains("\"read\"");
+            guard(&r).push(text.clone());
+            Ok(RecordReply { json: Zeroizing::new(format!("{{\"echo\":{text}}}").into_bytes()), changed })
+        }),
         save: Box::new(move |item| match guard(&f).take() {
             Some(e) => Err(e),
             None => {
@@ -92,7 +106,7 @@ fn start(limits: Limits) -> Test {
         on_change: Box::new(move |snap| guard(&c).push(snap)),
     };
     let link = bridge.start("paziente-1", Ipv4Addr::LOCALHOST, "Rossi Mario", limits, hooks).unwrap();
-    Test { bridge, link, saved, alive, fail_save, changes, locked }
+    Test { bridge, link, saved, alive, fail_save, changes, locked, records }
 }
 
 fn quick() -> Limits {
@@ -112,9 +126,12 @@ impl Test {
         send(&self.link.address, format!("GET {target} HTTP/1.1\r\nHost: {}\r\n{c}\r\n", self.link.address).as_bytes())
     }
     fn post(&self, cookie: Option<&str>, body: &[u8]) -> Resp {
+        self.post_to("/file", cookie, body)
+    }
+    fn post_to(&self, path: &str, cookie: Option<&str>, body: &[u8]) -> Resp {
         let c = cookie.map(|c| format!("Cookie: s={c}\r\n")).unwrap_or_default();
-        let mut req =
-            format!("POST /file HTTP/1.1\r\nHost: {}\r\n{c}Content-Length: {}\r\n\r\n", self.link.address, body.len()).into_bytes();
+        let mut req = format!("POST {path} HTTP/1.1\r\nHost: {}\r\n{c}Content-Length: {}\r\n\r\n", self.link.address, body.len())
+            .into_bytes();
         req.extend_from_slice(body);
         send(&self.link.address, &req)
     }
@@ -207,7 +224,7 @@ fn abbinamento_una_volta_poi_foto_cifrate() {
     assert_eq!(t.get("/nacl.js", None).status, 200);
 
     let cookie = t.pair();
-    assert_eq!(t.bridge.snapshot().unwrap(), ("paziente-1".to_string(), Snapshot { session: 1, paired: true, received: 0, ended: None }));
+    assert_eq!(t.bridge.snapshot().unwrap(), ("paziente-1".to_string(), Snapshot { session: 1, paired: true, received: 0, updates: 0, ended: None }));
     // il token del QR è consumato: chi l'ha fotografato non entra
     assert_eq!(t.get(&format!("/?t={}", t.token()), None).status, 403);
     // il telefono abbinato ricarica la pagina con il cookie
@@ -369,12 +386,61 @@ fn disconnetti_dal_telefono_con_o_senza_blocco() {
     assert!(t.locked.load(Ordering::SeqCst));
 }
 
+/// Apre una risposta cifrata del server: `nonce || secretbox(JSON)`.
+fn open_reply(key: &[u8; 32], body: &[u8]) -> String {
+    let (nonce, sealed) = body.split_at(NONCE_LEN);
+    let plain = XSalsa20Poly1305::new(Key::from_slice(key)).decrypt(Nonce::from_slice(nonce), sealed).unwrap();
+    String::from_utf8(plain).unwrap()
+}
+
+#[test]
+fn scheda_dal_telefono_con_risposta_cifrata() {
+    let t = start(quick());
+    let cookie = t.pair();
+    let key = t.key();
+    let read = br#"{"op":"read"}"#;
+
+    // lettura: risposta cifrata con la chiave del QR, nessuna modifica contata
+    let r = t.post_to("/scheda", Some(&cookie), &seal(&key, [1; 24], read));
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(r.header("content-type").as_deref(), Some("application/octet-stream"));
+    assert!(!r.text().contains("read"), "la risposta non viaggia in chiaro");
+    assert_eq!(open_reply(&key, &r.body), r#"{"echo":{"op":"read"}}"#);
+    assert_eq!(t.bridge.snapshot().unwrap().1.updates, 0);
+
+    // una nota: contata, e il PC lo sa
+    let note = br#"{"op":"note","body":"Controllo"}"#;
+    let r = t.post_to("/scheda", Some(&cookie), &seal(&key, [2; 24], note));
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(t.bridge.snapshot().unwrap().1.updates, 1);
+    assert!(guard(&t.changes).iter().any(|s| s.updates == 1));
+    assert_eq!(guard(&t.records).len(), 2);
+
+    // dato non accettato: il messaggio arriva al telefono, il collegamento resta
+    *guard(&t.fail_save) = Some(SaveError::Invalid("Email non valida.".into()));
+    let r = t.post_to("/scheda", Some(&cookie), &seal(&key, [3; 24], note));
+    assert_eq!((r.status, r.text().as_str()), (422, "Email non valida."));
+
+    // senza cookie, con un'altra chiave o ripetuta: rifiutata e nulla arriva alla scheda
+    assert_eq!(t.post_to("/scheda", None, &seal(&key, [4; 24], read)).status, 403);
+    assert_eq!(t.post_to("/scheda", Some(&cookie), &seal(&[9; 32], [5; 24], read)).status, 400);
+    assert_eq!(t.post_to("/scheda", Some(&cookie), &seal(&key, [2; 24], note)).status, 409);
+    assert_eq!(guard(&t.records).len(), 2);
+    assert_eq!(t.bridge.snapshot().unwrap().1.updates, 1);
+
+    // l'archivio si è bloccato mentre salvava: collegamento chiuso
+    *guard(&t.fail_save) = Some(SaveError::Locked);
+    assert_eq!(t.post_to("/scheda", Some(&cookie), &seal(&key, [6; 24], note)).status, 423);
+    assert_eq!(t.wait_end(), End::Locked);
+}
+
 #[test]
 fn nuovo_collegamento_chiude_il_precedente() {
     let t = start(quick());
     let old = t.link.address.clone();
     let hooks = Hooks {
         save: Box::new(|_| Ok("Foto")),
+        record: Box::new(|_| Err(SaveError::Failed)),
         lock: Box::new(|| {}),
         alive: Box::new(|| true),
         on_change: Box::new(|_| {}),
