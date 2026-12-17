@@ -24,6 +24,10 @@ Il database non cambia dalla 0.6.0: l'aggiornamento non tocca l'archivio.
 - L'app parte con lo **sfondo chiaro**. Chi aveva già salvato una preferenza la ritrova com'era;
   lo sfondo scuro resta in Impostazioni → Sfondo.
 
+**Correzioni**
+- "Dal telefono" funziona anche in una rete dello studio senza router verso l'esterno (indirizzi
+  messi a mano): prima diceva che il computer non era collegato a una rete locale.
+
 **Sotto il cofano**
 - Anche note, dati e anamnesi dal telefono sono segnati nel registro degli accessi
   (`from_phone=1`), come l'apertura della sezione "Scheda". Le risposte del computer al telefono
