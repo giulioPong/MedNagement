@@ -564,11 +564,13 @@ pub async fn delete_note(core: Core<'_>, note_id: String) -> Res<()> {
     blocking("delete_note", move || core.delete_note(&note_id)).await
 }
 
-/// Elenco dei pazienti per la pagina iniziale, ordinato e a pagine.
+/// Elenco dei pazienti, ordinato e a pagine: tutti, o solo quelli che corrispondono a ricerca e filtri.
 #[tauri::command]
-pub async fn list_patients(core: Core<'_>, sort: String, limit: u32, offset: u32) -> Res<PatientListDto> {
+pub async fn list_patients(
+    core: Core<'_>, query: String, filters: crate::db::PatientFilters, sort: String, limit: u32, offset: u32,
+) -> Res<PatientListDto> {
     let core = core.inner().clone();
-    blocking("list_patients", move || core.list_patients(&sort, limit, offset)).await
+    blocking("list_patients", move || core.filter_patients(&query, &filters, &sort, limit, offset)).await
 }
 
 /// Scarica in chiaro un solo documento nel percorso scelto con `save()`.

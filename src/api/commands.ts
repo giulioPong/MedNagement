@@ -1,6 +1,7 @@
 // Comandi Rust con i loro tipi. I nomi degli argomenti sono in camelCase: Tauri li
 // converte nei parametri snake_case di Rust (`oldPassword` → `old_password`).
 
+import { NO_FILTERS } from "../filters";
 import { call } from "./client";
 import type {
   AnamnesisInput,
@@ -10,6 +11,7 @@ import type {
   PrintTemplates,
   ToothCondition,
   NoteInput,
+  PatientFilters,
   PatientSort,
   Preferences,
   UploadItem,
@@ -31,7 +33,9 @@ export const api = {
 
   // pazienti
   searchPatients: (query: string, limit = 20) => call("search_patients", { query, limit }),
-  listPatients: (sort: PatientSort, limit: number, offset = 0) => call("list_patients", { sort, limit, offset }),
+  /** Elenco a pagine; con `query` e `filters` solo i pazienti che corrispondono. */
+  listPatients: (sort: PatientSort, limit: number, offset = 0, query = "", filters: PatientFilters = NO_FILTERS) =>
+    call("list_patients", { query, filters, sort, limit, offset }),
   createPatient: (p: Pick<Patient, "firstName" | "lastName" | "birthDate" | "fiscalCode" | "phone" | "email" | "address" | "sex" | "birthPlace" | "birthPlaceCode"> & { guardian: GuardianInput | null }) =>
     call("create_patient", { ...p }),
   updatePatient: (

@@ -12,6 +12,7 @@ import { SettingsScreen } from "./screens/SettingsScreen";
 import { StatsScreen } from "./screens/StatsScreen";
 import { TrashScreen } from "./screens/TrashScreen";
 import { SessionProvider, useSession } from "./session/SessionContext";
+import { NO_FILTERS } from "./filters";
 import { useStudioName } from "./preferences";
 import { confirmDiscard } from "./unsaved";
 
@@ -48,6 +49,7 @@ function UnlockedApp() {
   const studioName = useStudioName();
   const [view, setView] = useState<View>({ kind: "stats" });
   const [query, setQuery] = useState(""); // resta tornando dalla scheda alla ricerca
+  const [filters, setFilters] = useState(NO_FILTERS); // come la ricerca; spenti a ogni sblocco
   const [focusSearch, setFocusSearch] = useState(0); // cambia → la ricerca prende il focus
   const mainRef = useRef<HTMLElement>(null);
 
@@ -88,7 +90,15 @@ function UnlockedApp() {
   switch (view.kind) {
     case "home":
       content = (
-        <Home query={query} onQueryChange={setQuery} onOpen={openPatient} onNew={() => navigate({ kind: "new" })} focusSignal={focusSearch} />
+        <Home
+          query={query}
+          onQueryChange={setQuery}
+          filters={filters}
+          onFiltersChange={setFilters}
+          onOpen={openPatient}
+          onNew={() => navigate({ kind: "new" })}
+          focusSignal={focusSearch}
+        />
       );
       break;
     case "patient":

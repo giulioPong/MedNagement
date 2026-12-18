@@ -4,6 +4,17 @@ Le stesse note, più brevi, accompagnano ogni release su GitHub e l'avviso di ag
 nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 [release su GitHub](https://github.com/giulioPong/MedNagement/releases).
 
+## Prossima versione
+
+**Nuove funzioni**
+- **Filtri nell'elenco dei pazienti**, da combinare tra loro e con la ricerca per nome:
+  - **Visite e richiami**: chi non viene da 6 mesi, 1 o 2 anni, chi non ha visite registrate,
+    richiami scaduti o entro 30, 60 o 90 giorni, visite in un periodo.
+  - **Età**: da, fino a, o tutti e due.
+  - **Denti e cure**: denti da curare, o una condizione dell'odontogramma.
+  - **Documenti e dati**: privacy non firmata, recapiti mancanti, con o senza una categoria di
+    documenti.
+
 ## 0.7.0
 
 L'aggiornamento porta il database alla versione 12 dello schema (un indice nuovo e l'indice di

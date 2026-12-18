@@ -1780,3 +1780,119 @@ fn ordinamento_per_nome_usa_l_indice() {
     assert!(plan.contains("idx_patients_name_nocase"), "{plan}");
     assert!(!plan.contains("TEMP B-TREE"), "ordinamento non su indice: {plan}");
 }
+
+// ── filtri dell'elenco ──
+
+use super::filters::{MissingContact, RecallFilter};
+
+/// Cognomi (A-Z) dei pazienti che passano ricerca e filtri; il totale deve coincidere.
+fn filtered(d: &Db, q: &str, f: PatientFilters) -> Vec<String> {
+    let (items, total) = d.filter_patients(q, &f, PatientSort::Name, 100, 0).unwrap();
+    assert_eq!(items.len(), total as usize);
+    items.into_iter().map(|p| p.last_name).collect()
+}
+
+/// Nati esattamente `years` anni fa (più `days` giorni): `days` = 1 → il compleanno è domani.
+fn born(d: &Db, years: u32, days: i64) -> String {
+    d.conn.query_row("SELECT date('now','localtime',?1,?2)", params![format!("{days:+} days"), format!("-{years} years")], |r| r.get(0)).unwrap()
+}
+
+#[test]
+fn filtri_eta_visite_e_richiami() {
+    let d = db();
+    let none = PatientFilters::default;
+    let a = patient(&d, "Anna", "Alfa", &born(&d, 14, 0)); // 14 anni oggi
+    let b = patient(&d, "Bruno", "Beta", &born(&d, 14, 2)); // ne compie 14 tra poco: 13
+    let c = patient(&d, "Carla", "Gamma", "1950-01-01");
+    patient(&d, "Dino", "Omega", "1980-01-01"); // nessuna visita
+    let t = patient(&d, "Ezio", "Zeta", "1950-01-01");
+    d.soft_delete_patient(&t).unwrap();
+    assert_eq!(filtered(&d, "", none()), ["Alfa", "Beta", "Gamma", "Omega"], "niente filtri: tutti tranne il cestino");
+
+    assert_eq!(filtered(&d, "", PatientFilters { age_max: Some(13), ..none() }), ["Beta"]);
+    assert_eq!(filtered(&d, "", PatientFilters { age_min: Some(14), age_max: Some(14), ..none() }), ["Alfa"]);
+    assert_eq!(filtered(&d, "", PatientFilters { age_min: Some(65), ..none() }), ["Gamma"]);
+
+    let add = |p: &str, days: i64, next: Option<i64>| {
+        let (v, n) = (day(&d, days), next.map(|n| day(&d, n)));
+        d.add_note(p, &NoteFields { next_visit_date: n.as_deref(), ..visit(&v, "Controllo", "") }).unwrap()
+    };
+    add(&a, -800, None);
+    add(&a, -10, Some(45)); // tornata da poco: non è "persa"; richiamo tra 45 giorni
+    add(&b, -400, Some(-200)); // richiamo scaduto da più di 90 giorni
+    add(&c, -800, Some(-700));
+    add(&c, -705, None); // è tornata: quel richiamo non vale più
+    let not_seen = |m| filtered(&d, "", PatientFilters { not_seen_months: Some(m), ..none() });
+    assert_eq!(not_seen(6), ["Beta", "Gamma"], "chi non ha visite non conta");
+    assert_eq!(not_seen(12), ["Beta", "Gamma"]);
+    assert_eq!(not_seen(23), ["Gamma"]);
+    assert_eq!(filtered(&d, "", PatientFilters { never_visited: true, ..none() }), ["Omega"]);
+
+    let recall = |r| filtered(&d, "", PatientFilters { recall: Some(r), ..none() });
+    assert_eq!(recall(RecallFilter::Overdue), ["Beta"]);
+    assert!(recall(RecallFilter::Next30).is_empty());
+    assert_eq!(recall(RecallFilter::Next60), ["Alfa"]);
+    assert_eq!(recall(RecallFilter::Next90), ["Alfa"]);
+
+    // una visita DENTRO il periodo, non una prima e una dopo; estremi compresi
+    let between = |x: i64, y: i64| filtered(&d, "", PatientFilters { visited_from: Some(day(&d, x)), visited_to: Some(day(&d, y)), ..none() });
+    assert_eq!(between(-400, -400), ["Beta"]);
+    assert!(between(-600, -500).is_empty());
+    assert_eq!(filtered(&d, "", PatientFilters { visited_to: Some(day(&d, -800)), ..none() }), ["Alfa", "Gamma"]);
+    assert_eq!(filtered(&d, "", PatientFilters { visited_from: Some(day(&d, -10)), ..none() }), ["Alfa"]);
+}
+
+#[test]
+fn filtri_denti_privacy_recapiti_documenti_e_ricerca() {
+    let d = db();
+    let none = PatientFilters::default;
+    let a = patient(&d, "Anna", "Alfa", "1980-01-01");
+    let b = patient(&d, "Bruno", "Beta", "1980-01-01");
+    d.set_tooth(&a, 46, &["carie"]).unwrap();
+    d.set_tooth(&b, 36, &["impianto"]).unwrap();
+    assert_eq!(filtered(&d, "", PatientFilters { teeth_to_treat: true, ..none() }), ["Alfa"]);
+    assert_eq!(filtered(&d, "", PatientFilters { tooth_condition: Some("impianto".into()), ..none() }), ["Beta"]);
+
+    d.set_privacy(&a, Some("2026-03-12"), None).unwrap();
+    assert_eq!(filtered(&d, "", PatientFilters { privacy_missing: true, ..none() }), ["Beta"]);
+
+    let x = doc(&d, &a, "Panoramica");
+    let pano = |missing| filtered(&d, "", PatientFilters { document_category: Some("Panoramica".into()), document_missing: missing, ..none() });
+    assert_eq!((pano(false), pano(true)), (vec!["Alfa".to_string()], vec!["Beta".to_string()]));
+    d.soft_delete_document(&x).unwrap();
+    assert_eq!(pano(true), ["Alfa", "Beta"], "nel cestino non conta");
+
+    // il telefono del genitore vale come recapito
+    let g = GuardianFields { role: "genitore", name: "Rosa Delta", fiscal_code: None, phone: Some("333 1234567"), email: None };
+    d.create_patient(&PatientFields { guardian: Some(g), ..PatientFields::new("Dora", "Delta", "2018-01-01", None) }).unwrap();
+    d.create_patient(&PatientFields { email: Some("e@example.it"), ..PatientFields::new("Elio", "Epsilon", "1980-01-01", None) }).unwrap();
+    let without = |m| filtered(&d, "", PatientFilters { missing_contact: Some(m), ..none() });
+    assert_eq!(without(MissingContact::Phone), ["Alfa", "Beta", "Epsilon"]);
+    assert_eq!(without(MissingContact::Email), ["Alfa", "Beta", "Delta"]);
+    assert_eq!(without(MissingContact::Both), ["Alfa", "Beta"]);
+
+    // con la ricerca: termini lunghi (FTS), corti (prefisso) e insieme
+    assert_eq!(filtered(&d, "alf", none()), ["Alfa"]);
+    assert_eq!(filtered(&d, "b", none()), ["Beta"]);
+    assert_eq!(filtered(&d, "beta br", PatientFilters { privacy_missing: true, ..none() }), ["Beta"]);
+    assert!(filtered(&d, "alfa", PatientFilters { privacy_missing: true, ..none() }).is_empty());
+    assert!(filtered(&d, "%", none()).is_empty());
+
+    // a pagine: il totale resta quello del filtro
+    let f = PatientFilters { missing_contact: Some(MissingContact::Phone), ..none() };
+    let (page, total) = d.filter_patients("", &f, PatientSort::Name, 2, 2).unwrap();
+    assert_eq!((page.len(), page[0].last_name.as_str(), total), (1, "Epsilon", 3));
+
+    for bad in [
+        PatientFilters { age_min: Some(20), age_max: Some(10), ..none() },
+        PatientFilters { age_max: Some(999), ..none() },
+        PatientFilters { not_seen_months: Some(0), ..none() },
+        PatientFilters { visited_from: Some("2026-02-31".into()), ..none() },
+        PatientFilters { visited_from: Some("ieri".into()), ..none() },
+        PatientFilters { visited_from: Some("2026-03-01".into()), visited_to: Some("2026-02-01".into()), ..none() },
+        PatientFilters { tooth_condition: Some("x' OR 1=1".into()), ..none() },
+        PatientFilters { document_category: Some("Boh".into()), ..none() },
+    ] {
+        assert!(matches!(d.filter_patients("", &bad, PatientSort::Name, 10, 0), Err(DbError::InvalidInput(_))), "{bad:?}");
+    }
+}
