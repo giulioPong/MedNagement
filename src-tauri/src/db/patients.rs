@@ -237,6 +237,19 @@ impl Db {
 
     /// Pazienti fuori dal cestino, ordinati e a pagine. Restituisce anche il totale.
     pub fn list_patients(&self, sort: PatientSort, limit: u32, offset: u32) -> Result<(Vec<PatientListItem>, u32)> {
+        self.filter_patients("", &PatientFilters::default(), sort, limit, offset)
+    }
+
+    /// Come `list_patients`, solo i pazienti che corrispondono alla ricerca (stesse regole di
+    /// `search_patients`; vuota = tutti) e a tutti i filtri accesi.
+    pub fn filter_patients(
+        &self, query: &str, filters: &PatientFilters, sort: PatientSort, limit: u32, offset: u32,
+    ) -> Result<(Vec<PatientListItem>, u32)> {
+        let Some(cond) = super::filters::condition(&self.conn, query, filters)? else {
+            return Ok((vec![], 0));
+        };
+        let total: i64 =
+            self.conn.query_row(&format!("SELECT count(*) FROM patients p WHERE {}", cond.sql), params_from_iter(&cond.args), |r| r.get(0))?;
         let order = match sort {
             PatientSort::Created => "p.created_at DESC, p.id",
             PatientSort::LastOpened => "v.opened_at IS NULL, v.opened_at DESC, p.created_at DESC, p.id",
@@ -249,12 +262,15 @@ impl Db {
                     (SELECT count(*) FROM documents d WHERE d.patient_id = p.id AND d.deleted_at IS NULL)
              FROM patients p
              LEFT JOIN patient_opened v ON v.patient_id = p.id
-             WHERE p.deleted_at IS NULL
-             ORDER BY {order} LIMIT ?1 OFFSET ?2"
+             WHERE {}
+             ORDER BY {order} LIMIT ? OFFSET ?",
+            cond.sql
         );
+        let mut args = cond.args;
+        args.extend([Value::Integer(limit.into()), Value::Integer(offset.into())]);
         let mut st = self.conn.prepare(&sql)?;
         let items = st
-            .query_map(params![limit as i64, offset as i64], |r| {
+            .query_map(params_from_iter(args), |r| {
                 Ok(PatientListItem {
                     id: r.get(0)?,
                     first_name: r.get(1)?,
@@ -272,7 +288,6 @@ impl Db {
         for it in &mut items {
             it.summary = self.clinical_summary(&it.id)?;
         }
-        let total: i64 = self.conn.query_row("SELECT count(*) FROM patients WHERE deleted_at IS NULL", [], |r| r.get(0))?;
         Ok((items, total as u32))
     }
 
@@ -308,21 +323,14 @@ impl Db {
             )?
             .query_row(params![id], |r| Ok((r.get(0)?, r.get(1)?)))
             .optional()?;
-        // stessa regola dei richiami della pagina iniziale (`list_recalls`): l'ultimo richiamo
-        // indicato, se dopo non ce n'è uno più recente né una visita a ridosso della data
-        let later = "(l.visit_date > n.visit_date OR (l.visit_date = n.visit_date AND l.created_at > n.created_at))";
         // stesso testo a ogni chiamata: la cache delle istruzioni lo riconosce
         let next_visit: Option<String> = self
             .conn
             .prepare_cached(
                 &format!(
-                    "SELECT n.next_visit_date FROM patient_notes n
-                     WHERE n.patient_id = ?1 AND n.next_visit_date IS NOT NULL
-                       AND NOT EXISTS (SELECT 1 FROM patient_notes l WHERE l.patient_id = n.patient_id AND l.id <> n.id
-                                       AND {later} AND l.next_visit_date IS NOT NULL)
-                       AND NOT EXISTS (SELECT 1 FROM patient_notes l WHERE l.patient_id = n.patient_id AND l.id <> n.id
-                                       AND {later} AND l.visit_date >= date(n.next_visit_date, '-30 days'))
-                     ORDER BY n.visit_date DESC, n.created_at DESC LIMIT 1"
+                    "SELECT n.next_visit_date FROM patient_notes n WHERE n.patient_id = ?1 AND {}
+                     ORDER BY n.visit_date DESC, n.created_at DESC LIMIT 1",
+                    super::notes::RECALL_STILL_DUE
                 ),
             )?
             .query_row(params![id], |r| r.get(0))

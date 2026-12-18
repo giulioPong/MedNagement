@@ -63,7 +63,7 @@ mod dental;
 mod trash_settings;
 mod support;
 mod phone;
-mod ts_types;
+pub(crate) mod ts_types;
 
 pub use dto::*;
 pub use error::*;

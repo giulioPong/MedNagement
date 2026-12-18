@@ -1,6 +1,7 @@
 //! Comandi sui pazienti: ricerca, schede, cestino. Usano la connessione di sessione.
 
 use super::*;
+use crate::db::PatientFilters;
 
 impl AppCore {
     pub fn search_patients(&self, query: &str, limit: u32) -> Res<Vec<PatientHitDto>> {
@@ -17,9 +18,16 @@ impl AppCore {
         })
     }
 
-    /// Elenco dei pazienti per la pagina iniziale. `sort`: `created`, `lastOpened`, `name`,
-    /// `youngest`, `oldest`.
+    /// Tutti i pazienti, senza ricerca né filtri (comodo nei test).
+    #[cfg(test)]
     pub fn list_patients(&self, sort: &str, limit: u32, offset: u32) -> Res<PatientListDto> {
+        self.filter_patients("", &PatientFilters::default(), sort, limit, offset)
+    }
+
+    /// Elenco della pagina dei pazienti, con la ricerca (vuota = tutti) e i filtri. `sort`:
+    /// `created`, `lastOpened`, `name`, `youngest`, `oldest`.
+    pub fn filter_patients(&self, query: &str, filters: &PatientFilters, sort: &str, limit: u32, offset: u32) -> Res<PatientListDto> {
+        let query: String = query.chars().take(MAX_QUERY_CHARS).collect();
         let sort = match sort {
             "created" => crate::db::PatientSort::Created,
             "lastOpened" => crate::db::PatientSort::LastOpened,
@@ -29,7 +37,7 @@ impl AppCore {
             _ => return Err(CommandError::invalid("Ordinamento non valido.")),
         };
         let limit = limit.clamp(1, MAX_LIST_PAGE);
-        let (items, total) = self.with_db(|db| db.list_patients(sort, limit, offset))?;
+        let (items, total) = self.with_db(|db| db.filter_patients(&query, filters, sort, limit, offset))?;
         Ok(PatientListDto {
             total,
             items: items

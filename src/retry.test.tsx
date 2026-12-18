@@ -5,6 +5,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { api } from "./api/commands";
+import { NO_FILTERS } from "./filters";
 import { Home } from "./screens/Home";
 import { PatientScreen } from "./screens/PatientScreen";
 
@@ -15,7 +16,7 @@ beforeAll(async () => {
 const outage = { code: "IO", message: "Disco non raggiungibile." };
 
 function renderHome() {
-  render(<Home query="" onQueryChange={() => {}} onOpen={() => {}} onNew={() => {}} focusSignal={0} />);
+  render(<Home query="" onQueryChange={() => {}} filters={NO_FILTERS} onFiltersChange={() => {}} onOpen={() => {}} onNew={() => {}} focusSignal={0} />);
   return userEvent.setup();
 }
 
