@@ -25,6 +25,8 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
   - Il collegamento resta attivo finché non si preme "Disconnetti", sul computer o sul telefono, o
     finché l'archivio non si blocca. Chiudere il browser non lo interrompe più: riaprendo la pagina
     si riprende. Se la rete cade, quello che è scritto sul telefono resta lì e si può riprovare.
+- **Barra in alto fissa o a scomparsa**, a scelta in Impostazioni → Blocco automatico e aspetto. Di
+  serie resta a scomparsa: sparisce scorrendo e torna portando il mouse in cima.
 
 **Cambiamenti**
 - Salvare qualcosa dal telefono ora conta come attività e rinvia il blocco automatico. La pagina

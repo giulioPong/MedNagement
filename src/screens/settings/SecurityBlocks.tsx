@@ -2,7 +2,7 @@ import { errorMessage } from "../../api/client";
 import { useEffect, useState } from "react";
 import { api } from "../../api/commands";
 import { IDLE_TIMEOUT_CHOICES, type FontScale, type Preferences, type Theme } from "../../api/types";
-import { applyAnimations, applyFontScale, applyTheme, preferencesChanged } from "../../preferences";
+import { applyAnimations, applyFontScale, applyTheme, applyTopbar, preferencesChanged } from "../../preferences";
 import { useUnsavedChanges } from "../../unsaved";
 import { ErrorCallout } from "../../components/ErrorCallout";
 
@@ -19,7 +19,7 @@ function lockSaved(idle: number, session: boolean): string {
   return session ? "Nessun blocco per inattività: resta il blocco con standby." : "L'archivio si blocca solo a mano o allo spegnimento.";
 }
 
-/** Timeout di inattività, dimensione del testo e sfondo: si salvano appena cambiano. */
+/** Timeout di inattività, testo, sfondo, animazioni e barra in alto: si salvano appena cambiano. */
 export function PreferencesBlock() {
   const [prefs, setPrefs] = useState<Preferences | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -38,6 +38,7 @@ export function PreferencesBlock() {
     applyFontScale(p.fontScale);
     applyTheme(p.theme);
     applyAnimations(p.animations);
+    applyTopbar(p.autoHideBar);
   }
 
   async function save(next: Preferences, what: string) {
@@ -60,7 +61,7 @@ export function PreferencesBlock() {
 
   return (
     <section className="settings-block" aria-labelledby="prefs-title">
-      <h2 id="prefs-title">Blocco automatico, testo e sfondo</h2>
+      <h2 id="prefs-title">Blocco automatico e aspetto</h2>
       {prefs && (
         <div className="prefs-grid">
           <fieldset className="choice-group">
@@ -160,6 +161,29 @@ export function PreferencesBlock() {
                     value={v ? "on" : "off"}
                     checked={prefs.animations === v}
                     onChange={() => save({ ...prefs, animations: v }, `Animazioni ${label.toLowerCase()}.`)}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="choice-group">
+            <legend>Barra in alto</legend>
+            <p className="hint">A scomparsa: sparisce scorrendo la pagina e torna portando il mouse in cima.</p>
+            <div className="choices">
+              {(
+                [
+                  [true, "A scomparsa"],
+                  [false, "Fissa"],
+                ] as [boolean, string][]
+              ).map(([v, label]) => (
+                <label key={label} className={`choice${prefs.autoHideBar === v ? " selected" : ""}`}>
+                  <input
+                    type="radio"
+                    name="topbar"
+                    value={v ? "auto" : "fixed"}
+                    checked={prefs.autoHideBar === v}
+                    onChange={() => save({ ...prefs, autoHideBar: v }, `Barra in alto ${label.toLowerCase()}.`)}
                   />
                   {label}
                 </label>

@@ -113,7 +113,7 @@ withPatient.add("d8");
 documents.find((d) => d.id === "d3")!.deletedAt = daysAgo(25);
 
 const prefs: Preferences = {
-  idleTimeoutMinutes: 15, fontScale: "normal", checkUpdatesOnStart: true, theme: "light", studioName: "", patientTab: "overview", lockOnSessionEvents: true, animations: true,
+  idleTimeoutMinutes: 15, fontScale: "normal", checkUpdatesOnStart: true, theme: "light", studioName: "", patientTab: "overview", lockOnSessionEvents: true, animations: true, autoHideBar: true,
 };
 const dayIso = (n: number) => daysAgo(-n).slice(0, 10);
 const templates: PrintTemplates = { consent: null, privacy: null };

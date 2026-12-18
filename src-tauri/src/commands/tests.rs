@@ -1218,6 +1218,7 @@ fn preferenze_validate_e_applicate_subito() {
         patient_tab: PatientTab::Documents,
         lock_on_session_events: false,
         animations: false,
+        auto_hide_bar: false,
     };
     assert_eq!(code(c.set_preferences(p.clone())), ErrorCode::Locked);
     c.setup_vault(PW).unwrap();
@@ -1502,10 +1503,10 @@ fn preferenze_blocco_mai_e_tema() {
     assert_eq!(c.get_preferences().studio_name, "Studio Dentistico Rossi");
     let long = Preferences { studio_name: "x".repeat(81), ..Preferences::default() };
     assert_eq!(code(c.set_preferences(long)), ErrorCode::InvalidInput);
-    // un file vecchio, senza tema né animazioni: chiaro e animazioni attive di serie
+    // un file vecchio, senza tema, animazioni né barra: i valori di serie
     fs::write(dir.join(PREFERENCES_FILE), r#"{"idleTimeoutMinutes": 10}"#).unwrap();
     assert_eq!(c.get_preferences().theme, Theme::Light);
-    assert!(c.get_preferences().animations);
+    assert!(c.get_preferences().animations && c.get_preferences().auto_hide_bar);
     fs::remove_dir_all(dir).ok();
 }
 

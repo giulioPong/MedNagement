@@ -458,13 +458,14 @@ main.content:focus {
 .topbar {
   display: flex;
   align-items: center;
-  gap: 2rem;
+  --gap: 2rem;
+  gap: var(--gap);
   padding: 0.6rem 2rem;
   background: var(--superficie);
   border-bottom: 2px solid var(--linea);
 }
 
-/* Barra a scomparsa, come nel sito. Scorrendo verso il basso la barra sale fuori dalla finestra
+/* Barra a scomparsa (di serie), come nel sito. Scorrendo verso il basso la barra sale fuori dalla finestra
    (--hidden, animazione legata allo scorrimento); avvicinando il mouse al bordo alto, o passando
    col Tab sui suoi pulsanti, scende di nuovo (--peek, con transizione) e risale quando il mouse
    si allontana. Senza mouse o senza animazioni legate allo scorrimento resta com'era, in cima
@@ -492,7 +493,20 @@ main.content:focus {
     .peek-zone { display: block; position: fixed; inset: 0 0 auto; height: 28px; z-index: 9; }
     body:has(.peek-zone:hover) .topbar,
     .topbar:hover,
-    .topbar:focus-within { --peek: 1; }
+    .topbar:has(:focus-visible) { --peek: 1; }
+  }
+}
+
+/* Barra fissa, scelta in Impostazioni: resta in cima alla finestra mentre la pagina scorre. */
+@media screen {
+  :root[data-topbar="fixed"] { scroll-padding-top: 5rem; }
+  :root[data-topbar="fixed"] .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    animation: none;
+    transform: none;
+    box-shadow: none;
   }
 }
 
@@ -1397,7 +1411,27 @@ button.tag-button:hover {
 
 /* i due pulsanti in alto stanno insieme, più vicini delle sezioni */
 .phone-button ~ .lock-button {
-  margin-left: -1.25rem;
+  margin-left: calc(0.75rem - var(--gap));
+  white-space: nowrap;
+}
+
+/* finestra stretta o testo grande: una riga sola, con meno aria; il nome dello studio si accorcia */
+@media (max-width: 1200px) {
+  .topbar {
+    --gap: 0.75rem;
+    padding-inline: 1.25rem;
+  }
+  .topbar .brand { min-width: 0; }
+  .topbar .brand-studio { max-width: 100%; }
+  .topbar nav { flex: none; }
+  .topbar .nav-link { padding-inline: 0.5rem; }
+  .topbar .button { padding-inline: 0.75rem; }
+}
+@media (max-width: 1040px) {
+  .topbar { --gap: 0.5rem; }
+  .topbar .nav-link,
+  .topbar .button { font-size: 0.85rem; padding-inline: 0.4rem; }
+  .topbar .phone-icon { display: none; }
 }
 
 .phone-icon {
@@ -2441,6 +2475,9 @@ dialog.import-running[open] {
 .settings-nav {
   position: sticky;
   top: 1rem;
+}
+:root[data-topbar="fixed"] .settings-nav {
+  top: 5.5rem; /* sotto la barra fissa */
 }
 
 .settings-nav ul {

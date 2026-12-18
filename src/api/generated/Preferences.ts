@@ -28,4 +28,9 @@ lockOnSessionEvents: boolean,
 /**
  * Animazioni dell'interfaccia (di serie sì). Se no, tutto compare e cambia senza movimento.
  */
-animations: boolean, };
+animations: boolean, 
+/**
+ * Barra in alto a scomparsa (di serie sì): sparisce scorrendo e torna con il mouse in cima.
+ * Se no, resta sempre visibile.
+ */
+autoHideBar: boolean, };

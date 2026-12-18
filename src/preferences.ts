@@ -22,6 +22,11 @@ export function applyAnimations(on: boolean) {
   document.documentElement.dataset.animations = on ? "on" : "off";
 }
 
+/** Barra in alto a scomparsa, o sempre visibile con `:root[data-topbar="fixed"]`. */
+export function applyTopbar(autoHide: boolean) {
+  document.documentElement.dataset.topbar = autoHide ? "auto" : "fixed";
+}
+
 /** Da chiamare dopo un salvataggio: aggiorna chi mostra le preferenze (es. il nome dello studio). */
 export function preferencesChanged(p: Preferences) {
   current = p;
@@ -35,6 +40,7 @@ export async function applySavedPreferences() {
     applyFontScale(p.fontScale);
     applyTheme(p.theme);
     applyAnimations(p.animations);
+    applyTopbar(p.autoHideBar);
     preferencesChanged(p);
   } catch {
     // preferenze non leggibili: valori di serie

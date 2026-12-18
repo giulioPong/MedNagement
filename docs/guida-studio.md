@@ -68,7 +68,8 @@ dei pazienti va su internet.
 
 L'archivio si blocca da solo dopo alcuni minuti di inattività (di serie 15) e subito quando
 blocchi il computer (Win+L) o lo metti in sospensione. Per riprendere basta la password. Il
-tempo si cambia in **Impostazioni → Blocco automatico, testo e sfondo**.
+tempo si cambia in **Impostazioni → Blocco automatico e aspetto**.
+Lì si scelgono anche testo, sfondo, animazioni e se la barra in alto resta fissa o scompare scorrendo.
 
 Se ti allontani dal computer, premi **Win+L**: chi passa non vede i dati dei pazienti.
 

@@ -64,11 +64,14 @@ pub struct Preferences {
     pub lock_on_session_events: bool,
     /// Animazioni dell'interfaccia (di serie sì). Se no, tutto compare e cambia senza movimento.
     pub animations: bool,
+    /// Barra in alto a scomparsa (di serie sì): sparisce scorrendo e torna con il mouse in cima.
+    /// Se no, resta sempre visibile.
+    pub auto_hide_bar: bool,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
-        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal, check_updates_on_start: true, theme: Theme::Light, studio_name: String::new(), patient_tab: PatientTab::Overview, lock_on_session_events: true, animations: true }
+        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal, check_updates_on_start: true, theme: Theme::Light, studio_name: String::new(), patient_tab: PatientTab::Overview, lock_on_session_events: true, animations: true, auto_hide_bar: true }
     }
 }
 
