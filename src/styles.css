@@ -728,7 +728,6 @@ input.search {
 .filter-count {
   display: inline-block;
   min-width: 1.5rem;
-  margin-left: 0.5rem;
   padding: 0 0.4rem;
   border-radius: 999px;
   background: var(--accent-solid);
@@ -747,13 +746,61 @@ input.search {
   margin-top: 0.75rem;
 }
 
+/* Aperto, "Filtri" è la linguetta del pannello: stesso bordo e stesso sfondo, e `::after` copre
+   lo spazio fino al pannello e il suo bordo superiore. */
+.filter-button {
+  position: relative;
+  align-self: flex-end; /* a filo del pannello, anche se "Ordina per" è più alto */
+}
+
+.filter-button::after {
+  content: "";
+  position: absolute;
+  inset: 100% -2px auto;
+  height: calc(0.75rem + 4px);
+  border: solid var(--sala);
+  border-width: 0 2px;
+  background: var(--superficie);
+  transform: scaleY(0);
+  transform-origin: top;
+}
+
+.filter-button[aria-expanded="true"],
+.filter-button[aria-expanded="true"]:hover {
+  border-color: var(--sala) var(--sala) transparent;
+  border-radius: var(--raggio-piccolo) var(--raggio-piccolo) 0 0;
+  background: var(--superficie);
+}
+
+.filter-button[aria-expanded="true"]::after {
+  transform: none;
+}
+
+.filter-arrow {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.filter-button[aria-expanded="true"] .filter-arrow {
+  transform: rotate(180deg);
+}
+
 .filter-panel {
   display: grid;
   grid-template-columns: 14rem minmax(0, 1fr);
   margin-top: 0.75rem;
-  border: 1px solid var(--linea);
-  border-radius: var(--raggio-piccolo);
+  border: 2px solid var(--sala);
+  border-radius: var(--raggio-piccolo) 0 var(--raggio-piccolo) var(--raggio-piccolo);
   background: var(--superficie);
+}
+
+.filter-panel[hidden] {
+  display: none;
 }
 
 .filter-menu {
@@ -768,6 +815,7 @@ input.search {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 0.5rem;
   min-height: 44px;
   padding: 0.4rem 0.8rem;
   border: 0;
@@ -790,6 +838,8 @@ input.search {
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
+  /* quanto il sottomenù più alto: cambiandolo, l'elenco sotto non si sposta */
+  min-height: 21.5rem;
   padding: 1rem 1.25rem 1.25rem;
 }
 
@@ -832,6 +882,11 @@ input.search {
 @media (max-width: 40rem) {
   .filter-panel {
     grid-template-columns: minmax(0, 1fr);
+    border-radius: 0 0 var(--raggio-piccolo) var(--raggio-piccolo); /* la linguetta può finire a sinistra */
+  }
+
+  .filter-fields {
+    min-height: 0;
   }
 
   .filter-menu {
@@ -4234,6 +4289,41 @@ input.recovery-input {
   }
   .button:active:not(:disabled) {
     transform: scale(0.97);
+  }
+
+  /* filtri dei pazienti: la linguetta scende dal pulsante, il pannello si srotola spingendo
+     l'elenco, e si richiude allo stesso modo */
+  .filter-panel {
+    --apertura: 0.24s var(--morbido);
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    transition:
+      height var(--apertura),
+      margin-top var(--apertura),
+      opacity var(--apertura),
+      display var(--apertura) allow-discrete;
+  }
+  .filter-panel[hidden] {
+    height: 0;
+    margin-top: 0;
+    opacity: 0;
+  }
+  @starting-style {
+    .filter-panel:not([hidden]) {
+      height: 0;
+      margin-top: 0;
+      opacity: 0;
+    }
+  }
+  .filter-button::after {
+    transition: transform 0.12s ease-out;
+  }
+  .filter-arrow {
+    transition: transform 0.24s var(--morbido);
+  }
+  .filter-fields,
+  .filter-tags > * {
+    animation: fade-in 0.18s ease-out backwards;
   }
 
   /* avvisi e messaggi dopo un'azione: scendono dall'alto */
