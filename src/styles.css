@@ -1409,24 +1409,6 @@ button.tag-button:hover {
   white-space: nowrap;
 }
 
-/* i pulsanti della barra hanno lo stesso peso delle sezioni: grigio in grassetto, senza
-   fondo; il colore pieno resta per il telefono connesso o in pausa */
-.topbar .button {
-  min-height: 44px;
-  padding: 0.3rem 0.95rem;
-  border-width: 1px;
-  font-size: 0.9rem;
-  font-weight: 700;
-}
-.topbar .button:not(.live, .paused) {
-  color: var(--inchiostro-tenue);
-  background: transparent;
-}
-.topbar .button:not(.live, .paused):hover {
-  color: var(--sala);
-  border-color: var(--sala);
-}
-
 /* i due pulsanti in alto stanno insieme, più vicini delle sezioni */
 .topbar .lock-button {
   gap: 0.5rem;
@@ -1436,15 +1418,15 @@ button.tag-button:hover {
   white-space: nowrap;
 }
 
-/* finestra stretta o testo grande: una riga sola, con meno aria; il nome dello studio si accorcia */
+/* una riga sola: se manca spazio si accorcia il nome dello studio, poi si toglie aria */
+.topbar .brand { min-width: 0; }
+.topbar .brand-studio { max-width: min(100%, 16rem); }
+.topbar nav { flex: 1 0 auto; }
 @media (max-width: 1200px) {
   .topbar {
     --gap: 0.75rem;
     padding-inline: 1.25rem;
   }
-  .topbar .brand { min-width: 0; }
-  .topbar .brand-studio { max-width: 100%; }
-  .topbar nav { flex: 1 0 auto; }
   .topbar .nav-link { padding-inline: 0.5rem; }
   .topbar .button { padding-inline: 0.75rem; }
 }
@@ -1457,8 +1439,8 @@ button.tag-button:hover {
 
 .bar-icon {
   flex: none;
-  width: 1.1rem;
-  height: 1.1rem;
+  width: 1.25rem;
+  height: 1.25rem;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.5;
@@ -1470,14 +1452,14 @@ button.tag-button:hover {
 .phone-button.live:hover:not(:disabled) {
   color: var(--status-safe-text);
   background: var(--status-safe-bg);
-  border-color: color-mix(in srgb, currentColor 40%, transparent);
+  border-color: currentColor;
 }
 
 .phone-button.paused,
 .phone-button.paused:hover:not(:disabled) {
   color: var(--status-warn-text);
   background: var(--status-warn-bg);
-  border-color: color-mix(in srgb, currentColor 40%, transparent);
+  border-color: currentColor;
 }
 
 .phone-intro {
