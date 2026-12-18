@@ -15,6 +15,9 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
   - **Documenti e dati**: privacy non firmata, recapiti mancanti, con o senza una categoria di
     documenti.
 
+**Correzioni**
+- Dal telefono, sezione Nota: su iPhone le caselle delle date non escono più dallo schermo.
+
 ## 0.7.0
 
 L'aggiornamento porta il database alla versione 12 dello schema (un indice nuovo e l'indice di

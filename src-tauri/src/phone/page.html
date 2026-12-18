@@ -188,6 +188,19 @@
         border: 2px solid var(--line);
         border-radius: 0.6rem;
       }
+      /* Safari su iPhone disegna le date a modo suo: larghezza minima propria (escono dallo
+         schermo), testo centrato e, senza l'aspetto di sistema, casella vuota più bassa */
+      input[type="date"].field {
+        -webkit-appearance: none;
+        appearance: none;
+        min-width: 0;
+        max-width: 100%;
+        min-height: calc(1.45em + 1.6rem + 4px);
+      }
+      input[type="date"].field::-webkit-date-and-time-value {
+        margin: 0;
+        text-align: left;
+      }
       textarea.field {
         resize: vertical;
         min-height: 6rem;
