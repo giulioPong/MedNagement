@@ -113,7 +113,7 @@ withPatient.add("d8");
 documents.find((d) => d.id === "d3")!.deletedAt = daysAgo(25);
 
 const prefs: Preferences = {
-  idleTimeoutMinutes: 15, fontScale: "normal", checkUpdatesOnStart: true, theme: "light", studioName: "", patientTab: "overview", lockOnSessionEvents: true, animations: true, phoneIdleMinutes: 20,
+  idleTimeoutMinutes: 15, fontScale: "normal", checkUpdatesOnStart: true, theme: "light", studioName: "", patientTab: "overview", lockOnSessionEvents: true, animations: true, autoHideBar: true,
 };
 const dayIso = (n: number) => daysAgo(-n).slice(0, 10);
 const templates: PrintTemplates = { consent: null, privacy: null };
@@ -160,8 +160,10 @@ function requireUnlocked() {
   if (!state.unlocked) fail("LOCKED", "Archivio bloccato.");
 }
 
-// "Dal telefono" simulato: il telefono si collega dopo poco e invia una foto.
-let phone: PhoneStatus = { session: 0, patientId: null, active: false, paired: false, received: 0, updates: 0, ended: null };
+// Telefono simulato: si collega dopo poco e, con una scheda aperta, invia una foto e una nota.
+let phonePatient: string | null = null;
+let phoneSent = false;
+let phone: PhoneStatus = { session: 0, active: false, paired: false, online: false, patientId: null, received: 0, updates: 0, ended: null };
 let phoneTimers: ReturnType<typeof setTimeout>[] = [];
 function phoneEmit(next: Partial<PhoneStatus>) {
   phone = { ...phone, ...next };
@@ -170,7 +172,26 @@ function phoneEmit(next: Partial<PhoneStatus>) {
 function phoneEnd(why: PhoneEnd) {
   phoneTimers.forEach(clearTimeout);
   phoneTimers = [];
-  if (phone.active) phoneEmit({ active: false, ended: why });
+  if (phone.active) phoneEmit({ active: false, online: false, ended: why });
+}
+function phoneWork() {
+  const patientId = phonePatient;
+  if (!phone.paired || !phone.active || phoneSent || !patientId) return;
+  phoneSent = true;
+  phoneTimers.push(
+    setTimeout(() => {
+      const name = `Foto dal telefono ${new Date().toISOString().slice(0, 19).replace("T", " ").replaceAll(":", ".")}.jpg`;
+      documents.push(doc(`d${Date.now()}-tel`, patientId, name, "image/jpeg", "Foto", 2_400_000, new Date().toISOString()));
+      phoneEmit({ patientId, received: phone.received + 1 });
+    }, 2500),
+    setTimeout(() => {
+      notes.push({
+        id: `n${Date.now()}-tel`, patientId, visitDate: dayIso(0), reason: "Controllo", body: "Nota scritta dal telefono.",
+        nextVisitDate: null, documentIds: [], teeth: [], createdAt: new Date().toISOString(), updatedAt: null,
+      });
+      phoneEmit({ patientId, updates: phone.updates + 1 });
+    }, 4500),
+  );
 }
 /** Disegno che somiglia a un QR (tre quadrati agli angoli), ma non porta da nessuna parte. */
 function fakeQr(size: number): boolean[] {
@@ -522,25 +543,14 @@ const handlers: MockHandlers = {
   },
   phone_start: async (a) => {
     requireUnlocked();
-    const patientId = String(a.patientId);
-    if (!patients.some((p) => p.id === patientId && !p.inTrash)) fail("INVALID_STATE", "Il paziente è nel cestino: ripristinalo prima di aggiungere foto.");
     phoneEnd("disconnected");
-    phone = { session: phone.session + 1, patientId, active: true, paired: false, received: 0, updates: 0, ended: null };
+    phoneSent = false;
+    phone = { session: phone.session + 1, active: true, paired: false, online: false, patientId: null, received: 0, updates: 0, ended: null };
     phoneTimers = [
-      setTimeout(() => phoneEmit({ paired: true }), 1500),
       setTimeout(() => {
-        const name = `Foto dal telefono ${new Date().toISOString().slice(0, 19).replace("T", " ").replaceAll(":", ".")}.jpg`;
-        documents.push(doc(`d${Date.now()}-tel`, patientId, name, "image/jpeg", "Foto", 2_400_000, new Date().toISOString()));
-        phoneEmit({ received: phone.received + 1 });
-      }, 4000),
-      // e una nota di seduta scritta sul telefono
-      setTimeout(() => {
-        notes.push({
-          id: `n${Date.now()}-tel`, patientId, visitDate: dayIso(0), reason: "Controllo", body: "Nota scritta dal telefono.",
-          nextVisitDate: null, documentIds: [], teeth: [], createdAt: new Date().toISOString(), updatedAt: null,
-        });
-        phoneEmit({ updates: phone.updates + 1 });
-      }, 6000),
+        phoneEmit({ paired: true, online: true });
+        phoneWork();
+      }, 1500),
     ];
     const size = 33;
     return {
@@ -549,8 +559,14 @@ const handlers: MockHandlers = {
       address: "192.168.1.50:53817",
       qrSize: size,
       qrModules: fakeQr(size),
-      idleMinutes: prefs.phoneIdleMinutes,
     };
+  },
+  phone_patient: async (a) => {
+    requireUnlocked();
+    const p = patients.find((x) => x.id === a.patientId && !x.inTrash);
+    phonePatient = p?.id ?? null;
+    phoneWork();
+    return p ? `${p.lastName} ${p.firstName}` : null;
   },
   phone_stop: async (a) => {
     if (a.session === phone.session) phoneEnd("disconnected");
@@ -564,7 +580,6 @@ const handlers: MockHandlers = {
   set_preferences: async (a) => {
     const p = a.preferences;
     if (![5, 10, 15, 30, 0].includes(p.idleTimeoutMinutes)) fail("INVALID_INPUT", "Tempo di blocco non valido.");
-    if (![10, 20, 30, 60, 0].includes(p.phoneIdleMinutes)) fail("INVALID_INPUT", "Tempo del collegamento con il telefono non valido.");
     Object.assign(prefs, p);
     return { ...prefs };
   },

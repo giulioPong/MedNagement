@@ -54,7 +54,7 @@ In uno studio dentistico le radiografie finiscono spesso in cartelle sparse, i c
 - **Migrazioni provate su archivi veri.** Ogni release con una migrazione aggiunge in [`src-tauri/fixtures/archivi`](src-tauri/fixtures/archivi) un archivio creato da quella versione; prima di migrare l'app salva una copia cifrata del database.
 - **Log senza dati personali.** Gli errori dell'interfaccia vengono ripuliti (codici fiscali, email, telefoni, percorsi) prima di finire nei log; le source map restano fuori dall'installer, sono allegate alla release e [`decode-stack`](scripts/decode-stack.mjs) traduce gli stack.
 - **Integrato con Windows senza privilegi.** Blocco immediato con Win+L, cambio utente o sospensione; backup notturno con un'attività pianificata dell'utente; installer per utente, aggiornamenti firmati con minisign.
-- **Dal telefono senza app e senza TLS, ma cifrato.** Un piccolo server HTTP sulla rete locale, acceso solo mentre serve: la chiave sta nel frammento dell'URL del QR (che il browser non invia mai), il telefono cifra con `nacl.secretbox` e Rust decifra con `crypto_secretbox`, anche le risposte con i dati della scheda; token monouso, cookie di sessione, nonce mai ripetuti, Host verificato, `from_phone=1` nel registro degli accessi. Limiti dichiarati in [docs/sicurezza.md](docs/sicurezza.md).
+- **Dal telefono senza app e senza TLS, ma cifrato.** Un piccolo server HTTP sulla rete locale, acceso solo mentre un telefono è collegato: la chiave sta nel frammento dell'URL del QR (che il browser non invia mai), il telefono cifra con `nacl.secretbox` e Rust decifra con `crypto_secretbox`, anche le risposte con i dati della scheda; token monouso, accesso legato a un solo telefono, nonce mai ripetuti, Host verificato, `from_phone=1` nel registro degli accessi. Limiti dichiarati in [docs/sicurezza.md](docs/sicurezza.md).
 - **Testato.** Oltre 300 test Rust (crittografia, migrazioni, comandi, backup), Vitest sull'interfaccia, Playwright end-to-end e `cargo audit`, a ogni pull request.
 
 ## Cosa fa
@@ -65,7 +65,7 @@ In uno studio dentistico le radiografie finiscono spesso in cartelle sparse, i c
 | 🦷 **Odontogramma** | Schema dei denti (FDI, anche decidui) con lo stato di ognuno: carie, otturazione, devitalizzato, corona, ponte, impianto, da estrarre, mancante. Visite e documenti indicano i denti a cui si riferiscono e dal dente si ritrovano. |
 | 🖨️ **Stampa e moduli** | Scheda del paziente (anche con il diario) e moduli già compilati, con il genitore o tutore quando c'è: consenso informato e informativa privacy, con testi modificabili nelle Impostazioni. Si stampano o si salvano in PDF; la copia firmata si carica con un clic. L'informativa firmata (data e documento) resta registrata nella scheda. |
 | 📅 **Visite e richiami** | Il diario clinico raccoglie le visite: data, motivo, note, documenti collegati (si aprono con un clic) e data del richiamo. La pagina iniziale mostra i richiami scaduti da poco o in arrivo entro un mese. |
-| 📱 **Dal telefono** | Dalla scheda si apre un codice QR: con il telefono sulla rete Wi-Fi dello studio si scattano foto (anche più di fila), si fotografano documenti, si carica qualsiasi file, si scrive o si detta una nota di seduta e si correggono recapiti e anamnesi con il paziente davanti. Tutto arriva subito nella scheda. Nessuna app e nessun internet: i dati sono cifrati sul telefono con una chiave che sta nel QR. Dal telefono ci si disconnette, volendo bloccando anche l'archivio; la durata del collegamento si sceglie nelle Impostazioni. |
+| 📱 **Dal telefono** | Si inquadra un codice QR una volta e il telefono, sul Wi-Fi dello studio, segue la scheda aperta sul computer: si scattano foto (anche più di fila), si fotografano documenti, si carica qualsiasi file, si scrive o si detta una nota di seduta e si correggono recapiti e anamnesi con il paziente davanti. Tutto arriva subito nella scheda giusta, anche se intanto sul computer se ne apre un'altra. Nessuna app e nessun internet: i dati sono cifrati sul telefono con una chiave che sta nel QR. Il collegamento dura finché non ci si disconnette, dal computer o dal telefono, o l'archivio si blocca. |
 | 🩻 **Documenti** | Trascina file o intere cartelle nella scheda. Categorie colorate: Panoramica, Endorale, Scan 3D, Foto, Consenso, Preventivo, Certificato, Referto, Documenti cartacei, Altro. Ordinamento per data, nome, categoria o dimensione. |
 | 📊 **Pagina iniziale** | Si apre dopo lo sblocco e cliccando il logo: ricerca e nuovo paziente a portata di clic, pazienti e documenti in archivio, visite e schede nuove degli ultimi 12 mesi, richiami da fare e spazio occupato dall'archivio rispetto allo spazio libero sul disco del backup. Solo conteggi: nessun nome, niente nel registro degli accessi. |
 | 🔍 **Anteprima** | Visualizzatore a tutto schermo, a fondo scuro come un negatoscopio: zoom, negativo, luminosità, contrasto. JPEG, PNG, WebP, GIF, BMP, PDF e anche **TIFF e DICOM**, convertiti al volo in memoria (finestra DICOM, MONOCHROME1, TIFF a 16 bit). |
@@ -94,7 +94,7 @@ MedNagement tratta dati sanitari: la sicurezza non è un'aggiunta, è il modo in
 | **In memoria** | I documenti si decifrano solo in RAM, mai su disco; i buffer vengono azzerati. Il menu "Salva immagine con nome" della WebView è disattivato. |
 | **Blocco** | Dopo 5–30 minuti di inattività, e subito con Win+L, cambio utente o sospensione del computer. |
 | **Registro** | Catena HMAC a sola aggiunta, con un checkpoint esterno: modifiche e troncamenti vengono rilevati e segnalati all'apertura. |
-| **Superficie d'attacco** | CSP restrittiva, nessuna risorsa remota nella WebView, permessi Tauri ridotti al minimo (solo le finestre di apertura e salvataggio). Nessuna porta in ascolto, tranne mentre è aperta "Dal telefono": solo sulla rete locale, legata a un paziente e a un telefono, chiusa al blocco. |
+| **Superficie d'attacco** | CSP restrittiva, nessuna risorsa remota nella WebView, permessi Tauri ridotti al minimo (solo le finestre di apertura e salvataggio). Nessuna porta in ascolto, tranne mentre un telefono è collegato: solo sulla rete locale, per un telefono e per le schede aperte sul computer, chiusa al blocco. |
 | **Log diagnostici** | Solo nomi dei comandi, codici d'errore e durate: niente dati dei pazienti, niente percorsi. |
 
 ## Architettura
@@ -125,7 +125,7 @@ src-tauri/src/
   crypto/                 derivazione delle chiavi, cifratura dei file, chiave di recupero
   db/                     schema, migrazioni, ricerca, registro degli accessi
   storage/                cartella vault, upload, esportazione, verifica, quarantena
-  phone/                  "Dal telefono": server HTTP locale, pagina e cifratura del telefono
+  phone/                  "Collega telefono": server HTTP locale, pagina e cifratura del telefono
   preview.rs              conversione TIFF e DICOM in PNG
   session_watcher.rs      blocco con Win+L e sospensione
   backup.rs               cartella dati, istanza unica, --backup e --backup-db

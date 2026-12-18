@@ -458,13 +458,14 @@ main.content:focus {
 .topbar {
   display: flex;
   align-items: center;
-  gap: 2rem;
+  --gap: 2rem;
+  gap: var(--gap);
   padding: 0.6rem 2rem;
   background: var(--superficie);
   border-bottom: 2px solid var(--linea);
 }
 
-/* Barra a scomparsa, come nel sito. Scorrendo verso il basso la barra sale fuori dalla finestra
+/* Barra a scomparsa (di serie), come nel sito. Scorrendo verso il basso la barra sale fuori dalla finestra
    (--hidden, animazione legata allo scorrimento); avvicinando il mouse al bordo alto, o passando
    col Tab sui suoi pulsanti, scende di nuovo (--peek, con transizione) e risale quando il mouse
    si allontana. Senza mouse o senza animazioni legate allo scorrimento resta com'era, in cima
@@ -492,7 +493,20 @@ main.content:focus {
     .peek-zone { display: block; position: fixed; inset: 0 0 auto; height: 28px; z-index: 9; }
     body:has(.peek-zone:hover) .topbar,
     .topbar:hover,
-    .topbar:focus-within { --peek: 1; }
+    .topbar:has(:focus-visible) { --peek: 1; }
+  }
+}
+
+/* Barra fissa, scelta in Impostazioni: resta in cima alla finestra mentre la pagina scorre. */
+@media screen {
+  :root[data-topbar="fixed"] { scroll-padding-top: 5rem; }
+  :root[data-topbar="fixed"] .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    animation: none;
+    transform: none;
+    box-shadow: none;
   }
 }
 
@@ -1386,7 +1400,90 @@ button.tag-button:hover {
   width: min(94vw, 40rem);
 }
 
-/* ───── foto dal telefono ───── */
+/* ───── telefono ───── */
+
+.phone-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  white-space: nowrap;
+}
+
+/* i pulsanti della barra hanno lo stesso peso delle sezioni: grigio in grassetto, senza
+   fondo; il colore pieno resta per il telefono connesso o in pausa */
+.topbar .button {
+  min-height: 44px;
+  padding: 0.3rem 0.95rem;
+  border-width: 1px;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+.topbar .button:not(.live, .paused) {
+  color: var(--inchiostro-tenue);
+  background: transparent;
+}
+.topbar .button:not(.live, .paused):hover {
+  color: var(--sala);
+  border-color: var(--sala);
+}
+
+/* i due pulsanti in alto stanno insieme, più vicini delle sezioni */
+.topbar .lock-button {
+  gap: 0.5rem;
+}
+.phone-button ~ .lock-button {
+  margin-left: calc(0.75rem - var(--gap));
+  white-space: nowrap;
+}
+
+/* finestra stretta o testo grande: una riga sola, con meno aria; il nome dello studio si accorcia */
+@media (max-width: 1200px) {
+  .topbar {
+    --gap: 0.75rem;
+    padding-inline: 1.25rem;
+  }
+  .topbar .brand { min-width: 0; }
+  .topbar .brand-studio { max-width: 100%; }
+  .topbar nav { flex: 1 0 auto; }
+  .topbar .nav-link { padding-inline: 0.5rem; }
+  .topbar .button { padding-inline: 0.75rem; }
+}
+@media (max-width: 1040px) {
+  .topbar { --gap: 0.5rem; }
+  .topbar .nav-link,
+  .topbar .button { font-size: 0.85rem; padding-inline: 0.4rem; }
+  .topbar .bar-icon { display: none; }
+}
+
+.bar-icon {
+  flex: none;
+  width: 1.1rem;
+  height: 1.1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.phone-button.live,
+.phone-button.live:hover:not(:disabled) {
+  color: var(--status-safe-text);
+  background: var(--status-safe-bg);
+  border-color: color-mix(in srgb, currentColor 40%, transparent);
+}
+
+.phone-button.paused,
+.phone-button.paused:hover:not(:disabled) {
+  color: var(--status-warn-text);
+  background: var(--status-warn-bg);
+  border-color: color-mix(in srgb, currentColor 40%, transparent);
+}
+
+.phone-intro {
+  margin: 0 0 0.75rem;
+  font-weight: 700;
+}
 
 .phone-dialog {
   width: min(94vw, 44rem);
@@ -1429,12 +1526,6 @@ button.tag-button:hover {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-}
-
-.phone-connected {
-  font-size: 1.25rem;
-  font-weight: 700;
-  color: var(--sala);
 }
 
 @media (max-width: 40rem) {
@@ -2406,6 +2497,9 @@ dialog.import-running[open] {
   position: sticky;
   top: 1rem;
 }
+:root[data-topbar="fixed"] .settings-nav {
+  top: 5.5rem; /* sotto la barra fissa */
+}
 
 .settings-nav ul {
   display: flex;
@@ -2774,6 +2868,9 @@ input[aria-invalid="true"] {
     flex-wrap: wrap;
     gap: 0.5rem;
     padding: 0.5rem 1rem;
+  }
+  .phone-button ~ .lock-button {
+    margin-left: 0;
   }
   .content {
     padding: 1.5rem 1rem;

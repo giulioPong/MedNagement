@@ -246,7 +246,7 @@ const SECTIONS: { id: string; label: string }[] = [
   { id: "studio-title", label: "Studio" },
   { id: "pw-title", label: "Password" },
   { id: "rk-title", label: "Chiave di recupero" },
-  { id: "prefs-title", label: "Blocco, testo e sfondo" },
+  { id: "prefs-title", label: "Blocco e aspetto" },
   { id: "trash-settings-title", label: "Cestino" },
   { id: "templates-title", label: "Moduli da stampare" },
   { id: "audit-title", label: "Registro degli accessi" },

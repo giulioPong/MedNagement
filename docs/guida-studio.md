@@ -39,8 +39,10 @@ dei pazienti va su internet.
 - **Nuovo paziente**: "Nuovo paziente". Bastano cognome, nome e data di nascita; il codice
   fiscale si calcola da solo se indichi sesso e luogo di nascita.
 - **Documenti**: trascina i file (o intere cartelle) nella scheda, sezione Documenti.
-- **Dal telefono**: nella scheda, "Dal telefono" (in alto o nella sezione Documenti), poi inquadra il
-  codice con la fotocamera del telefono collegato al Wi-Fi dello studio. Dal telefono puoi:
+- **Dal telefono**: premi "Collega telefono", in alto, e inquadra il codice con la fotocamera del
+  telefono collegato al Wi-Fi dello studio. Basta una volta: il telefono segue la scheda aperta sul
+  computer. Se hai una nota o una foto non inviata resta sul paziente di prima e ti avvisa: controlla
+  sempre il nome in alto. Dal telefono puoi:
   - in **Foto e file**: scattare foto (categoria Foto), anche più di fila prima di inviarle,
     fotografare un documento di carta o caricare un file qualsiasi, per esempio la scansione di più
     pagine in PDF (Documenti cartacei). Prima dell'invio vedi le anteprime, togli quelle venute male
@@ -52,9 +54,10 @@ dei pazienti va su internet.
 
   La dettatura della tastiera, su molti telefoni, passa dai server di Apple o Google: per i dati
   delicati è meglio scrivere.
-  Quando hai finito premi "Disconnetti", sul computer o sul telefono; dal telefono puoi anche
-  bloccare l'archivio. Quanto resta aperto il collegamento senza invii si sceglie nelle
-  Impostazioni. Se il telefono non si collega, la
+  In alto il pulsante è verde, "Telefono connesso", o "Telefono in pausa" se lo schermo è spento, la
+  pagina è chiusa o il telefono è fuori dal Wi-Fi: riaprendo la pagina si riprende. Il collegamento
+  resta attivo finché non premi "Disconnetti", sul computer o sul telefono, o l'archivio si blocca.
+  Se perdi il telefono, premi subito "Disconnetti" sul computer. Se non si collega, la
   rete dello studio in Windows deve risultare **privata** (Impostazioni → Rete e Internet).
 - **Visite**: nel Diario clinico, "Registra una visita". Se indichi la data del richiamo, il
   paziente comparirà tra i richiami nella pagina iniziale.
@@ -65,7 +68,8 @@ dei pazienti va su internet.
 
 L'archivio si blocca da solo dopo alcuni minuti di inattività (di serie 15) e subito quando
 blocchi il computer (Win+L) o lo metti in sospensione. Per riprendere basta la password. Il
-tempo si cambia in **Impostazioni → Blocco automatico, testo e sfondo**.
+tempo si cambia in **Impostazioni → Blocco automatico e aspetto**.
+Lì si scelgono anche testo, sfondo, animazioni e se la barra in alto resta fissa o scompare scorrendo.
 
 Se ti allontani dal computer, premi **Win+L**: chi passa non vede i dati dei pazienti.
 

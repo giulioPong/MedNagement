@@ -62,8 +62,8 @@ impl KeyStore {
         Ok(s.keys.clone())
     }
 
-    /// Come `keys`, ma NON conta come attività: per il lavoro che arriva da fuori (le foto
-    /// dal telefono), che non deve tenere aperto un computer lasciato incustodito.
+    /// Come `keys`, ma NON conta come attività: per le richieste che arrivano da fuori (dal
+    /// telefono). Solo un salvataggio riuscito la segna, con `keys`.
     pub fn keys_quiet(&self) -> Result<Keys> {
         let mut g = self.guard();
         match g.as_ref() {

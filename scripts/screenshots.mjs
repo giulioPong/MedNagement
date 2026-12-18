@@ -18,7 +18,7 @@ const PASSWORD = "prova prova 123"; // password dell'archivio simulato
 
 mkdirSync(out, { recursive: true });
 
-const server = spawn(`npx vite --port ${PORT} --strictPort`, { cwd: root, shell: true, stdio: "ignore" });
+const server = spawn(`npx vite --port ${PORT} --strictPort --bypass-lock`, { cwd: root, shell: true, stdio: "ignore" });
 try {
   for (let i = 0; ; i++) {
     try { if ((await fetch(URL_)).ok) break; } catch { /* non ancora pronto */ }
@@ -55,7 +55,7 @@ try {
   await page.keyboard.press("Enter");
   await page.getByRole("tab", { name: "Panoramica" }).waitFor();
   await shot("scheda");
-  await shot("menu", { height: 70.5 }); // solo la barra in alto: le tre voci di menu
+  await shot("menu", { height: 68 }); // solo la barra in alto: le tre voci di menu
 
   await page.getByRole("tab", { name: "Odontogramma" }).click();
   await shot("odontogramma");
@@ -73,8 +73,8 @@ try {
   await shot("anteprima", { jpeg: true });
 
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Dal telefono" }).first().click();
-  await page.getByRole("heading", { name: /^Dal telefono per/ }).waitFor();
+  await page.getByRole("button", { name: "Collega telefono" }).click();
+  await page.getByRole("heading", { name: "Collega telefono" }).waitFor();
   await shot("telefono");
 
   await browser.close();

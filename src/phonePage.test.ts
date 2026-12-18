@@ -1,0 +1,253 @@
+// La pagina del telefono (`src-tauri/src/phone/page.html` e `app.js`) con un computer finto:
+// segue la scheda aperta sul PC, ma non manda mai qualcosa alla scheda sbagliata.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import nacl from "tweetnacl";
+import app from "../src-tauri/src/phone/app.js?raw";
+import page from "../src-tauri/src/phone/page.html?raw";
+
+type Target = { id: string; name: string } | null;
+const ROSSI = { id: "p1", name: "Rossi Mario" };
+const BIANCHI = { id: "p2", name: "Bianchi Anna" };
+
+const KEY = new Uint8Array(32).fill(7);
+const TOKEN = "0a".repeat(16);
+const LINK = `#t=${TOKEN}&k=${"07".repeat(32)}`;
+const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const CARD = { lastName: "Rossi", firstName: "Mario", phone: "", email: "", address: "", allergies: "", conditions: "", medications: "", clinicalNotes: "" };
+
+/** Codice di accesso del telefono abbinato. */
+let phone: string | null;
+let open: Target;
+let down: boolean;
+let sent: { path: string; patient: string; request?: { op: string } }[];
+let confirmAnswer: boolean;
+let listeners: Parameters<typeof document.addEventListener>[];
+
+function reply(json: unknown): Response {
+  const nonce = nacl.randomBytes(24);
+  const box = nacl.secretbox(Uint8Array.from(new TextEncoder().encode(JSON.stringify(json))), nonce, KEY);
+  return new Response(Uint8Array.from([...nonce, ...box]));
+}
+
+async function computer(path: string, init: { body: Uint8Array; headers: Record<string, string> }): Promise<Response> {
+  if (down) throw new TypeError("rete");
+  const plain = nacl.secretbox.open(init.body.subarray(24), init.body.subarray(0, 24), KEY)!;
+  if (path === "/abbina") {
+    const access = hex(plain.subarray(16));
+    if (phone === null && hex(plain.subarray(0, 16)) === TOKEN) phone = access;
+    return phone === access ? new Response("{}") : new Response("Collegamento non valido", { status: 403 });
+  }
+  if (init.headers["X-Accesso"] !== phone) return new Response("Collegamento non valido", { status: 403 });
+  if (path === "/paziente") return reply({ patient: open });
+  if (path === "/scheda") {
+    const { patientId, request } = JSON.parse(new TextDecoder().decode(plain));
+    sent.push({ path, patient: patientId, request });
+    return reply(CARD);
+  }
+  const idLength = plain[1];
+  sent.push({ path, patient: new TextDecoder().decode(plain.subarray(2, 2 + idLength)) });
+  return new Response(JSON.stringify({ received: 1, category: "Altro" }));
+}
+
+const tick = (ms = 2600) => vi.advanceTimersByTimeAsync(ms);
+function type(id: string, text: string) {
+  $(id).focus();
+  $<HTMLInputElement>(id).value = text;
+}
+function pick(id: string, file: File) {
+  Object.defineProperty($(id), "files", { value: [file], configurable: true });
+  $(id).dispatchEvent(new Event("change"));
+}
+
+/** Apre la pagina da capo, come un browser riaperto. */
+async function openPage(hash: string) {
+  vi.clearAllTimers();
+  history.replaceState(null, "", `/${hash}`);
+  document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(page)![1];
+  new Function(app)();
+  await tick(10);
+}
+
+beforeEach(async () => {
+  vi.useFakeTimers();
+  open = ROSSI;
+  down = false;
+  sent = [];
+  confirmAnswer = true;
+  vi.stubGlobal("fetch", vi.fn(computer));
+  vi.stubGlobal("nacl", nacl);
+  // in jsdom TextEncoder dà l'Uint8Array di Node, che tweetnacl non riconosce
+  const Encoder = TextEncoder;
+  vi.stubGlobal("TextEncoder", class {
+    encode = (s: string) => Uint8Array.from(new Encoder().encode(s));
+  });
+  // ogni prova riparte da una pagina nuova: gli ascoltatori su `document` si tolgono alla fine
+  listeners = [];
+  const add = document.addEventListener.bind(document);
+  vi.spyOn(document, "addEventListener").mockImplementation((...a: Parameters<typeof add>) => {
+    listeners.push(a);
+    add(...a);
+  });
+  vi.stubGlobal("confirm", vi.fn(() => confirmAnswer));
+  phone = null;
+  localStorage.clear();
+  await openPage(LINK);
+});
+afterEach(() => {
+  vi.clearAllTimers();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  listeners.forEach(([type, fn, opts]) => document.removeEventListener(type, fn, opts));
+  vi.unstubAllGlobals();
+  location.hash = "";
+});
+
+describe("pagina del telefono", () => {
+  it("browser chiuso e riaperto: rientra dalla stessa pagina, dal link del QR o dall'indirizzo nudo", async () => {
+    const restored = location.hash;
+    for (const hash of [restored, LINK, ""]) {
+      await openPage(hash);
+      expect($("who").textContent).toBe("Rossi Mario");
+    }
+    // memoria del browser svuotata: basta l'indirizzo della pagina
+    localStorage.clear();
+    await openPage(restored);
+    expect($("who").textContent).toBe("Rossi Mario");
+  });
+
+  it("un altro telefono con lo stesso codice resta fuori", async () => {
+    localStorage.clear();
+    await openPage(LINK);
+    expect($("work").hidden).toBe(true);
+    expect($("status").textContent).toBe("Collegamento non valido");
+  });
+
+  it("risposta all'abbinamento persa: si riprova da solo con lo stesso accesso", async () => {
+    localStorage.clear();
+    phone = null;
+    down = true;
+    await openPage(LINK);
+    expect($("offline").hidden).toBe(false);
+    down = false;
+    await tick();
+    expect($("who").textContent).toBe("Rossi Mario");
+  });
+
+  it("segue la scheda aperta sul computer, e aspetta se non ce n'è", async () => {
+    expect($("who").textContent).toBe("Rossi Mario");
+    expect($("work").hidden).toBe(false);
+    open = BIANCHI;
+    await tick();
+    expect($("who").textContent).toBe("Bianchi Anna");
+    expect($("status").textContent).toMatch(/Ora sei sulla scheda di Bianchi Anna/);
+    open = null;
+    await tick();
+    expect($("work").hidden).toBe(true);
+    expect($("waiting-text").textContent).toMatch(/Apri la scheda/);
+    open = ROSSI;
+    await tick();
+    expect($("who").textContent).toBe("Rossi Mario");
+  });
+
+  it("una nota iniziata resta alla sua scheda, poi la pagina passa all'altra", async () => {
+    type("note-body", "Otturazione 36");
+    $("note-body").blur();
+    open = BIANCHI;
+    await tick();
+    expect($("who").textContent).toBe("Rossi Mario");
+    expect($("other").hidden).toBe(false);
+    expect($("other-text").textContent).toMatch(/Bianchi Anna.*ancora a Rossi Mario/);
+    $("note-send").click();
+    await tick(10);
+    expect(sent.map((s) => [s.patient, s.request?.op])).toEqual([["p1", "note"]]);
+    expect($("who").textContent).toBe("Bianchi Anna");
+    expect($("other").hidden).toBe(true);
+    expect($<HTMLTextAreaElement>("note-body").value).toBe("");
+  });
+
+  it("\"Passa a\" chiede prima di perdere quello che non è stato inviato", async () => {
+    type("note-body", "Bozza");
+    open = BIANCHI;
+    await tick();
+    confirmAnswer = false;
+    $("other-go").click();
+    expect($("who").textContent).toBe("Rossi Mario");
+    expect($<HTMLTextAreaElement>("note-body").value).toBe("Bozza");
+    confirmAnswer = true;
+    $("other-go").click();
+    expect($("who").textContent).toBe("Bianchi Anna");
+    expect($<HTMLTextAreaElement>("note-body").value).toBe("");
+  });
+
+  it("con la fotocamera aperta la scheda non cambia, e il file va a quella giusta", async () => {
+    $("file").click();
+    open = BIANCHI;
+    await tick();
+    expect($("who").textContent).toBe("Rossi Mario");
+    pick("file", new File(["dati"], "referto.txt"));
+    await tick();
+    $("send").click();
+    await tick();
+    expect(sent).toEqual([{ path: "/file", patient: "p1" }]);
+    expect($("who").textContent).toBe("Bianchi Anna");
+  });
+
+  it("chi ha il cursore in un campo vuoto non si trova su un'altra scheda", async () => {
+    $("tab-note").click();
+    $("note-body").focus();
+    open = BIANCHI;
+    await tick();
+    expect($("who").textContent).toBe("Rossi Mario");
+    $("note-body").blur();
+    await tick(10);
+    expect($("who").textContent).toBe("Bianchi Anna");
+  });
+
+  it("dati e anamnesi: si ricaricano per la nuova scheda, e una modifica la tiene ferma", async () => {
+    $("tab-card").click();
+    await tick(10);
+    open = BIANCHI;
+    await tick();
+    expect(sent.map((s) => s.patient)).toEqual(["p1", "p2"]);
+    type("a-allergies", "Lattice");
+    $("a-allergies").blur();
+    open = ROSSI;
+    await tick();
+    expect($("who").textContent).toBe("Bianchi Anna");
+    $("anamnesis-send").click();
+    await tick(10);
+    expect(sent[2].patient).toBe("p2");
+  });
+
+  it("senza rete non si perde nulla e si ricollega da solo", async () => {
+    type("note-body", "Controllo");
+    down = true;
+    $("note-send").click();
+    await tick();
+    expect($("offline").hidden).toBe(false);
+    expect($<HTMLTextAreaElement>("note-body").value).toBe("Controllo");
+    down = false;
+    await tick();
+    expect($("offline").hidden).toBe(true);
+    $("note-send").click();
+    await tick(10);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("un file non partito si riprova, sempre per la sua scheda", async () => {
+    down = true;
+    pick("file", new File(["dati"], "referto.txt"));
+    $("send").click();
+    await tick();
+    down = false;
+    open = BIANCHI;
+    await tick();
+    expect($("who").textContent).toBe("Bianchi Anna");
+    document.querySelector<HTMLButtonElement>("#log .retry")!.click();
+    await tick();
+    expect(sent).toEqual([{ path: "/file", patient: "p1" }]);
+    expect($("log").textContent).toMatch(/referto\.txt \(Rossi Mario\): salvato/);
+  });
+});

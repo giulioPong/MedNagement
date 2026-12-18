@@ -14,7 +14,7 @@
 //! `upload-progress` e `import-progress` `{ done, total }` e `backup-error` `{ message }` (archivio bloccato,
 //! ma checkpoint o snapshot non salvati: va mostrato un avviso), `maintenance-report`
 //! (esito della manutenzione dopo lo sblocco) e
-//! `maintenance-error` `{ message }`, `phone-status` (`PhoneStatus`, "Dal telefono").
+//! `maintenance-error` `{ message }`, `phone-status` (`PhoneStatus`, "Collega telefono").
 //!
 //! Upload: il frontend NON legge i file in JavaScript. Ottiene i percorsi dal drag-and-drop
 //! nativo (`getCurrentWebview().onDragDropEvent`) o da `open()` di `@tauri-apps/plugin-dialog`
@@ -387,15 +387,14 @@ pub async fn open_document(core: Core<'_>, id: String) -> Res<Response> {
     .await
 }
 
-/// "Dal telefono": apre il collegamento per la scheda; lo stato arriva con l'evento
+/// "Collega telefono": apre il collegamento; lo stato arriva con l'evento
 /// `phone-status` fino alla chiusura.
 #[tauri::command]
-pub async fn phone_start(app: AppHandle, core: Core<'_>, patient_id: String) -> Res<PhoneLink> {
+pub async fn phone_start(app: AppHandle, core: Core<'_>) -> Res<PhoneLink> {
     let core = core.inner().clone();
     blocking("phone_start", move || {
         let status = app.clone();
         core.phone_start(
-            &patient_id,
             move |s| {
                 let _ = status.emit("phone-status", s);
             },
@@ -406,6 +405,13 @@ pub async fn phone_start(app: AppHandle, core: Core<'_>, patient_id: String) -> 
         )
     })
     .await
+}
+
+/// Scheda aperta sul computer, che il telefono segue; restituisce il nome che mostra.
+#[tauri::command]
+pub async fn phone_patient(core: Core<'_>, patient_id: Option<String>) -> Res<Option<String>> {
+    let core = core.inner().clone();
+    blocking("phone_patient", move || core.phone_patient(patient_id.as_deref())).await
 }
 
 #[tauri::command]
@@ -1192,6 +1198,7 @@ pub fn run() {
             list_trash,
             upload_documents,
             phone_start,
+            phone_patient,
             phone_stop,
             phone_status,
             open_document,

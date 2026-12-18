@@ -103,7 +103,8 @@ export interface CommandMap {
   update_document_category: Cmd<{ docId: string; category: CategoryTag }, void>;
   reassign_document: Cmd<{ docId: string; newPatientId: string }, void>;
   upload_documents: Cmd<{ patientId: string; items: UploadItem[] }, UploadReport>;
-  phone_start: Cmd<{ patientId: string }, PhoneLink>;
+  phone_start: Cmd<NoArgs, PhoneLink>;
+  phone_patient: Cmd<{ patientId: string | null }, string | null>;
   phone_stop: Cmd<{ session: number }, void>;
   phone_status: Cmd<NoArgs, PhoneStatus>;
   open_document: Cmd<{ id: string }, ArrayBuffer>;

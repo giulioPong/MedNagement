@@ -26,9 +26,8 @@ fuzz_target!(|data: &[u8]| {
     assert!(head.headers.iter().filter(|(n, _)| n == "content-length").count() <= 1);
     assert!(head.headers.iter().all(|(n, _)| n != "transfer-encoding"));
 
-    // gli accessori usati dal server per token e cookie
-    let _ = head.query_param("t");
-    let _ = head.cookie("s");
+    // gli accessori usati dal server per il codice di accesso
+    let _ = head.header("x-accesso");
     let _ = head.header("host");
 
     if let Ok(body) = http::read_body(&mut stream, &mut head, MAX_BODY, deadline) {
