@@ -532,6 +532,19 @@ button.brand {
   overflow-wrap: anywhere;
 }
 
+/* solo nella demo pubblica */
+.callout.demo-password {
+  display: block;
+  font-size: 1.1rem;
+}
+
+.demo-password strong {
+  display: block;
+  font-size: 1.75rem;
+  line-height: 1.3;
+  user-select: all;
+}
+
 .topbar nav {
   display: flex;
   gap: 0.5rem;

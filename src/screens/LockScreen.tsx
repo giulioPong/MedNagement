@@ -5,6 +5,7 @@ import { useSession } from "../session/SessionContext";
 import { Notices } from "../components/Notices";
 import { formatRecoveryInput, recoveryInputLength, RECOVERY_KEY_CHARS } from "../recovery";
 import { useStudioName } from "../preferences";
+import { DEMO_PASSWORD } from "../demo";
 
 const MIN_CHARS = 10;
 
@@ -116,6 +117,11 @@ export function LockScreen({ mode: initialMode }: { mode: "setup" | "unlock" }) 
             {studioName && <p className="lock-studio">{studioName}</p>}
             <h1>MedNagement</h1>
             <p className="lead">Inserisci la password per aprire le schede dei pazienti.</p>
+            {__DEMO__ && (
+              <p className="callout info demo-password" id="demo-password">
+                Questa è una demo. Per entrare scrivi la password: <strong>{DEMO_PASSWORD}</strong>
+              </p>
+            )}
           </>
         ) : mode === "recover" ? (
           <>
@@ -164,7 +170,7 @@ export function LockScreen({ mode: initialMode }: { mode: "setup" | "unlock" }) 
             onChange={setPassword}
             autoFocus={mode !== "recover"}
             autoComplete={mode === "unlock" ? "current-password" : "new-password"}
-            describedBy={mode === "setup" ? "pw-warning" : undefined}
+            describedBy={mode === "setup" ? "pw-warning" : __DEMO__ && mode === "unlock" ? "demo-password" : undefined}
             readOnly={busy}
           />
           {mode !== "unlock" && (

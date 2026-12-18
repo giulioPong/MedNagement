@@ -46,9 +46,9 @@ jobs:
       # La demo non deve mai finire nella build dell'app, e viceversa
       - name: Archivio simulato solo nella demo
         run: |
-          grep -q "prova prova 123" _site/demo/assets/*.js
+          grep -q "ABCD-EFGH-JKMN-PQRS" _site/demo/assets/*.js
           npm run build
-          ! grep -l "prova prova 123" dist/assets/*.js
+          ! grep -l -e "ABCD-EFGH-JKMN-PQRS" -e "Studio Dentistico Bianchi" dist/assets/*.js
       - uses: actions/upload-pages-artifact@v4
         with:
           path: _site

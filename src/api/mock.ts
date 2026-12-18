@@ -3,15 +3,18 @@
 // nulla viene salvato. Non entra nella build dell'app (viene importata dinamicamente solo con
 // `import.meta.env.DEV || __DEMO__`).
 //
-// Password dell'archivio simulato: "prova prova 123". Nell'indirizzo: `?nuovo` parte da un
+// Password dell'archivio simulato: "prova prova 123" (nella demo quella di demo.ts). Nell'indirizzo: `?nuovo` parte da un
 // archivio da creare, `?audit` simula il registro alterato.
 
 import type { ArgsOf, Command, RetOf } from "./commandMap";
 import type { ClinicalSummary, CommandError, DocumentInfo, Guardian, GuardianInput, NoteInput, Patient, PatientNote, PhoneEnd, PhoneStatus, Preferences, PrintTemplates, RestoreReport } from "./types";
+import { DEMO_PASSWORD, DEMO_STUDIO_NAME } from "../demo";
+import { buildDemoCases } from "./demoCases";
 import { isTooth } from "../teeth";
 import { lastVisitOf } from "../components/ClinicalSummaryLine";
 
-const MOCK_PASSWORD = "prova prova 123";
+const MOCK_PASSWORD = __DEMO__ ? DEMO_PASSWORD : "prova prova 123";
+// Cercata da sito.yml per controllare che questo file non finisca nella build dell'app.
 const MOCK_RECOVERY_KEY = "ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789";
 const params = new URLSearchParams(location.search);
 const state = { initialized: !params.has("nuovo"), unlocked: false, failures: 0 };
@@ -111,7 +114,7 @@ withPatient.add("d8");
 documents.find((d) => d.id === "d3")!.deletedAt = daysAgo(25);
 
 const prefs: Preferences = {
-  idleTimeoutMinutes: 15, fontScale: "normal", checkUpdatesOnStart: true, theme: "light", studioName: "", patientTab: "overview", lockOnSessionEvents: true, animations: true, phoneIdleMinutes: 20,
+  idleTimeoutMinutes: 15, fontScale: "normal", checkUpdatesOnStart: true, theme: "light", studioName: __DEMO__ ? DEMO_STUDIO_NAME : "", patientTab: "overview", lockOnSessionEvents: true, animations: true, phoneIdleMinutes: 20,
 };
 const dayIso = (n: number) => daysAgo(-n).slice(0, 10);
 const templates: PrintTemplates = { consent: null, privacy: null };
@@ -139,6 +142,17 @@ const notes: PatientNote[] = [
   },
 ];
 const opened = new Map<string, string>([["p2", daysAgo(1)], ["p1", daysAgo(3)]]);
+if (__DEMO__) {
+  // casi in più, per mostrare richiami e statistiche di uno studio avviato
+  const demo = buildDemoCases(new Date());
+  for (const p of demo.patients) {
+    const known = patients.find((x) => x.id === p.id);
+    if (known) Object.assign(known, p, { fiscalCode: known.fiscalCode ?? p.fiscalCode });
+    else patients.push(p);
+  }
+  notes.push(...demo.notes);
+  documents.push(...demo.documents);
+}
 const audit = {
   ok: true, message: null as string | null, checkedAtMs: Date.now() - 40 * 60_000, events: 1287,
   full: false, fullCheckAtMs: Date.now() - 3 * 86_400_000 as number | null,

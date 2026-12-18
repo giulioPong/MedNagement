@@ -1,7 +1,7 @@
 // Solo nella demo pubblica (`npm run build:demo`, vedi vite.config.ts): un avviso sempre
 // visibile che l'archivio è simulato, con la password per aprirlo. Mai nell'app.
 
-const PASSWORD = "prova prova 123";
+import { DEMO_PASSWORD } from "./demo";
 
 export function showDemoBanner() {
   const bar = document.createElement("div");
@@ -17,9 +17,9 @@ export function showDemoBanner() {
 
   const text = document.createElement("span");
   text.style.textAlign = "center";
-  text.textContent = "Demo con dati inventati, nulla viene salvato · password ";
+  text.textContent = "Demo con dati inventati, nulla viene salvato · password: ";
   const pw = document.createElement("code");
-  pw.textContent = PASSWORD;
+  pw.textContent = DEMO_PASSWORD;
   pw.style.cssText = "color:#9195F8;font:inherit;white-space:nowrap";
   text.append(pw);
 
