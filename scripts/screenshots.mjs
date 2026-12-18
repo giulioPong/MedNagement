@@ -55,7 +55,7 @@ try {
   await page.keyboard.press("Enter");
   await page.getByRole("tab", { name: "Panoramica" }).waitFor();
   await shot("scheda");
-  await shot("menu", { height: 70.5 }); // solo la barra in alto: le tre voci di menu
+  await shot("menu", { height: 68 }); // solo la barra in alto: le tre voci di menu
 
   await page.getByRole("tab", { name: "Odontogramma" }).click();
   await shot("odontogramma");

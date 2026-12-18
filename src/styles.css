@@ -1444,7 +1444,7 @@ button.tag-button:hover {
   }
   .topbar .brand { min-width: 0; }
   .topbar .brand-studio { max-width: 100%; }
-  .topbar nav { flex: none; }
+  .topbar nav { flex: 1 0 auto; }
   .topbar .nav-link { padding-inline: 0.5rem; }
   .topbar .button { padding-inline: 0.75rem; }
 }
