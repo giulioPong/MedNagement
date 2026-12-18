@@ -1,23 +1,28 @@
-//! Foto e documenti dal telefono: un piccolo server HTTP sulla rete locale, acceso solo mentre
-//! sul PC è aperta la finestra "Dal telefono" di una scheda, e legato a quel paziente.
+//! Foto e documenti dal telefono: un piccolo server HTTP sulla rete locale, acceso con "Collega
+//! telefono" e legato a un telefono solo. Il telefono segue la scheda aperta sul PC (`Follow`).
 //!
 //! # Flusso
 //! 1. Il PC genera in memoria un token (128 bit) e una chiave (256 bit) e mostra un QR con
-//!    `http://IP:PORTA/?t=<token>#k=<chiave>&n=<nome>`. Il browser non manda MAI al server
-//!    quello che segue `#`: chiave e nome del paziente non passano dalla rete.
+//!    `http://IP:PORTA/?t=<token>#k=<chiave>`. Il browser non manda MAI al server quello che
+//!    segue `#`: la chiave non passa dalla rete.
 //! 2. Abbinamento: la prima apertura con il token giusto, entro `PAIRING_WINDOW`, riceve un
-//!    cookie di sessione e consuma il token. Chi fotografa il QR dopo non entra più.
-//! 3. Il telefono prepara il file (foto e documenti fotografati: ridimensionati in JPEG; altri
-//!    file: così come sono), antepone tipo (`Kind`) e nome scelto sul telefono, cifra con
+//!    cookie e consuma il token. Chi fotografa il QR dopo non entra più; lo stesso telefono
+//!    rientra con il cookie anche dopo aver chiuso il browser.
+//! 3. Ogni pochi secondi il telefono chiede (`Server::follow`, cifrato) quale scheda è aperta
+//!    sul PC. Ogni invio porta con sé la scheda che il telefono mostrava: se nel frattempo il
+//!    PC ne ha aperta un'altra, non finisce nel posto sbagliato. Sono accettate solo schede
+//!    aperte sul PC durante il collegamento.
+//! 4. Il telefono prepara il file (foto e documenti fotografati: ridimensionati in JPEG; altri
+//!    file: così come sono), antepone tipo (`Kind`), scheda e nome scelto sul telefono, cifra con
 //!    `nacl.secretbox` (XSalsa20-Poly1305, la stessa costruzione di `crypto_secretbox`) e invia
 //!    `nonce || cifrato` (vedi `Server::upload`).
-//! 4. Il PC decifra in memoria, controlla che le foto siano davvero JPEG e passa il file
+//! 5. Il PC decifra in memoria, controlla che le foto siano davvero JPEG e passa il file
 //!    all'archivio (`Hooks::save`), che lo cifra come ogni altro documento. Niente file
 //!    temporanei in chiaro.
-//! 5. Dalla stessa pagina si scrivono una nota di seduta nel diario, i dati del paziente
+//! 6. Dalla stessa pagina si scrivono una nota di seduta nel diario, i dati del paziente
 //!    (nome e recapiti) e l'anamnesi (`Server::record`): richiesta e risposta sono cifrate con
 //!    la stessa chiave, perché la risposta contiene i dati attuali da correggere.
-//! 6. Dal telefono si può anche chiudere il collegamento, e volendo bloccare l'archivio
+//! 7. Dal telefono si può anche chiudere il collegamento, e volendo bloccare l'archivio
 //!    (`Server::finish`): stesso cookie, stessa chiave.
 //!
 //! # Cosa protegge e cosa no
@@ -27,11 +32,11 @@
 //! HTTP e leggere la chiave: è il limite dichiarato in `docs/sicurezza.md`.
 //!
 //! # Fine
-//! Il server si spegne con "Disconnetti", alla chiusura della finestra, al blocco dell'archivio
-//! (`Hooks::alive`), dal telefono, se nessuno si abbina entro `PAIRING_WINDOW`, dopo
-//! `Limits::idle` senza invii (se c'è un limite: è un'impostazione) e
-//! dopo `MAX_FAILURES` richieste con credenziali o dati non validi. Token, chiave e cookie si
-//! azzerano quando il thread termina.
+//! Il server si spegne con "Disconnetti" (sul PC o sul telefono), al blocco dell'archivio
+//! (`Hooks::alive`), se nessuno si abbina entro `PAIRING_WINDOW` e dopo `MAX_FAILURES` richieste
+//! con credenziali o dati non validi. Chiudere il browser del telefono non lo spegne: il PC lo
+//! mostra "in pausa" (`Snapshot::online`). Token, chiave e cookie si azzerano quando il thread
+//! termina.
 
 mod adapters;
 mod http;
@@ -53,8 +58,11 @@ use zeroize::Zeroizing;
 
 /// Tempo per inquadrare il QR.
 pub const PAIRING_WINDOW: Duration = Duration::from_secs(2 * 60);
-/// Dopo l'abbinamento, di serie: senza invii per questo tempo il collegamento si chiude.
-pub const IDLE_LIMIT: Duration = Duration::from_secs(20 * 60);
+/// Senza notizie dal telefono per questo tempo (schermo spento, pagina chiusa, fuori dal Wi-Fi)
+/// il PC lo mostra in pausa. La pagina si fa viva ogni 2,5 secondi.
+const ONLINE_WINDOW: Duration = Duration::from_secs(20);
+/// Durata del cookie: oltre la chiusura del browser. Vale comunque solo finché vive il server.
+const COOKIE_MAX_AGE: u32 = 7 * 24 * 60 * 60;
 /// Richieste con token, cookie o dati cifrati non validi prima dello spegnimento.
 pub const MAX_FAILURES: u32 = 5;
 /// File in chiaro: una foto di 3500 px pesa pochi MB, un PDF di molte pagine qualche decina.
@@ -63,8 +71,8 @@ pub const MAX_FAILURES: u32 = 5;
 pub const MAX_FILE_BYTES: usize = 50 * 1024 * 1024;
 const NONCE_LEN: usize = 24;
 const TAG_LEN: usize = 16;
-/// Tipo, lunghezza del nome (1 byte) e nome.
-const MAX_HEADER: usize = 2 + 255;
+/// Tipo, lunghezza della scheda (1 byte), scheda, lunghezza del nome (1 byte) e nome.
+const MAX_HEADER: usize = 3 + 255 + 255;
 const MAX_BODY: usize = MAX_HEADER + MAX_FILE_BYTES + NONCE_LEN + TAG_LEN;
 /// Una richiesta per la scheda (nota, dati, anamnesi): poche decine di KB di testo.
 const MAX_RECORD_BODY: usize = 256 * 1024;
@@ -73,6 +81,9 @@ const POLL: Duration = Duration::from_millis(100);
 /// Una richiesta lenta non tiene occupato il server oltre questo tempo.
 const REQUEST_DEADLINE: Duration = Duration::from_secs(90);
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
+/// Le intestazioni arrivano tutte insieme: i browser aprono anche connessioni di scorta, vuote,
+/// che non devono far aspettare le altre.
+const HEAD_TIMEOUT: Duration = Duration::from_secs(3);
 
 const PAGE: &str = include_str!("page.html");
 const APP_JS: &str = include_str!("app.js");
@@ -86,7 +97,7 @@ const PAGE_CSP: &str = "default-src 'none'; script-src 'self'; connect-src 'self
 #[ts(export, rename = "PhoneEnd")]
 #[serde(rename_all = "camelCase")]
 pub enum End {
-    /// "Disconnetti" sul computer, finestra chiusa o un nuovo collegamento.
+    /// "Disconnetti" sul computer o un nuovo collegamento.
     Disconnected,
     /// "Disconnetti" sul telefono.
     PhoneDisconnected,
@@ -94,8 +105,6 @@ pub enum End {
     PhoneLocked,
     /// Nessun telefono si è abbinato in tempo.
     PairingExpired,
-    /// Nessun invio per `Limits::idle`.
-    Idle,
     /// Archivio bloccato.
     Locked,
     /// Troppe richieste non valide: qualcuno sulla rete ci ha provato.
@@ -105,11 +114,15 @@ pub enum End {
 }
 
 /// Stato visibile al PC.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Snapshot {
     /// Numero del collegamento (dal primo, 1): distingue gli avvisi di uno vecchio.
     pub session: u32,
     pub paired: bool,
+    /// Il telefono abbinato si è fatto vivo da poco (`ONLINE_WINDOW`).
+    pub online: bool,
+    /// Ultima scheda in cui il telefono ha salvato qualcosa.
+    pub patient: Option<String>,
     /// Foto e documenti salvati.
     pub received: u32,
     /// Note, dati del paziente e anamnesi salvati.
@@ -153,6 +166,8 @@ impl Kind {
 #[derive(Debug, Clone, Copy)]
 pub struct Received<'a> {
     pub kind: Kind,
+    /// Scheda mostrata sul telefono quando il file è stato scelto.
+    pub patient: &'a str,
     /// Nome scritto sul telefono (per `File` con l'estensione), da ripulire; vuoto = nessuno.
     pub name: &'a str,
     /// Per `Photo` e `Paper` già verificato come JPEG.
@@ -166,8 +181,8 @@ pub type SaveFn = Box<dyn Fn(Received<'_>) -> Result<&'static str, SaveError> + 
 pub struct RecordReply {
     /// JSON per il telefono; parte cifrato.
     pub json: Zeroizing<Vec<u8>>,
-    /// Vero se la scheda è cambiata (il PC la ricarica).
-    pub changed: bool,
+    /// Scheda cambiata (il PC la ricarica); `None` se è stata solo letta.
+    pub changed: Option<String>,
 }
 
 /// Legge o scrive la scheda del paziente: riceve il JSON decifrato arrivato dal telefono.
@@ -188,13 +203,13 @@ pub struct Hooks {
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
     pub pairing: Duration,
-    /// Dopo l'abbinamento, senza invii; `None` = nessun limite (resta il blocco dell'archivio).
-    pub idle: Option<Duration>,
+    /// Vedi `ONLINE_WINDOW`.
+    pub online: Duration,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { pairing: PAIRING_WINDOW, idle: Some(IDLE_LIMIT) }
+        Limits { pairing: PAIRING_WINDOW, online: ONLINE_WINDOW }
     }
 }
 
@@ -208,8 +223,23 @@ pub struct Link {
     pub qr_modules: Vec<bool>,
 }
 
+/// La scheda aperta sul PC, come la vede il telefono.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Target {
+    pub id: String,
+    /// "Rossi Mario".
+    pub name: String,
+}
+
+/// Cosa segue il telefono.
+#[derive(Debug, Default)]
+struct Follow {
+    current: Option<Target>,
+    /// Schede aperte sul PC durante il collegamento: le sole in cui il telefono può scrivere.
+    opened: HashSet<String>,
+}
+
 struct Running {
-    owner: String,
     session: u32,
     stop: Arc<Mutex<Option<End>>>,
     state: Arc<Mutex<Snapshot>>,
@@ -219,6 +249,7 @@ struct Running {
 #[derive(Default)]
 pub struct PhoneBridge {
     current: Mutex<Option<Running>>,
+    follow: Arc<Mutex<Follow>>,
     sessions: Mutex<u32>,
 }
 
@@ -228,11 +259,13 @@ fn guard<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl PhoneBridge {
     /// Avvia un collegamento su `ip` (porta scelta dal sistema), chiudendo quello precedente.
-    /// `owner` identifica chi l'ha aperto (il paziente) per `snapshot`; `label` (il nome del
-    /// paziente) finisce
-    /// solo nel QR, dopo `#`.
-    pub fn start(&self, owner: &str, ip: Ipv4Addr, label: &str, limits: Limits, hooks: Hooks) -> io::Result<Link> {
+    /// Il telefono parte dalla scheda aperta adesso sul PC, se c'è.
+    pub fn start(&self, ip: Ipv4Addr, limits: Limits, hooks: Hooks) -> io::Result<Link> {
         self.stop(End::Disconnected);
+        {
+            let mut f = guard(&self.follow);
+            f.opened = f.current.iter().map(|t| t.id.clone()).collect();
+        }
         let session = {
             let mut n = guard(&self.sessions);
             *n = n.wrapping_add(1).max(1);
@@ -244,10 +277,9 @@ impl PhoneBridge {
         let secrets = Secrets::new();
         let address = format!("{ip}:{port}");
         let url = format!(
-            "http://{address}/?t={}#k={}&n={}",
+            "http://{address}/?t={}#k={}",
             hex(&secrets.token[..]),
-            hex(&secrets.key[..]),
-            percent_encode(label)
+            hex(&secrets.key[..])
         );
         let qr = qrcode::QrCode::with_error_correction_level(url.as_bytes(), qrcode::EcLevel::M)
             .map_err(|_| io::Error::other("indirizzo troppo lungo per il QR"))?;
@@ -268,13 +300,14 @@ impl PhoneBridge {
             hooks,
             stop: stop.clone(),
             state: state.clone(),
+            follow: self.follow.clone(),
             started: Instant::now(),
-            last_activity: Instant::now(),
+            last_seen: Instant::now(),
             failures: 0,
             seen_nonces: HashSet::new(),
         };
         std::thread::Builder::new().name("telefono".into()).spawn(move || server.run())?;
-        *guard(&self.current) = Some(Running { owner: owner.to_string(), session, stop, state });
+        *guard(&self.current) = Some(Running { session, stop, state });
         Ok(link)
     }
 
@@ -299,9 +332,35 @@ impl PhoneBridge {
         }
     }
 
-    /// Chi ha aperto l'ultimo collegamento e il suo stato; `None` se non ce n'è mai stato uno.
-    pub fn snapshot(&self) -> Option<(String, Snapshot)> {
-        guard(&self.current).as_ref().map(|r| (r.owner.clone(), *guard(&r.state)))
+    /// Stato dell'ultimo collegamento; `None` se non ce n'è mai stato uno.
+    pub fn snapshot(&self) -> Option<Snapshot> {
+        guard(&self.current).as_ref().map(|r| guard(&r.state).clone())
+    }
+
+    /// La scheda aperta sul PC è cambiata (`None` = nessuna): il telefono la segue.
+    pub fn set_target(&self, target: Option<Target>) {
+        let mut f = guard(&self.follow);
+        if let Some(t) = &target {
+            f.opened.insert(t.id.clone());
+        }
+        f.current = target;
+    }
+
+    /// Nome cambiato per la scheda aperta (corretto dal telefono stesso).
+    pub fn rename_target(&self, id: &str, name: &str) {
+        if let Some(t) = guard(&self.follow).current.as_mut().filter(|t| t.id == id) {
+            t.name = name.to_string();
+        }
+    }
+
+    /// Dimentica le schede aperte (blocco dell'archivio).
+    pub fn forget_targets(&self) {
+        *guard(&self.follow) = Follow::default();
+    }
+
+    /// Vero se la scheda è stata aperta sul PC durante questo collegamento.
+    pub fn was_opened(&self, id: &str) -> bool {
+        guard(&self.follow).opened.contains(id)
     }
 }
 
@@ -359,8 +418,10 @@ struct Server {
     hooks: Hooks,
     stop: Arc<Mutex<Option<End>>>,
     state: Arc<Mutex<Snapshot>>,
+    follow: Arc<Mutex<Follow>>,
     started: Instant,
-    last_activity: Instant,
+    /// Ultima richiesta valida del telefono abbinato.
+    last_seen: Instant,
     failures: u32,
     seen_nonces: HashSet<[u8; NONCE_LEN]>,
 }
@@ -378,9 +439,6 @@ impl Server {
             if !paired && self.started.elapsed() > self.limits.pairing {
                 break End::PairingExpired;
             }
-            if paired && self.limits.idle.is_some_and(|idle| self.last_activity.elapsed() > idle) {
-                break End::Idle;
-            }
             match self.listener.accept() {
                 Ok((stream, _)) => match self.handle(stream) {
                     Outcome::Ok => {}
@@ -393,7 +451,15 @@ impl Server {
                         }
                     }
                 },
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => std::thread::sleep(POLL),
+                // solo senza richieste in attesa: dopo un invio lungo la prossima potrebbe essere la sua
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    let online = paired && self.last_seen.elapsed() <= self.limits.online;
+                    let before = guard(&self.state).online;
+                    if online != before {
+                        self.changed(|s| s.online = online);
+                    }
+                    std::thread::sleep(POLL);
+                }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
                 Err(_) => break End::Failed,
             }
@@ -402,7 +468,8 @@ impl Server {
         let snap = {
             let mut s = guard(&self.state);
             s.ended = Some(end);
-            *s
+            s.online = false;
+            s.clone()
         };
         drop(self.listener); // porta chiusa prima di avvisare il PC
         drop(self.secrets);
@@ -413,7 +480,7 @@ impl Server {
         let snap = {
             let mut s = guard(&self.state);
             f(&mut s);
-            *s
+            s.clone()
         };
         (self.hooks.on_change)(snap);
     }
@@ -421,7 +488,7 @@ impl Server {
     fn handle(&mut self, mut stream: TcpStream) -> Outcome {
         // il listener non blocca; la connessione sì, ma con tempi massimi
         if stream.set_nonblocking(false).is_err()
-            || stream.set_read_timeout(Some(READ_TIMEOUT)).is_err()
+            || stream.set_read_timeout(Some(HEAD_TIMEOUT)).is_err()
             || stream.set_write_timeout(Some(READ_TIMEOUT)).is_err()
         {
             return Outcome::Ok;
@@ -433,6 +500,9 @@ impl Server {
             Err(http::HttpError::Io) => return Outcome::Ok,
             Err(_) => return self.reply(&mut stream, 400, "Richiesta non valida.", Outcome::Ok),
         };
+        if stream.set_read_timeout(Some(READ_TIMEOUT)).is_err() {
+            return Outcome::Ok;
+        }
         if head.header("host") != Some(self.host.as_str()) {
             return self.reply(&mut stream, 421, "Indirizzo non valido.", Outcome::Ok);
         }
@@ -440,6 +510,7 @@ impl Server {
             ("GET", "/") => self.page(&mut stream, &head),
             ("GET", "/app.js") => self.script(&mut stream, APP_JS),
             ("GET", "/nacl.js") => self.script(&mut stream, NACL_JS),
+            ("POST", "/paziente") => self.follow(&mut stream, &mut head, deadline),
             ("POST", "/file") => self.upload(&mut stream, &mut head, deadline),
             ("POST", "/scheda") => self.record(&mut stream, &mut head, deadline),
             ("POST", "/fine") => self.finish(&mut stream, &mut head, deadline),
@@ -463,7 +534,7 @@ impl Server {
         Some(bool::from(sent.ct_eq(&ours[..])))
     }
 
-    /// Pagina: (una volta sola) con il token del QR, oppure con il cookie di sessione.
+    /// Pagina: (una volta sola) con il token del QR, oppure con il cookie.
     ///
     /// Il token viene guardato per primo: i cookie valgono per l'indirizzo e non per la porta, e
     /// un telefono già collegato a un codice precedente rimanda il suo vecchio cookie `s`, che
@@ -486,18 +557,21 @@ impl Server {
         }
         let mut cookie = Zeroizing::new([0u8; 16]);
         OsRng.fill_bytes(&mut cookie[..]);
-        let set = Zeroizing::new(format!("s={}; Path=/; HttpOnly; SameSite=Strict", hex(&cookie[..])));
+        let set = Zeroizing::new(format!("s={}; Path=/; Max-Age={COOKIE_MAX_AGE}; HttpOnly; SameSite=Strict", hex(&cookie[..])));
         self.secrets.cookie = Some(cookie);
-        self.last_activity = Instant::now();
+        self.last_seen = Instant::now();
         let _ = http::respond(stream, 200, "text/html; charset=utf-8", &[csp[0], ("Set-Cookie", set.as_str())], PAGE.as_bytes());
         tracing::info!("telefono collegato");
-        self.changed(|s| s.paired = true);
+        self.changed(|s| {
+            s.paired = true;
+            s.online = true;
+        });
         Outcome::Ok
     }
 
     fn refused(&self, stream: &mut TcpStream, counts: bool) -> Outcome {
-        let msg = "Collegamento non valido o già usato da un altro telefono. Dal computer apri di nuovo \
-                   \"Dal telefono\" e inquadra il nuovo codice.";
+        let msg = "Collegamento non valido o già usato da un altro telefono. Sul computer premi \
+                   \"Collega telefono\" e inquadra il nuovo codice.";
         self.reply(stream, 403, msg, if counts { Outcome::Failure } else { Outcome::Ok })
     }
 
@@ -531,10 +605,26 @@ impl Server {
             return Err(self.reply(stream, 400, "Richiesta non valida.", Outcome::Failure));
         };
         self.seen_nonces.insert(nonce);
+        self.last_seen = Instant::now();
         Ok(plain)
     }
 
-    /// `secretbox(tipo (1 byte) || lunghezza del nome (1 byte) || nome UTF-8 || file)`.
+    /// Quale scheda è aperta sul PC: `{"patient": {"id", "name"} | null}`, cifrata. La pagina lo
+    /// chiede ogni pochi secondi; non conta come attività.
+    fn follow(&mut self, stream: &mut TcpStream, head: &mut http::Head, deadline: Instant) -> Outcome {
+        if let Err(outcome) = self.open_sealed(stream, head, deadline, NONCE_LEN + TAG_LEN + 1) {
+            return outcome;
+        }
+        let json = {
+            let f = guard(&self.follow);
+            Zeroizing::new(serde_json::json!({ "patient": f.current }).to_string().into_bytes())
+        };
+        let _ = http::respond(stream, 200, "application/octet-stream", &[], &seal(&self.secrets.key, &json));
+        Outcome::Ok
+    }
+
+    /// `secretbox(tipo || lunghezza della scheda || scheda || lunghezza del nome || nome UTF-8 ||
+    /// file)`: tipo e lunghezze sono di 1 byte.
     fn upload(&mut self, stream: &mut TcpStream, head: &mut http::Head, deadline: Instant) -> Outcome {
         let plain = match self.open_sealed(stream, head, deadline, MAX_BODY) {
             Ok(p) => p,
@@ -554,8 +644,11 @@ impl Server {
         }
         match (self.hooks.save)(item) {
             Ok(category) => {
-                self.last_activity = Instant::now();
-                self.changed(|s| s.received += 1);
+                self.last_seen = Instant::now();
+                self.changed(|s| {
+                    s.received += 1;
+                    s.patient = Some(item.patient.to_string());
+                });
                 let received = guard(&self.state).received;
                 let body = format!("{{\"received\":{received},\"category\":\"{category}\"}}");
                 let _ = http::respond(stream, 200, "application/json", &[], body.as_bytes());
@@ -580,9 +673,11 @@ impl Server {
         }
         match (self.hooks.record)(&plain) {
             Ok(reply) => {
-                self.last_activity = Instant::now();
-                if reply.changed {
-                    self.changed(|s| s.updates += 1);
+                if let Some(patient) = reply.changed {
+                    self.changed(|s| {
+                        s.updates += 1;
+                        s.patient = Some(patient);
+                    });
                 }
                 let sealed = seal(&self.secrets.key, &reply.json);
                 let _ = http::respond(stream, 200, "application/octet-stream", &[], &sealed);
@@ -632,12 +727,19 @@ fn seal(key: &[u8; 32], plain: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Tipo, nome e file da `tipo || lunghezza del nome || nome || file`.
+/// `tipo || lunghezza della scheda || scheda || lunghezza del nome || nome || file`.
 fn parse_item(plain: &[u8]) -> Option<Received<'_>> {
     let (&kind, rest) = plain.split_first()?;
-    let (&len, rest) = rest.split_first()?;
-    let (name, file) = rest.split_at_checked(usize::from(len))?;
-    Some(Received { kind: Kind::from_byte(kind)?, name: std::str::from_utf8(name).ok()?, file })
+    let (patient, rest) = short_text(rest)?;
+    let (name, file) = short_text(rest)?;
+    Some(Received { kind: Kind::from_byte(kind)?, patient, name, file })
+}
+
+/// Testo UTF-8 preceduto dalla sua lunghezza in un byte, e quello che segue.
+fn short_text(bytes: &[u8]) -> Option<(&str, &[u8])> {
+    let (&len, rest) = bytes.split_first()?;
+    let (text, rest) = rest.split_at_checked(usize::from(len))?;
+    Some((std::str::from_utf8(text).ok()?, rest))
 }
 
 fn unhex<const N: usize>(s: &str) -> Option<Zeroizing<[u8; N]>> {
@@ -649,17 +751,4 @@ fn unhex<const N: usize>(s: &str) -> Option<Zeroizing<[u8; N]>> {
         *o = u8::from_str_radix(&s[2 * i..2 * i + 2], 16).ok()?;
     }
     Some(out)
-}
-
-/// Per il frammento del QR: lettere e cifre restano, il resto si codifica in UTF-8.
-fn percent_encode(s: &str) -> String {
-    let mut out = String::new();
-    for b in s.bytes() {
-        if b.is_ascii_alphanumeric() || b == b'.' {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
 }

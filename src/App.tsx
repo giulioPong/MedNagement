@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Patient } from "./api/types";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { PhoneButton, PhoneDialog } from "./components/PhoneDialog";
 import { RecoveryKeyDialog } from "./components/RecoveryKeyDialog";
 import { AuditBanner, Notices } from "./components/Notices";
 import { Home } from "./screens/Home";
@@ -11,6 +12,7 @@ import { PatientScreen } from "./screens/PatientScreen";
 import { SettingsScreen } from "./screens/SettingsScreen";
 import { StatsScreen } from "./screens/StatsScreen";
 import { TrashScreen } from "./screens/TrashScreen";
+import { PhoneProvider, usePhone } from "./session/PhoneContext";
 import { SessionProvider, useSession } from "./session/SessionContext";
 import { NO_FILTERS } from "./filters";
 import { useStudioName } from "./preferences";
@@ -41,6 +43,17 @@ function sectionOf(v: View): Section | null {
   // l'importazione si apre dalle Impostazioni: resta evidenziata quella sezione
   if (v.kind === "import") return "settings";
   return v.kind === "trash" || v.kind === "settings" ? v.kind : "patients";
+}
+
+/** Pulsante del telefono e, quando serve, la sua finestra. */
+function PhoneLinkControl() {
+  const { dialogOpen } = usePhone();
+  return (
+    <>
+      <PhoneButton />
+      {dialogOpen && <PhoneDialog />}
+    </>
+  );
 }
 
 /** Interfaccia dell'archivio aperto. Ricreata da zero a ogni sblocco (key = sessionKey). */
@@ -147,61 +160,66 @@ function UnlockedApp() {
       break;
   }
   const current = sectionOf(view);
+  // la scheda che il telefono collegato segue: resta quella anche mentre se ne modificano i dati
+  const openId = view.kind === "patient" ? view.id : view.kind === "edit" ? view.patient.id : null;
   const go = (s: Section) => navigate(s === "patients" ? { kind: "home" } : { kind: s });
 
   return (
-    <div className="app">
-      <a
-        href="#contenuto"
-        className="skip-link"
-        onClick={(e) => {
-          e.preventDefault();
-          mainRef.current?.focus();
-        }}
-      >
-        Salta al contenuto
-      </a>
-      <div className="peek-zone" aria-hidden="true" />
-      <header className="topbar">
-        <button
-          type="button"
-          className="brand"
-          title="Pagina iniziale"
-          aria-current={view.kind === "stats" ? "page" : undefined}
-          onClick={() => navigate({ kind: "stats" })}
+    <PhoneProvider patientId={openId} screen={view.kind}>
+      <div className="app">
+        <a
+          href="#contenuto"
+          className="skip-link"
+          onClick={(e) => {
+            e.preventDefault();
+            mainRef.current?.focus();
+          }}
         >
-          MedNagement
-          {studioName && <span className="brand-studio">{studioName}</span>}
-        </button>
-        <nav aria-label="Sezioni">
-          {SECTIONS.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              className="nav-link"
-              aria-current={current === s.id ? "page" : undefined}
-              onClick={() => go(s.id)}
-            >
-              {s.label}
-            </button>
-          ))}
-        </nav>
-        <button type="button" className="button lock-button" onClick={() => void confirmDiscard().then((ok) => (ok ? lock() : undefined))}>
-          Blocca archivio
-        </button>
-      </header>
-      <AuditBanner />
-      <main className="content" id="contenuto" tabIndex={-1} ref={mainRef}>
-        <Notices />
-        <ErrorBoundary resetKey={screenKey} onReset={() => setView({ kind: "stats" })}>
-          {/* la chiave rimonta il contenitore a ogni schermata nuova: così parte la sua entrata */}
-          <div className="screen" key={screenKey}>
-            {content}
-          </div>
-        </ErrorBoundary>
-      </main>
-      {pendingRecoveryKey && <RecoveryKeyDialog recoveryKey={pendingRecoveryKey} onConfirm={confirmRecoveryKey} />}
-    </div>
+          Salta al contenuto
+        </a>
+        <div className="peek-zone" aria-hidden="true" />
+        <header className="topbar">
+          <button
+            type="button"
+            className="brand"
+            title="Pagina iniziale"
+            aria-current={view.kind === "stats" ? "page" : undefined}
+            onClick={() => navigate({ kind: "stats" })}
+          >
+            MedNagement
+            {studioName && <span className="brand-studio">{studioName}</span>}
+          </button>
+          <nav aria-label="Sezioni">
+            {SECTIONS.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                className="nav-link"
+                aria-current={current === s.id ? "page" : undefined}
+                onClick={() => go(s.id)}
+              >
+                {s.label}
+              </button>
+            ))}
+          </nav>
+          <PhoneLinkControl />
+          <button type="button" className="button lock-button" onClick={() => void confirmDiscard().then((ok) => (ok ? lock() : undefined))}>
+            Blocca archivio
+          </button>
+        </header>
+        <AuditBanner />
+        <main className="content" id="contenuto" tabIndex={-1} ref={mainRef}>
+          <Notices />
+          <ErrorBoundary resetKey={screenKey} onReset={() => setView({ kind: "stats" })}>
+            {/* la chiave rimonta il contenitore a ogni schermata nuova: così parte la sua entrata */}
+            <div className="screen" key={screenKey}>
+              {content}
+            </div>
+          </ErrorBoundary>
+        </main>
+        {pendingRecoveryKey && <RecoveryKeyDialog recoveryKey={pendingRecoveryKey} onConfirm={confirmRecoveryKey} />}
+      </div>
+    </PhoneProvider>
   );
 }
 

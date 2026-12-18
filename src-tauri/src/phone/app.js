@@ -2,8 +2,12 @@
 // (`#k=...`), che il browser non manda al server. Foto e documenti fotografati vengono
 // ridimensionati in JPEG (questo toglie anche i dati nascosti, come la posizione), gli altri
 // file partono così come sono. Ogni invio è cifrato con nacl.secretbox: tipo (`Kind` in Rust),
-// lunghezza del nome, nome scelto qui e file. Nota di seduta, dati del paziente e anamnesi
-// passano da `/scheda` come JSON cifrato, e la risposta (i dati attuali) torna cifrata.
+// scheda, nome scelto qui e file. Nota di seduta, dati del paziente e anamnesi passano da
+// `/scheda` come JSON cifrato, e la risposta (i dati attuali) torna cifrata.
+//
+// La pagina segue la scheda aperta sul computer (`/paziente`, ogni pochi secondi). Se qui c'è
+// qualcosa di non inviato NON cambia scheda da sola: avvisa e lascia scegliere. Ogni invio porta
+// con sé la scheda per cui è stato preparato, mai quella aperta nel momento in cui parte.
 "use strict";
 (function () {
   var MAX_SIDE = 3500;
@@ -15,6 +19,8 @@
   var MAX_FILE = 50 * 1024 * 1024;
   /** Caratteri del nome scritto qui (il computer ne tiene al massimo 120, estensione compresa). */
   var MAX_NAME = 100;
+  /** Ogni quanto si chiede la scheda aperta (il computer ci dà in pausa dopo 20 secondi). */
+  var FOLLOW_EVERY = 2500;
 
   var $ = function (id) {
     return document.getElementById(id);
@@ -48,7 +54,15 @@
     });
     confirmBox.hidden = true;
     queue = [];
+    $("offline").hidden = true;
+    $("other").hidden = true;
+    if (!patient) $("waiting").hidden = true;
     setStatus(text, bad !== false);
+  }
+
+  /** Il computer non risponde: si continua a provare, quello che è scritto qui resta. */
+  function setOffline(on) {
+    if (!ended) $("offline").hidden = !on;
   }
 
   function fromHex(h) {
@@ -63,14 +77,16 @@
   var queue = [];
   var busy = false;
   var ended = false;
+  /** Scheda mostrata qui, `{ id, name }`: gli invii vanno a questa. */
+  var patient = null;
+  /** Scheda aperta adesso sul computer. */
+  var remote = null;
 
   if (!key || !window.nacl || !window.fetch) {
     disable("Apri questa pagina inquadrando il codice mostrato sul computer.");
     return;
   }
-  var who = fragment.get("n");
-  if (who) $("who").textContent = who;
-  // il token del QR è già stato usato: la sessione ora è nel cookie
+  // il token del QR è già stato usato: da qui in poi vale il cookie
   if (location.search) history.replaceState(null, "", "/" + location.hash);
 
   // ───── sezioni ─────
@@ -84,6 +100,7 @@
     });
     setStatus("", false);
     if (name === "card") loadCard();
+    else follow();
   }
 
   tabs.forEach(function (t) {
@@ -187,13 +204,16 @@
     return bytes;
   }
 
-  function packItem(kind, name, data) {
+  function packItem(kind, patientId, name, data) {
+    var id = nameBytes(patientId);
     var n = nameBytes(name);
-    var plain = new Uint8Array(2 + n.length + data.length);
+    var plain = new Uint8Array(3 + id.length + n.length + data.length);
     plain[0] = kind;
-    plain[1] = n.length;
-    plain.set(n, 2);
-    plain.set(data, 2 + n.length);
+    plain[1] = id.length;
+    plain.set(id, 2);
+    plain[2 + id.length] = n.length;
+    plain.set(n, 3 + id.length);
+    plain.set(data, 3 + id.length + n.length);
     data.fill(0);
     return seal(plain);
   }
@@ -312,7 +332,8 @@
   }
 
   function confirmSend() {
-    if (!pending) return;
+    if (!pending || !patient) return;
+    var to = patient;
     var files = pending.files.map(function (p) {
       return p.file;
     });
@@ -326,14 +347,18 @@
         var parts = splitName(f.name || "");
         name = (base || parts[0]) + parts[1];
       }
-      queue.push({ file: f, kind: kind, name: name });
+      queue.push({ file: f, kind: kind, name: name, patient: to });
     });
     closeAsk();
     pump();
+    follow();
   }
 
   $("send").addEventListener("click", confirmSend);
-  $("cancel").addEventListener("click", closeAsk);
+  $("cancel").addEventListener("click", function () {
+    closeAsk();
+    follow();
+  });
   nameInput.addEventListener("keydown", function (e) {
     if (e.key === "Enter") {
       e.preventDefault();
@@ -358,7 +383,7 @@
   async function sendOne(item) {
     count += 1;
     var shown = item.name ? item.name + (item.kind === FILE ? "" : ".jpg") : WHAT[item.kind];
-    var label = count + ". " + shown;
+    var label = count + ". " + shown + " (" + item.patient.name + ")";
     var row = addRow(label);
     var data;
     try {
@@ -371,17 +396,18 @@
     row.textContent = label + ": invio…";
     var res;
     try {
-      res = await post("/file", packItem(item.kind, item.name, data));
+      res = await post("/file", packItem(item.kind, item.patient.id, item.name, data));
     } catch (e) {
       row.className = "bad";
-      row.textContent = label + ": non inviato.";
-      disable("Il computer non risponde: il collegamento è stato chiuso, oppure il telefono non è sulla rete Wi-Fi dello studio.");
+      row.textContent = label + ": non inviato, il computer non risponde.";
+      setOffline(true);
+      retryButton(row, item);
       return;
     }
     if (res.ok) {
       var answer = await res.json();
       row.className = "ok";
-      row.textContent = label + ": salvato nella scheda (" + answer.category + ").";
+      row.textContent = label + ": salvato in " + answer.category + ".";
       setStatus(answer.received === 1 ? "1 file salvato." : answer.received + " file salvati.", false);
       return;
     }
@@ -389,6 +415,21 @@
     row.className = "bad";
     row.textContent = label + ": " + message;
     if (res.status === 403 || res.status === 423) disable(message);
+    else if (res.status === 500) retryButton(row, item);
+  }
+
+  /** "Riprova" per un file non salvato: resta destinato alla sua scheda. */
+  function retryButton(row, item) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.className = "retry";
+    b.textContent = "Riprova";
+    b.addEventListener("click", function () {
+      row.remove();
+      queue.push(item);
+      pump();
+    });
+    row.appendChild(b);
   }
 
   async function pump() {
@@ -398,9 +439,27 @@
     busy = false;
   }
 
+  /** Fotocamera o scelta file aperta: la scheda non cambia finché non si torna qui. */
+  var picking = false;
+  document.addEventListener(
+    "click",
+    function () {
+      picking = false;
+    },
+    true,
+  );
+
   sources.forEach(function (source) {
     var input = source[0];
+    input.addEventListener("click", function () {
+      picking = true;
+    });
+    input.addEventListener("cancel", function () {
+      picking = false;
+      follow();
+    });
     input.addEventListener("change", function () {
+      picking = false;
       var files = Array.prototype.slice.call(input.files || []);
       input.value = "";
       if (files.length > 0) ask(files, source[1], input.hasAttribute("capture"));
@@ -428,7 +487,7 @@
 
   /** Richiesta cifrata per la scheda; i dati aggiornati, oppure `null` (messaggio già a schermo). */
   async function record(request) {
-    if (ended) return null;
+    if (ended || !patient) return null;
     if (saving) {
       setStatus("Aspetta che finisca il salvataggio in corso, poi riprova.", true);
       return null;
@@ -437,9 +496,10 @@
     try {
       var res;
       try {
-        res = await post("/scheda", seal(new TextEncoder().encode(JSON.stringify(request))));
+        res = await post("/scheda", seal(new TextEncoder().encode(JSON.stringify({ patientId: patient.id, request: request }))));
       } catch (e) {
-        disable("Il computer non risponde: il collegamento è stato chiuso, oppure il telefono non è sulla rete Wi-Fi dello studio.");
+        setOffline(true);
+        setStatus("Non salvato: il computer non risponde. Quello che hai scritto resta qui, riprova.", true);
         return null;
       }
       if (!res.ok) {
@@ -488,10 +548,11 @@
     $("note-reason").value = "";
     $("note-body").value = "";
     $("note-next").value = "";
-    setStatus("Nota salvata nel diario.", false);
-    var row = addRow("Nota" + (reason ? ": " + reason : ""));
+    setStatus("Nota salvata nel diario di " + patient.name + ".", false);
+    var row = addRow("Nota");
     row.className = "ok";
-    row.textContent = "Nota" + (reason ? " (" + reason + ")" : "") + ": salvata nel diario.";
+    row.textContent = "Nota" + (reason ? " \"" + reason + "\"" : "") + " (" + patient.name + "): salvata nel diario.";
+    follow();
   });
 
   /** Campi dei due moduli della scheda, con il nome nel JSON. */
@@ -536,7 +597,9 @@
   async function loadCard() {
     if (cardLoaded || ended) return;
     $("card-wait").textContent = "Caricamento dei dati…";
+    var to = patient;
     var card = await record({ op: "read" });
+    if (patient !== to) return;
     if (!card) {
       $("card-wait").textContent = "Dati non disponibili. Riapri questa sezione per riprovare.";
       return;
@@ -547,6 +610,7 @@
     cardLoaded = true;
     $("card-wait").hidden = true;
     $("card-forms").hidden = false;
+    follow();
   }
 
   async function saveForm(op, fields, done) {
@@ -557,10 +621,14 @@
     }
     v.op = op;
     setStatus("Salvataggio…", false);
+    var to = patient;
     var card = await record(v);
-    if (!card) return;
+    if (!card || patient !== to) return;
     fill(fields, card);
-    setStatus(done, false);
+    patient.name = (card.lastName + " " + card.firstName).trim();
+    $("who").textContent = patient.name;
+    setStatus(done + " (" + patient.name + ")", false);
+    follow();
   }
 
   $("contacts-send").addEventListener("click", function () {
@@ -568,11 +636,134 @@
       setStatus("Cognome e nome non possono restare vuoti.", true);
       return;
     }
-    saveForm("contacts", CONTACTS, "Dati del paziente salvati.");
+    saveForm("contacts", CONTACTS, "Dati salvati");
   });
   $("anamnesis-send").addEventListener("click", function () {
-    saveForm("anamnesis", ANAMNESIS, "Anamnesi salvata.");
+    saveForm("anamnesis", ANAMNESIS, "Anamnesi salvata");
   });
+
+  // ───── scheda aperta sul computer ─────
+
+  function filled(ids) {
+    return ids.some(function (id) {
+      return $(id).value.trim() !== "";
+    });
+  }
+
+  /** Qualcosa di scritto o scelto e non ancora inviato per la scheda mostrata. */
+  function unsent() {
+    return (
+      pending !== null ||
+      filled(["note-reason", "note-body", "note-next"]) ||
+      (cardLoaded && !(unchanged(CONTACTS, values(CONTACTS)) && unchanged(ANAMNESIS, values(ANAMNESIS))))
+    );
+  }
+
+  /** Chi sta per scrivere (cursore in un campo) o ha la fotocamera aperta non cambia scheda. */
+  function occupied() {
+    var el = document.activeElement;
+    return picking || saving || unsent() || (!!el && /^(INPUT|TEXTAREA)$/.test(el.tagName) && el.type !== "file");
+  }
+
+  function show(next) {
+    var changed = patient !== null && next !== null && patient.id !== next.id;
+    if (pending) closeAsk();
+    ["note-reason", "note-body", "note-next"].concat(
+      CONTACTS.concat(ANAMNESIS).map(function (f) {
+        return f[0];
+      }),
+    ).forEach(function (id) {
+      $(id).value = "";
+    });
+    $("note-date").value = today();
+    saved = null;
+    cardLoaded = false;
+    $("card-forms").hidden = true;
+    $("card-wait").hidden = false;
+    patient = next && { id: next.id, name: next.name };
+    $("other").hidden = true;
+    $("work").hidden = !patient;
+    $("waiting").hidden = !!patient;
+    if (!patient) {
+      $("waiting-title").textContent = "Telefono collegato";
+      $("waiting-text").textContent = "Apri la scheda di un paziente sul computer: comparirà qui da sola.";
+      if (statusLine.textContent.indexOf("Ora sei") === 0) setStatus("", false);
+      return;
+    }
+    var who = $("who");
+    who.textContent = patient.name;
+    who.classList.remove("changed");
+    if (changed) {
+      void who.offsetWidth; // fa ripartire l'animazione
+      who.classList.add("changed");
+      setStatus("Ora sei sulla scheda di " + patient.name + ".", false);
+    }
+    if (!$("card").hidden) loadCard();
+  }
+
+  /** Allinea la pagina alla scheda aperta sul computer, se qui non c'è niente in sospeso. */
+  function follow() {
+    if (ended || !synced) return;
+    if (patient && remote && patient.id === remote.id) {
+      patient.name = remote.name;
+      $("who").textContent = remote.name;
+      $("other").hidden = true;
+      return;
+    }
+    if (!patient || !occupied()) {
+      show(remote);
+      return;
+    }
+    $("other-text").textContent = remote
+      ? "Sul computer ora è aperta la scheda di " + remote.name + ". Quello che invii da qui va ancora a " + patient.name + "."
+      : "Sul computer la scheda di " + patient.name + " è stata chiusa. Puoi comunque finire e inviare.";
+    $("other-go").hidden = !remote;
+    if (remote) $("other-go").textContent = "Passa a " + remote.name;
+    $("other").hidden = false;
+  }
+
+  $("other-go").addEventListener("click", function () {
+    if (!remote || saving) return;
+    if (
+      unsent() &&
+      !window.confirm("Quello che non hai inviato per " + patient.name + " andrà perso. Passare a " + remote.name + "?")
+    )
+      return;
+    show(remote);
+  });
+  document.addEventListener("focusout", function () {
+    setTimeout(follow, 0);
+  });
+
+  /** Vero dopo la prima risposta del computer. */
+  var synced = false;
+  var asking = false;
+
+  async function askPatient() {
+    if (asking || ended || document.hidden) return;
+    asking = true;
+    try {
+      var res = await post("/paziente", seal(new Uint8Array(0)));
+      if (!res.ok) {
+        var message = await res.text();
+        if (res.status === 403 || res.status === 423) disable(message);
+        return;
+      }
+      var answer = openReply(new Uint8Array(await res.arrayBuffer()));
+      if (!answer) return;
+      setOffline(false);
+      remote = answer.patient;
+      synced = true;
+      follow();
+    } catch (e) {
+      setOffline(true);
+    } finally {
+      asking = false;
+    }
+  }
+  setInterval(askPatient, FOLLOW_EVERY);
+  document.addEventListener("visibilitychange", askPatient);
+  askPatient();
 
   // ───── fine ─────
 
@@ -581,12 +772,14 @@
       setStatus("Aspetta che finiscano gli invii, poi disconnetti.", true);
       return;
     }
+    if (unsent() && !window.confirm("Quello che non hai inviato per " + patient.name + " andrà perso. Disconnettere?")) return;
     if (lock && !window.confirm("Bloccare l'archivio sul computer? Per riaprirlo servirà la password.")) return;
     var res;
     try {
       res = await post("/fine", seal(new Uint8Array([lock ? 1 : 0])));
     } catch (e) {
-      disable("Il computer non risponde: il collegamento è già chiuso.");
+      setOffline(true);
+      setStatus("Non disconnesso: il computer non risponde. Puoi disconnettere dal computer.", true);
       return;
     }
     if (!res.ok) {
@@ -595,6 +788,7 @@
       else setStatus(message, true);
       return;
     }
+    $("work").hidden = true; // niente dati del paziente su una pagina finita
     disable(
       lock ? "Disconnesso e archivio bloccato sul computer. Puoi chiudere questa pagina." : "Disconnesso. Puoi chiudere questa pagina.",
       false,

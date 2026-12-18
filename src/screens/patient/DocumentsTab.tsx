@@ -84,8 +84,6 @@ export function DocumentsTab(props: {
   filter: DocFilter;
   onFilterChange: (f: DocFilter) => void;
   onAdd: () => void;
-  /** "Dal telefono": foto e documenti dal telefono con un QR. */
-  onPhone: () => void;
   onOpen: (list: DocumentInfo[], index: number) => void;
   actions: Actions;
 }) {
@@ -128,13 +126,10 @@ export function DocumentsTab(props: {
             <button type="button" className="button primary" onClick={props.onAdd}>
               Aggiungi documenti
             </button>
-            <button type="button" className="button" onClick={props.onPhone}>
-              Dal telefono
-            </button>
           </span>
         )}
       </div>
-      {!props.readOnly && <p className="hint">Puoi anche trascinare file o cartelle in questa finestra.</p>}
+      {!props.readOnly && <p className="hint">Puoi anche trascinare file o cartelle in questa finestra, o inviarli dal telefono ("Collega telefono", in alto).</p>}
       {docs.length === 0 ? (
         <p className="empty">Nessun documento in questa scheda.</p>
       ) : (

@@ -96,14 +96,14 @@ Informazioni**.
   dei pazienti né dello studio.** Come ogni connessione, rende visibile a GitHub l'indirizzo IP del
   computer. Gli aggiornamenti si installano solo su conferma e sono firmati digitalmente: se la
   firma non corrisponde, vengono scartati.
-- **Dal telefono** (facoltativo): solo quando lo si apre dalla scheda di un paziente, il programma
+- **Dal telefono** (facoltativo): solo dopo aver premuto "Collega telefono", il programma
   accetta da un telefono sulla **rete locale** dello studio, senza internet, foto, documenti
   fotografati e altri file, note di seduta per il diario clinico e correzioni a nome, recapiti e
-  anamnesi. Tutto viaggia cifrato, va solo nella scheda di quel paziente ed è annotato nel registro
-  degli accessi come arrivato dal telefono. Il collegamento si chiude da solo (al blocco
-  dell'archivio e, se impostato, dopo un tempo senza invii; di serie 20 minuti). Il telefono
-  riceve il nome del paziente della scheda aperta e, solo se si apre la sezione per correggerli,
-  i suoi recapiti e la sua anamnesi; non vede altri dati né altri pazienti. Le copie rimaste sul
+  anamnesi. Tutto viaggia cifrato, va solo nelle schede aperte sul computer durante il collegamento
+  ed è annotato nel registro degli accessi come arrivato dal telefono. Il collegamento resta attivo
+  finché non lo si chiude dal computer o dal telefono, o finché l'archivio non si blocca. Il telefono
+  riceve il nome del paziente della scheda aperta in quel momento e, solo se si apre la sezione per
+  correggerli, i suoi recapiti e la sua anamnesi; non vede altri dati né elenchi. Le copie rimaste sul
   telefono (galleria, scansioni, file scaricati, cronologia del browser) vanno cancellate. La
   **dettatura vocale** delle tastiere spesso passa da servizi di Apple o Google: per i dati
   sanitari è meglio scrivere, o usare la dettatura solo dove avviene sul telefono.

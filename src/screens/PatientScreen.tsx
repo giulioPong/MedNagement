@@ -8,7 +8,6 @@ import { PrivacyPanel } from "../components/PrivacyPanel";
 import type { DocumentInfo, Patient, PatientTab, UploadReport } from "../api/types";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { DocumentViewer } from "../components/DocumentViewer";
-import { PhoneDialog } from "../components/PhoneDialog";
 import { UploadDialog } from "../components/UploadDialog";
 import { useFileDrop } from "../components/useFileDrop";
 import { ClinicalSummaryLine, toTreatOf } from "../components/ClinicalSummaryLine";
@@ -16,6 +15,7 @@ import { formatAge } from "../format";
 import { savedPatientTab, savePatientTab, useStudioName } from "../preferences";
 import { PrintMenu } from "../components/PrintMenu";
 import { confirmDiscard, hasUnsavedChanges } from "../unsaved";
+import { usePhone, usePhoneArrivals } from "../session/PhoneContext";
 import { ErrorCallout } from "../components/ErrorCallout";
 import { DocumentsTab, type DocFilter } from "./patient/DocumentsTab";
 import { ContactData, FeedbackCallout, PersonalData } from "./patient/PatientParts";
@@ -49,9 +49,17 @@ export function PatientScreen(props: {
   const [viewer, setViewer] = useState<{ ids: string[]; index: number } | null>(null);
   const [tab, setTab] = useState<PatientTab>(savedPatientTab);
   const [pendingPaths, setPendingPaths] = useState<string[] | null>(null);
-  const [phoneOpen, setPhoneOpen] = useState(false);
   /** Cambia quando dal telefono arriva una nota: il diario si ricarica. */
   const [diaryVersion, setDiaryVersion] = useState(0);
+  const { dialogOpen: phoneOpen, refreshPatient } = usePhone();
+  usePhoneArrivals(
+    props.id,
+    () => void p.reloadDocs(),
+    () => {
+      void p.reloadPatient();
+      setDiaryVersion((n) => n + 1);
+    },
+  );
   const overlayOpen = confirmDelete || viewer !== null || pendingPaths !== null || phoneOpen || p.saveDialog !== null;
   const { hovering } = useFileDrop(patient !== null && !patient.inTrash && !overlayOpen, setPendingPaths);
   const viewerDocs = viewer ? viewer.ids.map((id) => docs.find((d) => d.id === id)).filter((d): d is DocumentInfo => !!d) : [];
@@ -123,7 +131,7 @@ export function PatientScreen(props: {
       {patient.inTrash && (
         <div className="callout warning">
           <span>Questa scheda è nel cestino insieme ai suoi documenti. Ripristinala per consultarli.</span>
-          <button type="button" className="button small" onClick={() => void p.restorePatient()} disabled={isPending(pendingKey.restorePatient)}>
+          <button type="button" className="button small" onClick={() => void p.restorePatient().then(refreshPatient)} disabled={isPending(pendingKey.restorePatient)}>
             Ripristina la scheda
           </button>
         </div>
@@ -152,14 +160,6 @@ export function PatientScreen(props: {
           <div className="patient-actions">
             <button type="button" className="button" onClick={() => props.onEdit(patient)}>
               Modifica dati
-            </button>
-            <button
-              type="button"
-              className="button"
-              onClick={() => setPhoneOpen(true)}
-              title="Foto, file, note di seduta, dati e anamnesi dal telefono, con un codice QR"
-            >
-              Dal telefono
             </button>
             <PrintMenu onPrint={(kind) => void p.startPrint(kind)} />
             <button
@@ -265,7 +265,6 @@ export function PatientScreen(props: {
             filter={filter}
             onFilterChange={setFilter}
             onAdd={() => void chooseFiles()}
-            onPhone={() => setPhoneOpen(true)}
             onOpen={openViewer}
             actions={p}
           />
@@ -278,19 +277,6 @@ export function PatientScreen(props: {
             Rilascia per aggiungere alla scheda di {patient.lastName} {patient.firstName}
           </p>
         </div>
-      )}
-
-      {phoneOpen && (
-        <PhoneDialog
-          patientId={patient.id}
-          patientName={`${patient.lastName} ${patient.firstName}`}
-          onReceived={() => void p.reloadDocs()}
-          onUpdated={() => {
-            void p.reloadPatient();
-            setDiaryVersion((n) => n + 1);
-          }}
-          onClose={() => setPhoneOpen(false)}
-        />
       )}
 
       {pendingPaths && (

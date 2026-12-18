@@ -44,8 +44,8 @@
         padding: 1.25rem 1rem 3rem;
       }
       h1 {
-        font-size: 1.35rem;
-        margin: 0.25rem 0 0.5rem;
+        font-size: 1.6rem;
+        margin: 0.25rem 0 0.75rem;
       }
       p {
         margin: 0 0 1rem;
@@ -78,6 +78,56 @@
         width: 1px;
         height: 1px;
         opacity: 0;
+      }
+      #who {
+        overflow-wrap: anywhere;
+      }
+      .who-label {
+        margin: 0;
+        font-size: 0.95rem;
+      }
+      /* paziente appena cambiato: si deve notare */
+      @keyframes changed {
+        from {
+          background: var(--accent);
+          color: var(--card);
+        }
+      }
+      h1.changed {
+        animation: changed 1.2s ease-out;
+        border-radius: 0.4rem;
+      }
+      .banner {
+        padding: 0.8rem;
+        margin: 0 0 1rem;
+        border: 2px solid var(--accent);
+        border-radius: 0.6rem;
+        background: var(--card);
+        color: var(--fg);
+        overflow-wrap: anywhere;
+      }
+      .banner p {
+        margin: 0;
+        color: inherit;
+      }
+      .banner .button {
+        margin: 0.75rem 0 0;
+        padding: 0.75rem;
+        font-size: 1rem;
+      }
+      #offline {
+        border-color: var(--bad);
+      }
+      li button.retry {
+        display: block;
+        margin: 0.5rem 0 0;
+        padding: 0.5rem 1rem;
+        font: inherit;
+        font-weight: 600;
+        color: var(--accent);
+        background: none;
+        border: 2px solid var(--accent);
+        border-radius: 0.5rem;
       }
       .button.off {
         opacity: 0.45;
@@ -279,103 +329,117 @@
   </head>
   <body>
     <main>
-      <h1>Per <span id="who">il paziente</span></h1>
-      <p>Quello che invii va nella scheda aperta sul computer. Viaggia cifrato sulla rete dello studio.</p>
-      <div class="tabs" role="tablist">
-        <button type="button" role="tab" id="tab-files" aria-controls="files" aria-selected="true">Foto e file</button>
-        <button type="button" role="tab" id="tab-note" aria-controls="note" aria-selected="false">Nota</button>
-        <button type="button" role="tab" id="tab-card" aria-controls="card" aria-selected="false">Scheda</button>
-      </div>
-
-      <section id="files" role="tabpanel" aria-labelledby="tab-files">
-        <div id="choose">
-          <label class="button primary">
-            <input id="take" type="file" accept="image/*" capture="environment" />
-            Scatta foto
-          </label>
-          <label class="button">
-            <input id="paper" type="file" accept="image/*" capture="environment" />
-            Fotografa un documento
-          </label>
-          <label class="button">
-            <input id="pick" type="file" accept="image/*" multiple />
-            Scegli dalla galleria
-          </label>
-          <label class="button">
-            <input id="file" type="file" multiple />
-            Carica un file
-          </label>
-          <p class="hint">
-            Le foto vanno in Foto, i documenti fotografati e i PDF in Documenti cartacei, gli altri file in Altro. Per un
-            documento di più pagine fai prima la scansione con il telefono (su iPhone: app File, "Scansiona documenti"),
-            poi caricala con "Carica un file". Massimo 50 MB per file.
-          </p>
+      <p class="banner" id="offline" role="alert" hidden>
+        Il computer non risponde. Controlla che il telefono sia sul Wi-Fi dello studio: appena torna, si ricollega da solo.
+        Se sul computer hai premuto "Disconnetti", inquadra un nuovo codice.
+      </p>
+      <section id="waiting" aria-live="polite">
+        <h1 id="waiting-title">Collegamento…</h1>
+        <p id="waiting-text">Sto chiedendo al computer quale scheda è aperta.</p>
+      </section>
+      <div id="work" hidden>
+        <p class="who-label">Stai lavorando sulla scheda di</p>
+        <h1 id="who" aria-live="polite"></h1>
+        <div class="banner" id="other" role="status" hidden>
+          <p id="other-text"></p>
+          <button type="button" class="button" id="other-go"></button>
         </div>
-        <section id="confirm" hidden aria-labelledby="confirm-what">
-          <h2 id="confirm-what">Foto</h2>
-          <ul id="thumbs"></ul>
-          <label class="button" id="more-button">
-            <input id="more" type="file" />
-            <span id="more-label">Scatta un'altra</span>
-          </label>
-          <label for="name">Nome del file</label>
-          <div class="name-row">
-            <input id="name" type="text" maxlength="100" autocomplete="off" enterkeyhint="send" />
-            <span id="ext" hidden></span>
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" id="tab-files" aria-controls="files" aria-selected="true">Foto e file</button>
+          <button type="button" role="tab" id="tab-note" aria-controls="note" aria-selected="false">Nota</button>
+          <button type="button" role="tab" id="tab-card" aria-controls="card" aria-selected="false">Scheda</button>
+        </div>
+
+        <section id="files" role="tabpanel" aria-labelledby="tab-files">
+          <div id="choose">
+            <label class="button primary">
+              <input id="take" type="file" accept="image/*" capture="environment" />
+              Scatta foto
+            </label>
+            <label class="button">
+              <input id="paper" type="file" accept="image/*" capture="environment" />
+              Fotografa un documento
+            </label>
+            <label class="button">
+              <input id="pick" type="file" accept="image/*" multiple />
+              Scegli dalla galleria
+            </label>
+            <label class="button">
+              <input id="file" type="file" multiple />
+              Carica un file
+            </label>
+            <p class="hint">
+              Le foto vanno in Foto, i documenti fotografati e i PDF in Documenti cartacei, gli altri file in Altro. Per un
+              documento di più pagine fai prima la scansione con il telefono (su iPhone: app File, "Scansiona documenti"),
+              poi caricala con "Carica un file". Massimo 50 MB per file.
+            </p>
           </div>
-          <p class="hint" id="name-hint"></p>
-          <p class="hint" id="confirm-many" hidden>Con più file si aggiunge un numero: "Nome (1)", "Nome (2)"…</p>
-          <button type="button" class="button primary" id="send">Invia</button>
-          <button type="button" class="button" id="cancel">Annulla</button>
+          <section id="confirm" hidden aria-labelledby="confirm-what">
+            <h2 id="confirm-what">Foto</h2>
+            <ul id="thumbs"></ul>
+            <label class="button" id="more-button">
+              <input id="more" type="file" />
+              <span id="more-label">Scatta un'altra</span>
+            </label>
+            <label for="name">Nome del file</label>
+            <div class="name-row">
+              <input id="name" type="text" maxlength="100" autocomplete="off" enterkeyhint="send" />
+              <span id="ext" hidden></span>
+            </div>
+            <p class="hint" id="name-hint"></p>
+            <p class="hint" id="confirm-many" hidden>Con più file si aggiunge un numero: "Nome (1)", "Nome (2)"…</p>
+            <button type="button" class="button primary" id="send">Invia</button>
+            <button type="button" class="button" id="cancel">Annulla</button>
+          </section>
         </section>
-      </section>
 
-      <section id="note" class="form" role="tabpanel" aria-labelledby="tab-note" hidden>
-        <label for="note-date">Data della visita</label>
-        <input class="field" id="note-date" type="date" />
-        <label for="note-reason">Motivo o prestazione <span class="optional">(facoltativo)</span></label>
-        <input class="field" id="note-reason" type="text" maxlength="200" autocomplete="off" />
-        <label for="note-body">Appunto</label>
-        <textarea class="field" id="note-body" rows="6" maxlength="5000"></textarea>
-        <p class="hint">
-          Si può dettare con il microfono della tastiera. Attenzione: su molti telefoni la dettatura passa dai server di
-          Apple o Google. Per dati delicati scrivi, oppure usa la dettatura solo se il telefono la fa senza internet.
-        </p>
-        <label for="note-next">Prossimo controllo <span class="optional">(facoltativo)</span></label>
-        <input class="field" id="note-next" type="date" />
-        <button type="button" class="button primary" id="note-send">Salva nel diario</button>
-      </section>
+        <section id="note" class="form" role="tabpanel" aria-labelledby="tab-note" hidden>
+          <label for="note-date">Data della visita</label>
+          <input class="field" id="note-date" type="date" />
+          <label for="note-reason">Motivo o prestazione <span class="optional">(facoltativo)</span></label>
+          <input class="field" id="note-reason" type="text" maxlength="200" autocomplete="off" />
+          <label for="note-body">Appunto</label>
+          <textarea class="field" id="note-body" rows="6" maxlength="5000"></textarea>
+          <p class="hint">
+            Si può dettare con il microfono della tastiera. Attenzione: su molti telefoni la dettatura passa dai server di
+            Apple o Google. Per dati delicati scrivi, oppure usa la dettatura solo se il telefono la fa senza internet.
+          </p>
+          <label for="note-next">Prossimo controllo <span class="optional">(facoltativo)</span></label>
+          <input class="field" id="note-next" type="date" />
+          <button type="button" class="button primary" id="note-send">Salva nel diario</button>
+        </section>
 
-      <section id="card" class="form" role="tabpanel" aria-labelledby="tab-card" hidden>
-        <p id="card-wait">Caricamento dei dati…</p>
-        <div id="card-forms" hidden>
-          <h2>Dati del paziente</h2>
-          <label for="c-last">Cognome</label>
-          <input class="field" id="c-last" type="text" maxlength="100" autocomplete="off" />
-          <label for="c-first">Nome</label>
-          <input class="field" id="c-first" type="text" maxlength="100" autocomplete="off" />
-          <label for="c-phone">Cellulare</label>
-          <input class="field" id="c-phone" type="tel" maxlength="30" autocomplete="off" />
-          <label for="c-email">Email</label>
-          <input class="field" id="c-email" type="email" maxlength="254" autocomplete="off" />
-          <label for="c-address">Indirizzo</label>
-          <input class="field" id="c-address" type="text" maxlength="300" autocomplete="off" />
-          <p class="hint">Data e luogo di nascita, codice fiscale e tutore si cambiano dal computer.</p>
-          <button type="button" class="button primary" id="contacts-send">Salva i dati</button>
+        <section id="card" class="form" role="tabpanel" aria-labelledby="tab-card" hidden>
+          <p id="card-wait">Caricamento dei dati…</p>
+          <div id="card-forms" hidden>
+            <h2>Dati del paziente</h2>
+            <label for="c-last">Cognome</label>
+            <input class="field" id="c-last" type="text" maxlength="100" autocomplete="off" />
+            <label for="c-first">Nome</label>
+            <input class="field" id="c-first" type="text" maxlength="100" autocomplete="off" />
+            <label for="c-phone">Cellulare</label>
+            <input class="field" id="c-phone" type="tel" maxlength="30" autocomplete="off" />
+            <label for="c-email">Email</label>
+            <input class="field" id="c-email" type="email" maxlength="254" autocomplete="off" />
+            <label for="c-address">Indirizzo</label>
+            <input class="field" id="c-address" type="text" maxlength="300" autocomplete="off" />
+            <p class="hint">Data e luogo di nascita, codice fiscale e tutore si cambiano dal computer.</p>
+            <button type="button" class="button primary" id="contacts-send">Salva i dati</button>
 
-          <h2>Anamnesi</h2>
-          <label for="a-allergies">Allergie</label>
-          <textarea class="field" id="a-allergies" rows="3" maxlength="2000"></textarea>
-          <label for="a-conditions">Patologie rilevanti</label>
-          <textarea class="field" id="a-conditions" rows="3" maxlength="2000"></textarea>
-          <label for="a-medications">Terapie in corso</label>
-          <textarea class="field" id="a-medications" rows="3" maxlength="2000"></textarea>
-          <label for="a-notes">Note cliniche</label>
-          <textarea class="field" id="a-notes" rows="4" maxlength="10000"></textarea>
-          <button type="button" class="button primary" id="anamnesis-send">Salva l'anamnesi</button>
-        </div>
-      </section>
+            <h2>Anamnesi</h2>
+            <label for="a-allergies">Allergie</label>
+            <textarea class="field" id="a-allergies" rows="3" maxlength="2000"></textarea>
+            <label for="a-conditions">Patologie rilevanti</label>
+            <textarea class="field" id="a-conditions" rows="3" maxlength="2000"></textarea>
+            <label for="a-medications">Terapie in corso</label>
+            <textarea class="field" id="a-medications" rows="3" maxlength="2000"></textarea>
+            <label for="a-notes">Note cliniche</label>
+            <textarea class="field" id="a-notes" rows="4" maxlength="10000"></textarea>
+            <button type="button" class="button primary" id="anamnesis-send">Salva l'anamnesi</button>
+          </div>
+        </section>
 
+      </div>
       <p id="status" role="status" aria-live="polite"></p>
       <ol id="log"></ol>
       <div id="end">

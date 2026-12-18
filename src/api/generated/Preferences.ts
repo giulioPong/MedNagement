@@ -28,8 +28,4 @@ lockOnSessionEvents: boolean,
 /**
  * Animazioni dell'interfaccia (di serie sì). Se no, tutto compare e cambia senza movimento.
  */
-animations: boolean, 
-/**
- * "Dal telefono": minuti senza invii prima della chiusura (`PHONE_IDLE_CHOICES`, 0 = mai).
- */
-phoneIdleMinutes: number, };
+animations: boolean, };

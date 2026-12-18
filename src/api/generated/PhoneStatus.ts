@@ -8,17 +8,21 @@ export type PhoneStatus = {
 /**
  * Numero del collegamento (0 = nessuno): gli avvisi di uno vecchio si riconoscono.
  */
-session: number, 
+session: number, active: boolean, paired: boolean, 
 /**
- * Scheda a cui vanno le foto; `None` se non è mai stato aperto un collegamento.
+ * Il telefono si è fatto vivo da poco; se no è in pausa (schermo spento, fuori dal Wi-Fi).
  */
-patientId: string | null, active: boolean, paired: boolean, 
+online: boolean, 
+/**
+ * Ultima scheda in cui il telefono ha salvato qualcosa: il PC la ricarica se è aperta.
+ */
+patientId: string | null, 
 /**
  * Foto e documenti salvati.
  */
 received: number, 
 /**
- * Note, dati del paziente e anamnesi salvati dal telefono: il PC ricarica la scheda.
+ * Note, dati del paziente e anamnesi salvati dal telefono.
  */
 updates: number, 
 /**

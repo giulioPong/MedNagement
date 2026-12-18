@@ -1386,7 +1386,49 @@ button.tag-button:hover {
   width: min(94vw, 40rem);
 }
 
-/* ───── foto dal telefono ───── */
+/* ───── telefono ───── */
+
+.phone-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  white-space: nowrap;
+}
+
+/* i due pulsanti in alto stanno insieme, più vicini delle sezioni */
+.phone-button ~ .lock-button {
+  margin-left: -1.25rem;
+}
+
+.phone-icon {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.phone-button.live,
+.phone-button.live:hover:not(:disabled) {
+  color: var(--status-safe-text);
+  background: var(--status-safe-bg);
+  border-color: currentColor;
+}
+
+.phone-button.paused,
+.phone-button.paused:hover:not(:disabled) {
+  color: var(--status-warn-text);
+  background: var(--status-warn-bg);
+  border-color: currentColor;
+}
+
+.phone-intro {
+  margin: 0 0 0.75rem;
+  font-weight: 700;
+}
 
 .phone-dialog {
   width: min(94vw, 44rem);
@@ -1429,12 +1471,6 @@ button.tag-button:hover {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-}
-
-.phone-connected {
-  font-size: 1.25rem;
-  font-weight: 700;
-  color: var(--sala);
 }
 
 @media (max-width: 40rem) {
@@ -2774,6 +2810,9 @@ input[aria-invalid="true"] {
     flex-wrap: wrap;
     gap: 0.5rem;
     padding: 0.5rem 1rem;
+  }
+  .phone-button ~ .lock-button {
+    margin-left: 0;
   }
   .content {
     padding: 1.5rem 1rem;
