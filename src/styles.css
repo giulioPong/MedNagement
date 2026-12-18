@@ -706,6 +706,7 @@ input.search {
 
 .sort-select {
   display: flex;
+  margin: 0; /* il margine delle etichette la alzerebbe rispetto ai pulsanti accanto */
   align-items: center;
   gap: 0.6rem;
   font-weight: 700;
@@ -750,7 +751,6 @@ input.search {
    lo spazio fino al pannello e il suo bordo superiore. */
 .filter-button {
   position: relative;
-  align-self: flex-end; /* a filo del pannello, anche se "Ordina per" è più alto */
 }
 
 .filter-button::after {
