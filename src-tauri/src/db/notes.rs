@@ -128,19 +128,22 @@ fn set_links(c: &Connection, note_id: &str, patient_id: &str, ids: &[String]) ->
     Ok(())
 }
 
+/// Il richiamo dell'annotazione `n` vale ancora: dopo non ce n'è uno più recente, né una visita
+/// a partire da 30 giorni prima della data. Una regola sola per pagina iniziale, statistiche,
+/// riassunto clinico e filtri.
+pub(super) const RECALL_STILL_DUE: &str = "n.next_visit_date IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM patient_notes l WHERE l.patient_id = n.patient_id AND l.id <> n.id
+                    AND (l.visit_date > n.visit_date OR (l.visit_date = n.visit_date AND l.created_at > n.created_at))
+                    AND (l.next_visit_date IS NOT NULL OR l.visit_date >= date(n.next_visit_date, '-30 days')))";
+
 /// `FROM ... WHERE` dei richiami da fare (alias `n` annotazione, `p` paziente): la regola
 /// è una sola per l'elenco della pagina iniziale e per il conteggio delle statistiche.
 fn pending_recalls_from() -> String {
-    let later = "(l.visit_date > n.visit_date OR (l.visit_date = n.visit_date AND l.created_at > n.created_at))";
     format!(
         "FROM patient_notes n JOIN patients p ON p.id = n.patient_id
-         WHERE p.deleted_at IS NULL AND n.next_visit_date IS NOT NULL
+         WHERE p.deleted_at IS NULL AND {RECALL_STILL_DUE}
            AND n.next_visit_date >= date('now','localtime','-{RECALL_PAST_DAYS} days')
-           AND n.next_visit_date <= date('now','localtime','+{RECALL_AHEAD_DAYS} days')
-           AND NOT EXISTS (SELECT 1 FROM patient_notes l WHERE l.patient_id = n.patient_id AND l.id <> n.id
-                           AND {later} AND l.next_visit_date IS NOT NULL)
-           AND NOT EXISTS (SELECT 1 FROM patient_notes l WHERE l.patient_id = n.patient_id AND l.id <> n.id
-                           AND {later} AND l.visit_date >= date(n.next_visit_date, '-30 days'))"
+           AND n.next_visit_date <= date('now','localtime','+{RECALL_AHEAD_DAYS} days')"
     )
 }
 

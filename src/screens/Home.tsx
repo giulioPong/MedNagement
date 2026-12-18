@@ -1,10 +1,12 @@
 import { errorMessage } from "../api/client";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { api } from "../api/commands";
-import type { PatientHit, PatientListItem, PatientSort } from "../api/types";
+import type { PatientFilters, PatientHit, PatientListItem, PatientSort } from "../api/types";
 import { ErrorCallout } from "../components/ErrorCallout";
+import { PatientFilterPanel } from "../components/PatientFilterPanel";
 import { Recalls } from "../components/Recalls";
 import { ClinicalSummaryLine } from "../components/ClinicalSummaryLine";
+import { NO_FILTERS, filterTags } from "../filters";
 import { formatAge, formatDate } from "../format";
 
 const SEARCH_DELAY_MS = 150;
@@ -40,8 +42,8 @@ function saveSort(s: PatientSort) {
 type Row = PatientHit & Partial<Pick<PatientListItem, "createdAt" | "lastOpened" | "documents">>;
 
 /** Dettaglio a destra di ogni riga: dipende dall'ordinamento scelto. */
-function rowDetail(r: Row, sort: PatientSort, browsing: boolean): string | null {
-  if (!browsing) return null;
+function rowDetail(r: Row, sort: PatientSort, listing: boolean): string | null {
+  if (!listing) return null;
   const docs =
     r.documents === undefined
       ? ""
@@ -56,21 +58,32 @@ function rowDetail(r: Row, sort: PatientSort, browsing: boolean): string | null 
   return [docs, when].filter(Boolean).join(", ");
 }
 
+function countText(n: number, found: boolean): string {
+  if (n === 1) return found ? "1 paziente trovato" : "1 paziente";
+  return `${n.toLocaleString("it-IT")} pazienti${found ? " trovati" : ""}`;
+}
+
 /**
  * Pagina dei pazienti. Senza ricerca: elenco completo, ordinato come si sceglie (di serie le
- * schede più recenti). Scrivendo: risultati della ricerca. Frecce, Invio ed Esc funzionano sempre.
+ * schede più recenti). Scrivendo: risultati della ricerca. Con i filtri accesi: l'elenco di chi
+ * corrisponde ai filtri e, se c'è, anche alla ricerca. Frecce, Invio ed Esc funzionano sempre.
  */
 export function Home(props: {
   query: string;
   onQueryChange: (q: string) => void;
+  filters: PatientFilters;
+  onFiltersChange: (f: PatientFilters) => void;
   onOpen: (id: string) => void;
   onNew: () => void;
   /** Cambia quando si preme Ctrl+F: la ricerca prende il focus con il testo selezionato. */
   focusSignal?: number;
 }) {
-  const { query, onOpen } = props;
+  const { query, filters, onOpen } = props;
   const setQuery = props.onQueryChange;
-  const browsing = query.trim() === "";
+  const tags = filterTags(filters);
+  const browsing = query.trim() === "" && tags.length === 0;
+  /** Elenco a pagine (tutti, o filtrati); altrimenti i risultati della sola ricerca. */
+  const listing = query.trim() === "" || tags.length > 0;
   const [results, setResults] = useState<PatientHit[]>([]);
   const [list, setList] = useState<PatientListItem[]>([]);
   const [total, setTotal] = useState(0);
@@ -82,9 +95,16 @@ export function Home(props: {
   const [error, setError] = useState<string | null>(null);
   /** Cresce a ogni "Riprova": rifà elenco e ricerca. */
   const [attempt, setAttempt] = useState(0);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  /** Cresce togliendo un filtro dalle etichette: il pannello riparte dai valori rimasti. */
+  const [filtersReset, setFiltersReset] = useState(0);
+  const filtersButtonRef = useRef<HTMLButtonElement>(null);
+  /** Elenco in mostra: le pagine chieste per uno precedente si scartano. */
+  const listRef = useRef(0);
   const [searched, setSearched] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
+  const filtersId = useId();
 
   useEffect(() => {
     if (!props.focusSignal) return;
@@ -92,29 +112,35 @@ export function Home(props: {
     inputRef.current?.select();
   }, [props.focusSignal]);
 
-  // elenco completo, ricaricato quando cambia l'ordinamento o si torna senza ricerca
+  // elenco, ricaricato quando cambiano ordinamento, filtri o (con i filtri) la ricerca
   useEffect(() => {
-    if (!browsing) return;
+    if (!listing) return;
     let current = true;
-    api.listPatients(sort, PAGE, 0).then(
-      (r) => {
-        if (!current) return;
-        setList(r.items);
-        setTotal(r.total);
-        setLoaded(true);
-        setActive(0);
-        setError(null);
-      },
-      (e: unknown) => current && setError(errorMessage(e)),
-    );
+    listRef.current++;
+    const load = () =>
+      api.listPatients(sort, PAGE, 0, query, filters).then(
+        (r) => {
+          if (!current) return;
+          setList(r.items);
+          setTotal(r.total);
+          setLoaded(true);
+          setActive(0);
+          setError(null);
+        },
+        (e: unknown) => current && setError(errorMessage(e)),
+      );
+    const t = browsing ? undefined : setTimeout(load, SEARCH_DELAY_MS);
+    if (browsing) void load();
     return () => {
       current = false;
+      clearTimeout(t);
     };
-  }, [browsing, sort, attempt]);
+    // senza filtri `query` qui è vuota o di soli spazi
+  }, [listing, browsing, query, filters, sort, attempt]);
 
   useEffect(() => {
     const q = query.trim();
-    if (q === "") {
+    if (q === "" || listing) {
       setResults([]);
       setSearched("");
       return;
@@ -136,12 +162,14 @@ export function Home(props: {
       current = false;
       clearTimeout(t);
     };
-  }, [query, attempt]);
+  }, [query, listing, attempt]);
 
   async function loadMore() {
     setLoadingMore(true);
+    const asked = listRef.current;
     try {
-      const r = await api.listPatients(sort, PAGE, list.length);
+      const r = await api.listPatients(sort, PAGE, list.length, query, filters);
+      if (asked !== listRef.current) return;
       setList((l) => [...l, ...r.items]);
       setTotal(r.total);
     } catch (e) {
@@ -156,7 +184,18 @@ export function Home(props: {
     saveSort(s);
   }
 
-  const rows: Row[] = browsing ? list : results;
+  function removeFilters(off: Partial<PatientFilters>) {
+    props.onFiltersChange({ ...filters, ...off });
+    setFiltersReset((n) => n + 1);
+    filtersButtonRef.current?.focus(); // l'etichetta premuta sparisce: il fuoco non si perde
+  }
+
+  function closeFilters() {
+    setFiltersOpen(false);
+    filtersButtonRef.current?.focus();
+  }
+
+  const rows: Row[] = listing ? list : results;
 
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
     if (e.key === "ArrowDown" && rows.length > 0) {
@@ -180,7 +219,7 @@ export function Home(props: {
     document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
   }, [active, listId]);
 
-  const showEmpty = !browsing && searched !== "" && results.length === 0 && error === null;
+  const showEmpty = !listing && searched !== "" && results.length === 0 && error === null;
   return (
     <section className="home">
       <div className="home-head">
@@ -236,34 +275,76 @@ export function Home(props: {
         </div>
       )}
 
-      {browsing && <Recalls onOpen={onOpen} />}
+      {browsing && !filtersOpen && <Recalls onOpen={onOpen} />}
 
-      {browsing && !loaded && error === null && (
+      {listing && !loaded && error === null && (
         <p className="hint" role="status">
           <span className="spinner" aria-hidden="true" /> Caricamento dei pazienti…
         </p>
       )}
 
-      {browsing && loaded && (
+      {/* archivio vuoto: niente da filtrare né da ordinare */}
+      {(!listing || (loaded && !(browsing && total === 0 && !filtersOpen))) && (
         <div className="list-head">
-          <h2 id="all-patients">
-            {total === 1 ? "1 paziente" : `${total.toLocaleString("it-IT")} pazienti`}
+          <h2 id="all-patients" aria-live="polite">
+            {!listing ? "Pazienti trovati" : countText(total, !browsing)}
           </h2>
-          {total > 0 && (
-            <label className="sort-select">
-              <span>Ordina per</span>
-              <select value={sort} onChange={(e) => changeSort(e.target.value as PatientSort)}>
-                {SORTS.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+          <div className="list-tools">
+            <button
+              ref={filtersButtonRef}
+              type="button"
+              className="button"
+              aria-expanded={filtersOpen}
+              aria-controls={filtersOpen ? filtersId : undefined}
+              onClick={() => setFiltersOpen((o) => !o)}
+            >
+              Filtri
+              {tags.length > 0 && <span className="filter-count">{tags.length}</span>}
+            </button>
+            {listing && (
+              <label className="sort-select">
+                <span>Ordina per</span>
+                <select value={sort} onChange={(e) => changeSort(e.target.value as PatientSort)}>
+                  {SORTS.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+        </div>
+      )}
+      {tags.length > 0 && (
+        <div className="filter-tags" role="group" aria-label="Filtri accesi">
+          {tags.map((t) => (
+            <button key={t.id} type="button" className="chip on" aria-label={`Togli il filtro: ${t.label}`} onClick={() => removeFilters(t.off)}>
+              {t.label} <span aria-hidden="true">✕</span>
+            </button>
+          ))}
+          {tags.length > 1 && (
+            <button type="button" className="button quiet small" onClick={() => removeFilters(NO_FILTERS)}>
+              Togli tutti
+            </button>
           )}
         </div>
       )}
-      {browsing && loaded && total === 0 && error === null && (
+      {filtersOpen && (
+        <PatientFilterPanel
+          id={filtersId}
+          resetKey={filtersReset}
+          filters={filters}
+          onChange={(change) => props.onFiltersChange({ ...filters, ...change })}
+          onClose={closeFilters}
+        />
+      )}
+      {!browsing && listing && loaded && total === 0 && error === null && (
+        <div className="empty">
+          <p>Nessun paziente corrisponde {query.trim() ? `ai filtri e a “${query.trim()}”` : "ai filtri"}.</p>
+        </div>
+      )}
+      {browsing && !filtersOpen && loaded && total === 0 && error === null && (
         <div className="empty">
           <p>Non ci sono ancora schede di pazienti.</p>
           <button type="button" className="button primary" onClick={props.onNew}>
@@ -279,7 +360,7 @@ export function Home(props: {
         aria-label={browsing ? "Tutti i pazienti" : "Pazienti trovati"}
       >
         {rows.map((p, i) => {
-          const detail = rowDetail(p, sort, browsing);
+          const detail = rowDetail(p, sort, listing);
           return (
             <li
               key={p.id}
@@ -302,7 +383,7 @@ export function Home(props: {
           );
         })}
       </ul>
-      {browsing && list.length < total && (
+      {listing && list.length < total && (
         <div className="more">
           <button type="button" className="button" onClick={loadMore} disabled={loadingMore}>
             {loadingMore && <span className="spinner" aria-hidden="true" />}

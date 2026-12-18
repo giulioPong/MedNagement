@@ -7,9 +7,11 @@
 // archivio da creare, `?audit` simula il registro alterato.
 
 import type { ArgsOf, Command, RetOf } from "./commandMap";
-import type { ClinicalSummary, CommandError, DocumentInfo, Guardian, GuardianInput, NoteInput, Patient, PatientNote, PhoneEnd, PhoneStatus, Preferences, PrintTemplates, RestoreReport } from "./types";
+import type { ClinicalSummary, CommandError, DocumentInfo, Guardian, GuardianInput, NoteInput, Patient, PatientFilters, PatientNote, PhoneEnd, PhoneStatus, Preferences, PrintTemplates, RestoreReport } from "./types";
 import { isTooth } from "../teeth";
-import { lastVisitOf } from "../components/ClinicalSummaryLine";
+import { lastVisitOf, toTreatOf } from "../components/ClinicalSummaryLine";
+import { todayIso } from "../dates";
+import { ageFrom } from "../format";
 
 const MOCK_PASSWORD = "prova prova 123";
 const MOCK_RECOVERY_KEY = "ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789";
@@ -212,6 +214,42 @@ function summaryOf(id: string): ClinicalSummary {
   return { allergies, toTreat: toTreat.sort((x, y) => x - y), ...lastVisitOf(own), visits: own.length };
 }
 
+function matchesQuery(p: MockPatient, query: string): boolean {
+  const text = `${p.lastName} ${p.firstName} ${p.fiscalCode ?? ""}`.toLowerCase();
+  return query.toLowerCase().split(/\s+/).every((t) => text.includes(t));
+}
+
+/** Come `db::filters::condition` in Rust. */
+function matchesFilters(p: MockPatient, f: PatientFilters): boolean {
+  const today = todayIso();
+  const own = notes.filter((n) => n.patientId === p.id);
+  const { lastVisitDate, nextVisit } = lastVisitOf(own);
+  const age = ageFrom(p.birthDate) ?? 0;
+  const inDays = (n: number) => todayIso(new Date(Date.now() + n * 86_400_000));
+  const monthsAgo = (n: number) => {
+    const d = new Date();
+    d.setMonth(d.getMonth() - n);
+    return todayIso(d);
+  };
+  const noPhone = !p.phone && !p.guardian?.phone;
+  const noEmail = !p.email && !p.guardian?.email;
+  const recallEnd = { overdue: "", next30: inDays(30), next60: inDays(60), next90: inDays(90) };
+  const has = (category: string) => documents.some((d) => d.patientId === p.id && !d.deletedAt && d.categoryTag === category);
+  return (
+    (f.notSeenMonths === null || (!!lastVisitDate && lastVisitDate < monthsAgo(f.notSeenMonths))) &&
+    (!f.neverVisited || own.length === 0) &&
+    (!f.recall || (!!nextVisit && (f.recall === "overdue" ? nextVisit < today : nextVisit >= today && nextVisit <= recallEnd[f.recall]))) &&
+    ((!f.visitedFrom && !f.visitedTo) || own.some((n) => n.visitDate >= (f.visitedFrom ?? "") && n.visitDate <= (f.visitedTo ?? "9999"))) &&
+    (f.ageMin === null || age >= f.ageMin) &&
+    (f.ageMax === null || age <= f.ageMax) &&
+    (!f.teethToTreat || toTreatOf(p.chart).length > 0) &&
+    (!f.toothCondition || p.chart.some((t) => t.conditions.includes(f.toothCondition!))) &&
+    (!f.privacyMissing || !p.privacy.signedOn) &&
+    (f.missingContact === null || { phone: noPhone, email: noEmail, both: noPhone && noEmail }[f.missingContact]) &&
+    (!f.documentCategory || has(f.documentCategory) !== f.documentMissing)
+  );
+}
+
 function findPatient(id: unknown) {
   return patients.find((p) => p.id === id) ?? fail("NOT_FOUND", "Elemento non trovato.");
 }
@@ -283,10 +321,9 @@ const handlers: MockHandlers = {
     return "7K3Q-9XMT-0P2A-H6WN-4RZB-8CJD-1FVE-5GSY";
   },
   search_patients: async (a) => {
-    const terms = String(a.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-    if (terms.length === 0) return [];
+    if (!a.query.trim()) return [];
     return patients
-      .filter((p) => !p.inTrash && terms.every((t) => `${p.lastName} ${p.firstName} ${p.fiscalCode ?? ""}`.toLowerCase().includes(t)))
+      .filter((p) => !p.inTrash && matchesQuery(p, a.query))
       .map(({ id, firstName, lastName, birthDate }) => ({ id, firstName, lastName, birthDate, summary: summaryOf(id) }));
   },
   get_patient: async (a) => {
@@ -630,7 +667,7 @@ const handlers: MockHandlers = {
       : "MedNagement - Avvisi e licenze di terze parti\n\n[simulazione: nell'app ci sono tutti i componenti]\n\nreact 19 (pacchetto npm) - MIT\ntauri 2 (crate Rust) - Apache-2.0 OR MIT");
   },
   list_patients: async (a) => {
-    const active = patients.filter((p) => !p.inTrash);
+    const active = patients.filter((p) => !p.inTrash && matchesQuery(p, a.query) && matchesFilters(p, a.filters));
     const by: Record<string, (x: MockPatient, y: MockPatient) => number> = {
       created: (x, y) => y.createdAt.localeCompare(x.createdAt) || x.id.localeCompare(y.id),
       lastOpened: (x, y) => (opened.get(y.id) ?? "").localeCompare(opened.get(x.id) ?? "") || y.createdAt.localeCompare(x.createdAt),

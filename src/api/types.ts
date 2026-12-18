@@ -28,6 +28,7 @@ export type { MaintenanceReport } from "./generated/MaintenanceReport";
 export type { NoteInput } from "./generated/NoteInput";
 export type { Patient } from "./generated/Patient";
 export type { PatientHit } from "./generated/PatientHit";
+export type { PatientFilters } from "./generated/PatientFilters";
 export type { PatientList } from "./generated/PatientList";
 export type { PatientListItem } from "./generated/PatientListItem";
 export type { PatientNote } from "./generated/PatientNote";

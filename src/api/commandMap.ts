@@ -28,6 +28,7 @@ import type {
   NoteInput,
   Patient,
   PatientHit,
+  PatientFilters,
   PatientList,
   PatientNote,
   PatientSort,
@@ -76,7 +77,7 @@ export interface CommandMap {
 
   // pazienti
   search_patients: Cmd<{ query: string; limit: number | null }, PatientHit[]>;
-  list_patients: Cmd<{ sort: PatientSort; limit: number; offset: number }, PatientList>;
+  list_patients: Cmd<{ query: string; filters: PatientFilters; sort: PatientSort; limit: number; offset: number }, PatientList>;
   create_patient: Cmd<{ firstName: string; lastName: string; birthDate: string; fiscalCode: string | null; phone: string | null; email: string | null; address: string | null; sex: Sex | null; birthPlace: string | null; birthPlaceCode: string | null; guardian: GuardianInput | null }, string>;
   update_patient: Cmd<{ id: string; firstName: string; lastName: string; birthDate: string; fiscalCode: string | null; phone: string | null; email: string | null; address: string | null; sex: Sex | null; birthPlace: string | null; birthPlaceCode: string | null; guardian: GuardianInput | null }, void>;
   get_patient: Cmd<{ id: string }, Patient>;

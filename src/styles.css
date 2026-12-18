@@ -717,6 +717,130 @@ input.search {
   font-weight: 400;
 }
 
+.list-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.5rem;
+}
+
+/* filtri dei pazienti: quelli accesi come etichette, il pannello con i sottomenù a sinistra */
+.filter-count {
+  display: inline-block;
+  min-width: 1.5rem;
+  margin-left: 0.5rem;
+  padding: 0 0.4rem;
+  border-radius: 999px;
+  background: var(--accent-solid);
+  color: #fff;
+  font-size: 0.85rem;
+  font-weight: 700;
+  line-height: 1.5rem;
+  text-align: center;
+}
+
+.filter-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.filter-panel {
+  display: grid;
+  grid-template-columns: 14rem minmax(0, 1fr);
+  margin-top: 0.75rem;
+  border: 1px solid var(--linea);
+  border-radius: var(--raggio-piccolo);
+  background: var(--superficie);
+}
+
+.filter-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.75rem;
+  border-right: 1px solid var(--linea);
+}
+
+.filter-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  padding: 0.4rem 0.8rem;
+  border: 0;
+  border-radius: var(--raggio-piccolo);
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.filter-menu button:hover {
+  background: var(--bg-surface-hover);
+}
+
+.filter-menu button.on {
+  background: var(--sala-velo);
+  font-weight: 700;
+}
+
+.filter-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 1rem 1.25rem 1.25rem;
+}
+
+.filter-group h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.filter-group .hint {
+  margin: -0.25rem 0 0.5rem;
+}
+
+.filter-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.filter-options .field {
+  margin: 0 0.5rem 0 0;
+}
+
+.filter-options .date-text {
+  width: 11rem;
+}
+
+.filter-options .age-text {
+  width: 6rem;
+}
+
+.filter-options .field-error {
+  flex-basis: 100%;
+}
+
+.filter-options select {
+  width: auto;
+}
+
+@media (max-width: 40rem) {
+  .filter-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .filter-menu {
+    flex-flow: row wrap;
+    border-right: 0;
+    border-bottom: 1px solid var(--linea);
+  }
+}
+
 /* genitore, tutore o amministratore di sostegno: nel modulo e sotto i dati anagrafici */
 .guardian-fields {
   display: flex;

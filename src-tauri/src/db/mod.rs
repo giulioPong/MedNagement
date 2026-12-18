@@ -35,6 +35,7 @@ mod notes;
 mod anamnesis;
 mod dental;
 mod stats;
+mod filters;
 
 pub use error::*;
 pub use schema::*;
@@ -42,6 +43,7 @@ pub use audit::*;
 pub use dental::{PrivacyRecord, ToothState, TOOTH_CONDITIONS};
 pub use anamnesis::{MAX_ANAMNESIS_FIELD_CHARS, MAX_CLINICAL_NOTES_CHARS};
 pub use stats::MonthCount;
+pub use filters::PatientFilters;
 pub use notes::{MAX_NOTE_CHARS, MAX_NOTE_DOCUMENTS, MAX_REASON_CHARS};
 pub use settings::{SETTING_AUDIT_FULL_CHECK_AT, SETTING_TRASH_PURGE_PASSWORD, SETTING_TRASH_RETENTION_DAYS};
 

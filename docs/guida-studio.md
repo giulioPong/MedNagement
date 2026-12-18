@@ -29,6 +29,13 @@ dei pazienti va su internet.
 
 - **Aprire l'archivio**: scrivi la password e premi Invio.
 - **Cercare un paziente**: scrivi cognome, nome o codice fiscale nella casella di ricerca.
+- **Filtrare i pazienti**: nell'elenco, "Filtri". Si combinano tra loro e con la ricerca, e si tolgono
+  con un clic sull'etichetta. A ogni apertura dell'archivio sono spenti.
+  - **Visite e richiami**: chi non viene da 6 mesi, 1 o 2 anni, chi non ha visite registrate, i
+    richiami scaduti o in arrivo, le visite in un periodo. Contano le visite scritte nel diario clinico.
+  - **Età**: da, fino a, o tutti e due.
+  - **Denti e cure**: denti da curare (carie o da estrarre) o una condizione dell'odontogramma.
+  - **Documenti e dati**: privacy non firmata, recapiti mancanti, con o senza una categoria di documenti.
 - **Nuovo paziente**: "Nuovo paziente". Bastano cognome, nome e data di nascita; il codice
   fiscale si calcola da solo se indichi sesso e luogo di nascita.
 - **Documenti**: trascina i file (o intere cartelle) nella scheda, sezione Documenti.
