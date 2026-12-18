@@ -58,7 +58,7 @@ export function PhoneButton() {
   const state = usePhoneState();
   return (
     <button type="button" className={`button phone-button ${state}`} aria-haspopup="dialog" onClick={openDialog}>
-      <svg className="phone-icon" viewBox="0 0 16 16" aria-hidden="true">
+      <svg className="bar-icon" viewBox="0 0 16 16" aria-hidden="true">
         <rect x="4" y="1.5" width="8" height="13" rx="1.75" />
         {state === "live" ? <path d="M6.2 8.1l1.3 1.4 2.4-2.9" /> : state === "paused" ? <path d="M7 6.4v3.2M9 6.4v3.2" /> : <path d="M7.2 12.4h1.6" />}
       </svg>

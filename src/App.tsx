@@ -204,6 +204,10 @@ function UnlockedApp() {
           </nav>
           <PhoneLinkControl />
           <button type="button" className="button lock-button" onClick={() => void confirmDiscard().then((ok) => (ok ? lock() : undefined))}>
+            <svg className="bar-icon" viewBox="0 0 16 16" aria-hidden="true">
+              <rect x="3" y="7" width="10" height="7.5" rx="1.75" />
+              <path d="M5.25 7V4.5a2.75 2.75 0 0 1 5.5 0V7" />
+            </svg>
             Blocca archivio
           </button>
         </header>

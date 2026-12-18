@@ -1409,7 +1409,28 @@ button.tag-button:hover {
   white-space: nowrap;
 }
 
+/* i pulsanti della barra hanno lo stesso peso delle sezioni: grigio in grassetto, senza
+   fondo; il colore pieno resta per il telefono connesso o in pausa */
+.topbar .button {
+  min-height: 44px;
+  padding: 0.3rem 0.95rem;
+  border-width: 1px;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+.topbar .button:not(.live, .paused) {
+  color: var(--inchiostro-tenue);
+  background: transparent;
+}
+.topbar .button:not(.live, .paused):hover {
+  color: var(--sala);
+  border-color: var(--sala);
+}
+
 /* i due pulsanti in alto stanno insieme, più vicini delle sezioni */
+.topbar .lock-button {
+  gap: 0.5rem;
+}
 .phone-button ~ .lock-button {
   margin-left: calc(0.75rem - var(--gap));
   white-space: nowrap;
@@ -1431,13 +1452,13 @@ button.tag-button:hover {
   .topbar { --gap: 0.5rem; }
   .topbar .nav-link,
   .topbar .button { font-size: 0.85rem; padding-inline: 0.4rem; }
-  .topbar .phone-icon { display: none; }
+  .topbar .bar-icon { display: none; }
 }
 
-.phone-icon {
+.bar-icon {
   flex: none;
-  width: 1.25rem;
-  height: 1.25rem;
+  width: 1.1rem;
+  height: 1.1rem;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.5;
@@ -1449,14 +1470,14 @@ button.tag-button:hover {
 .phone-button.live:hover:not(:disabled) {
   color: var(--status-safe-text);
   background: var(--status-safe-bg);
-  border-color: currentColor;
+  border-color: color-mix(in srgb, currentColor 40%, transparent);
 }
 
 .phone-button.paused,
 .phone-button.paused:hover:not(:disabled) {
   color: var(--status-warn-text);
   background: var(--status-warn-bg);
-  border-color: currentColor;
+  border-color: color-mix(in srgb, currentColor 40%, transparent);
 }
 
 .phone-intro {
