@@ -54,6 +54,7 @@
     });
     confirmBox.hidden = true;
     queue = [];
+    remember(null);
     $("offline").hidden = true;
     $("other").hidden = true;
     if (!patient) $("waiting").hidden = true;
@@ -65,15 +66,55 @@
     if (!ended) $("offline").hidden = !on;
   }
 
-  function fromHex(h) {
-    if (!/^[0-9a-f]{64}$/.test(h)) return null;
-    var out = new Uint8Array(32);
-    for (var i = 0; i < 32; i++) out[i] = parseInt(h.substr(i * 2, 2), 16);
+  function fromHex(h, length) {
+    if (h.length !== length * 2 || !/^[0-9a-f]+$/.test(h)) return null;
+    var out = new Uint8Array(length);
+    for (var i = 0; i < length; i++) out[i] = parseInt(h.substr(i * 2, 2), 16);
     return out;
   }
 
-  var fragment = new URLSearchParams(location.hash.slice(1));
-  var key = fromHex(fragment.get("k") || "");
+  function toHex(bytes) {
+    return Array.prototype.map
+      .call(bytes, function (b) {
+        return (b < 16 ? "0" : "") + b.toString(16);
+      })
+      .join("");
+  }
+
+  // ───── accesso ─────
+  //
+  // `{ t: token del QR, k: chiave, a: codice di accesso di questo telefono }`, in esadecimale.
+  // Sta nell'indirizzo, dopo `#`, e nella memoria del browser per questo indirizzo: riaprendo il
+  // browser, o di nuovo il link del QR, basta una delle due.
+
+  var STORE = "collegamento";
+
+  function remembered() {
+    try {
+      return JSON.parse(localStorage.getItem(STORE)) || {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function remember(value) {
+    try {
+      if (value) localStorage.setItem(STORE, JSON.stringify(value));
+      else localStorage.removeItem(STORE);
+    } catch (e) {
+      // memoria non disponibile (navigazione privata): resta l'indirizzo
+    }
+  }
+
+  var link = (function () {
+    var fragment = new URLSearchParams(location.hash.slice(1));
+    var here = { t: fragment.get("t") || "", k: fragment.get("k") || "", a: fragment.get("a") || "" };
+    var old = remembered();
+    if (!here.k) return old;
+    if (!here.a && old.k === here.k) here.a = old.a;
+    return here;
+  })();
+  var key = fromHex(link.k || "", 32);
   var queue = [];
   var busy = false;
   var ended = false;
@@ -86,8 +127,10 @@
     disable("Apri questa pagina inquadrando il codice mostrato sul computer.");
     return;
   }
-  // il token del QR è già stato usato: da qui in poi vale il cookie
-  if (location.search) history.replaceState(null, "", "/" + location.hash);
+  // prima di usarlo si conserva: se la risposta si perde o il browser si chiude, vale ancora
+  if (!fromHex(link.a || "", 16)) link.a = toHex(nacl.randomBytes(16));
+  remember(link);
+  history.replaceState(null, "", "/#t=" + link.t + "&k=" + link.k + "&a=" + link.a);
 
   // ───── sezioni ─────
 
@@ -142,7 +185,7 @@
       body: body,
       credentials: "same-origin",
       cache: "no-store",
-      headers: { "Content-Type": "application/octet-stream" },
+      headers: { "Content-Type": "application/octet-stream", "X-Accesso": link.a },
     });
   }
 
@@ -738,11 +781,24 @@
   /** Vero dopo la prima risposta del computer. */
   var synced = false;
   var asking = false;
+  var paired = false;
+
+  /** A ogni apertura della pagina: la prima volta abbina, poi conferma che è lo stesso telefono. */
+  async function pair() {
+    var plain = new Uint8Array(32);
+    plain.set(fromHex(link.t || "", 16) || new Uint8Array(16), 0);
+    plain.set(fromHex(link.a, 16), 16);
+    var res = await post("/abbina", seal(plain));
+    if (res.ok) paired = true;
+    else disable(await res.text());
+  }
 
   async function askPatient() {
     if (asking || ended || document.hidden) return;
     asking = true;
     try {
+      if (!paired) await pair();
+      if (!paired) return;
       var res = await post("/paziente", seal(new Uint8Array(0)));
       if (!res.ok) {
         var message = await res.text();

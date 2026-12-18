@@ -24,7 +24,6 @@ pub enum HttpError {
 pub struct Head {
     pub method: String,
     pub path: String,
-    pub query: Option<String>,
     /// Nomi in minuscolo.
     pub headers: Vec<(String, String)>,
     /// Byte del corpo già letti insieme alle intestazioni.
@@ -34,16 +33,6 @@ pub struct Head {
 impl Head {
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
-    }
-
-    /// Valore di un parametro dell'indirizzo (`?t=...`), senza decodifica: i valori attesi
-    /// sono esadecimali.
-    pub fn query_param(&self, name: &str) -> Option<&str> {
-        self.query.as_deref()?.split('&').find_map(|kv| kv.strip_prefix(name)?.strip_prefix('='))
-    }
-
-    pub fn cookie(&self, name: &str) -> Option<&str> {
-        self.header("cookie")?.split(';').find_map(|kv| kv.trim().strip_prefix(name)?.strip_prefix('='))
     }
 
     fn content_length(&self) -> Result<usize, HttpError> {
@@ -87,10 +76,7 @@ pub fn read_head(stream: &mut impl Read, deadline: Instant) -> Result<Head, Http
     if !version.starts_with("HTTP/1.") || !target.starts_with('/') {
         return Err(HttpError::Malformed);
     }
-    let (path, query) = match target.split_once('?') {
-        Some((p, q)) => (p, Some(q.to_string())),
-        None => (target, None),
-    };
+    let path = target.split_once('?').map_or(target, |(p, _)| p);
     let mut headers = Vec::new();
     for line in lines {
         let (name, value) = line.split_once(':').ok_or(HttpError::Malformed)?;
@@ -105,7 +91,7 @@ pub fn read_head(stream: &mut impl Read, deadline: Instant) -> Result<Head, Http
     if headers.iter().filter(|(n, _)| n == "content-length").count() > 1 {
         return Err(HttpError::Malformed);
     }
-    Ok(Head { method: method.to_string(), path: path.to_string(), query, headers, rest: buf[end + 4..].to_vec() })
+    Ok(Head { method: method.to_string(), path: path.to_string(), headers, rest: buf[end + 4..].to_vec() })
 }
 
 /// Legge il corpo annunciato da `Content-Length`, al massimo `max` byte.

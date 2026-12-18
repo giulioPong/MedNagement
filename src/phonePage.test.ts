@@ -11,9 +11,14 @@ const ROSSI = { id: "p1", name: "Rossi Mario" };
 const BIANCHI = { id: "p2", name: "Bianchi Anna" };
 
 const KEY = new Uint8Array(32).fill(7);
+const TOKEN = "0a".repeat(16);
+const LINK = `#t=${TOKEN}&k=${"07".repeat(32)}`;
+const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const CARD = { lastName: "Rossi", firstName: "Mario", phone: "", email: "", address: "", allergies: "", conditions: "", medications: "", clinicalNotes: "" };
 
+/** Codice di accesso del telefono abbinato. */
+let phone: string | null;
 let open: Target;
 let down: boolean;
 let sent: { path: string; patient: string; request?: { op: string } }[];
@@ -26,9 +31,15 @@ function reply(json: unknown): Response {
   return new Response(Uint8Array.from([...nonce, ...box]));
 }
 
-async function computer(path: string, init: { body: Uint8Array }): Promise<Response> {
+async function computer(path: string, init: { body: Uint8Array; headers: Record<string, string> }): Promise<Response> {
   if (down) throw new TypeError("rete");
   const plain = nacl.secretbox.open(init.body.subarray(24), init.body.subarray(0, 24), KEY)!;
+  if (path === "/abbina") {
+    const access = hex(plain.subarray(16));
+    if (phone === null && hex(plain.subarray(0, 16)) === TOKEN) phone = access;
+    return phone === access ? new Response("{}") : new Response("Collegamento non valido", { status: 403 });
+  }
+  if (init.headers["X-Accesso"] !== phone) return new Response("Collegamento non valido", { status: 403 });
   if (path === "/paziente") return reply({ patient: open });
   if (path === "/scheda") {
     const { patientId, request } = JSON.parse(new TextDecoder().decode(plain));
@@ -48,6 +59,15 @@ function type(id: string, text: string) {
 function pick(id: string, file: File) {
   Object.defineProperty($(id), "files", { value: [file], configurable: true });
   $(id).dispatchEvent(new Event("change"));
+}
+
+/** Apre la pagina da capo, come un browser riaperto. */
+async function openPage(hash: string) {
+  vi.clearAllTimers();
+  history.replaceState(null, "", `/${hash}`);
+  document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(page)![1];
+  new Function(app)();
+  await tick(10);
 }
 
 beforeEach(async () => {
@@ -71,10 +91,9 @@ beforeEach(async () => {
     add(...a);
   });
   vi.stubGlobal("confirm", vi.fn(() => confirmAnswer));
-  location.hash = `#k=${"07".repeat(32)}`;
-  document.body.innerHTML = /<body>([\s\S]*)<\/body>/.exec(page)![1];
-  new Function(app)();
-  await tick(10);
+  phone = null;
+  localStorage.clear();
+  await openPage(LINK);
 });
 afterEach(() => {
   vi.clearAllTimers();
@@ -86,6 +105,36 @@ afterEach(() => {
 });
 
 describe("pagina del telefono", () => {
+  it("browser chiuso e riaperto: rientra dalla stessa pagina, dal link del QR o dall'indirizzo nudo", async () => {
+    const restored = location.hash;
+    for (const hash of [restored, LINK, ""]) {
+      await openPage(hash);
+      expect($("who").textContent).toBe("Rossi Mario");
+    }
+    // memoria del browser svuotata: basta l'indirizzo della pagina
+    localStorage.clear();
+    await openPage(restored);
+    expect($("who").textContent).toBe("Rossi Mario");
+  });
+
+  it("un altro telefono con lo stesso codice resta fuori", async () => {
+    localStorage.clear();
+    await openPage(LINK);
+    expect($("work").hidden).toBe(true);
+    expect($("status").textContent).toBe("Collegamento non valido");
+  });
+
+  it("risposta all'abbinamento persa: si riprova da solo con lo stesso accesso", async () => {
+    localStorage.clear();
+    phone = null;
+    down = true;
+    await openPage(LINK);
+    expect($("offline").hidden).toBe(false);
+    down = false;
+    await tick();
+    expect($("who").textContent).toBe("Rossi Mario");
+  });
+
   it("segue la scheda aperta sul computer, e aspetta se non ce n'è", async () => {
     expect($("who").textContent).toBe("Rossi Mario");
     expect($("work").hidden).toBe(false);

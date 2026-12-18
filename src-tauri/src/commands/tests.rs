@@ -2276,7 +2276,6 @@ use std::sync::Arc;
 /// Un telefono finto: si abbina con il token del QR e cifra con la chiave del frammento.
 struct PhoneClient {
     address: String,
-    cookie: String,
     cipher: crypto_secretbox::XSalsa20Poly1305,
     nonce: u8,
     /// Scheda mostrata sul telefono.
@@ -2286,22 +2285,18 @@ struct PhoneClient {
 impl PhoneClient {
     fn pair(link: &PhoneLink, patient: &str) -> Self {
         use crypto_secretbox::aead::KeyInit;
-        let token = link.url.split("?t=").nth(1).unwrap().split('#').next().unwrap();
-        let key_hex = link.url.split("#k=").nth(1).unwrap().split('&').next().unwrap();
+        let (token, key_hex) = link.url.split_once("#t=").unwrap().1.split_once("&k=").unwrap();
         let key: Vec<u8> = (0..32).map(|i| u8::from_str_radix(&key_hex[2 * i..2 * i + 2], 16).unwrap()).collect();
-        let page = Self::http(&link.address, format!("GET /?t={token} HTTP/1.1\r\nHost: {}\r\n\r\n", link.address).as_bytes());
-        let cookie = page.lines().find_map(|l| l.strip_prefix("Set-Cookie: ")).unwrap().split(';').next().unwrap().to_string();
-        PhoneClient {
+        let mut phone = PhoneClient {
             address: link.address.clone(),
-            cookie,
             cipher: crypto_secretbox::XSalsa20Poly1305::new_from_slice(&key).unwrap(),
             nonce: 0,
             patient: patient.to_string(),
-        }
-    }
-
-    fn http(addr: &str, req: &[u8]) -> String {
-        String::from_utf8_lossy(&Self::http_raw(addr, req)).into_owned()
+        };
+        let mut plain: Vec<u8> = (0..16).map(|i| u8::from_str_radix(&token[2 * i..2 * i + 2], 16).unwrap()).collect();
+        plain.extend([5; 16]); // il codice di accesso
+        assert_eq!(phone.post("/abbina", &plain), 200);
+        phone
     }
 
     fn http_raw(addr: &str, req: &[u8]) -> Vec<u8> {
@@ -2338,9 +2333,9 @@ impl PhoneClient {
         let sealed = self.cipher.encrypt(crypto_secretbox::Nonce::from_slice(&nonce), plain).unwrap();
         let body = [&nonce[..], &sealed].concat();
         let mut req = format!(
-            "POST {path} HTTP/1.1\r\nHost: {}\r\nCookie: {}\r\nContent-Length: {}\r\n\r\n",
+            "POST {path} HTTP/1.1\r\nHost: {}\r\nX-Accesso: {}\r\nContent-Length: {}\r\n\r\n",
             self.address,
-            self.cookie,
+            "05".repeat(16),
             body.len()
         )
         .into_bytes();

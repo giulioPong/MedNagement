@@ -101,11 +101,13 @@ paziente davanti.
 - **Registro degli accessi**: ogni scrittura dal telefono e l'apertura della sezione "Scheda" sono
   registrate come quelle fatte al computer, con in più `from_phone=1`.
 - **Blocco dal telefono**: "Disconnetti e blocca l'archivio" sul telefono chiude il collegamento e
-  blocca l'archivio sul computer (serve di nuovo la password). Richiede cookie e chiave come un
+  blocca l'archivio sul computer (serve di nuovo la password). Richiede accesso e chiave come un
   invio; può solo chiudere, non aprire nulla.
 - **Abbinamento**: il QR contiene un token di 128 bit, valido una volta sola; il primo telefono che
-  lo usa riceve un cookie, chi fotografa il codice dopo non entra. Il cookie resta anche chiudendo
-  il browser, così lo stesso telefono rientra; non vale più nulla quando il collegamento si chiude.
+  lo usa registra un suo codice di accesso (128 bit), chi fotografa il QR dopo non entra. Token,
+  chiave e codice di accesso restano sul telefono, nell'indirizzo della pagina e nella memoria del
+  browser, così riaprendolo lo stesso telefono rientra; non valgono più nulla quando il collegamento
+  si chiude. La pagina in sé è uguale per tutti e non contiene dati.
 - **Cifratura applicativa**: la chiave (256 bit) sta nel QR dopo `#`, parte che il browser non
   manda mai al server. Il telefono ridimensiona foto e documenti fotografati in JPEG (perdendo anche
   i dati nascosti, come la posizione; gli altri file partono come sono) e li cifra, nome compreso,
@@ -115,8 +117,8 @@ paziente davanti.
   risposta del computer (i dati attuali della scheda) torna cifrata con la stessa chiave.
 - **Sulla rete passano solo dati cifrati**: chi ascolta il Wi-Fi non vede file né dati, non può inviarne
   (senza chiave non si decifrano: contano come tentativi falliti) né rimandare quelle viste (nonce
-  già usato). Nella cronologia del browser del telefono restano l'indirizzo e la chiave, non il nome
-  del paziente; dopo la chiusura del collegamento la chiave non serve più a nulla.
+  già usato). Nella cronologia del browser del telefono restano l'indirizzo, la chiave e l'accesso, non il
+  nome del paziente; dopo la chiusura del collegamento non servono più a nulla.
 - **Intestazioni**: Host verificato (contro il DNS rebinding), CSP che permette solo risorse dello
   stesso server, niente cache, niente referrer.
 - **Blocco per inattività**: un salvataggio riuscito dal telefono conta come attività, perché qualcuno
