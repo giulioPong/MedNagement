@@ -5,6 +5,7 @@ import { DEMO_PASSWORD } from "./demo";
 
 export function showDemoBanner() {
   const bar = document.createElement("div");
+  bar.id = "demo-banner"; // nascosto da scripts/screenshots.mjs
   bar.setAttribute("role", "note");
   bar.style.cssText = [
     "position:fixed", "left:12px", "right:12px", "bottom:12px", "margin-inline:auto", "width:fit-content", "z-index:2147483647",
