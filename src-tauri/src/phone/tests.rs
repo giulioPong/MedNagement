@@ -35,18 +35,22 @@ fn stessa_cifratura_di_tweetnacl() {
 }
 
 #[test]
-fn esadecimale_e_frammento() {
+fn esadecimale() {
     assert_eq!(hex(&[0, 15, 255]), "000fff");
     assert_eq!(&unhex::<3>("000fff").unwrap()[..], &[0, 15, 255]);
     assert!(unhex::<3>("000ff").is_none());
     assert!(unhex::<3>("000ffg").is_none());
     assert!(unhex::<2>("é0ff").is_none());
-    assert_eq!(percent_encode("R. M."), "R.%20M.");
-    assert_eq!(percent_encode("D'Amico Niccolò"), "D%27Amico%20Niccol%C3%B2");
-    assert_eq!(percent_encode("À. #&"), "%C3%80.%20%23%26");
 }
 
 // ───── server vero su 127.0.0.1 ─────
+
+/// Scheda aperta sul PC nei test.
+const PAT: &str = "paziente-1";
+
+fn target(id: &str, name: &str) -> Option<Target> {
+    Some(Target { id: id.into(), name: name.into() })
+}
 
 /// Un file salvato: tipo, nome e contenuto.
 type Saved = (Kind, String, Vec<u8>);
@@ -90,13 +94,14 @@ fn start(limits: Limits) -> Test {
                 return Err(e);
             }
             let text = String::from_utf8(json.to_vec()).unwrap();
-            let changed = !text.contains("\"read\"");
+            let changed = (!text.contains("\"read\"")).then(|| PAT.to_string());
             guard(&r).push(text.clone());
             Ok(RecordReply { json: Zeroizing::new(format!("{{\"echo\":{text}}}").into_bytes()), changed })
         }),
         save: Box::new(move |item| match guard(&f).take() {
             Some(e) => Err(e),
             None => {
+                assert_eq!(item.patient, PAT);
                 guard(&s).push((item.kind, item.name.to_string(), item.file.to_vec()));
                 Ok(category(item.kind))
             }
@@ -105,47 +110,54 @@ fn start(limits: Limits) -> Test {
         alive: Box::new(move || a.load(Ordering::SeqCst)),
         on_change: Box::new(move |snap| guard(&c).push(snap)),
     };
-    let link = bridge.start("paziente-1", Ipv4Addr::LOCALHOST, "Rossi Mario", limits, hooks).unwrap();
+    let link = {
+        bridge.set_target(target(PAT, "Rossi Mario"));
+        bridge.start(Ipv4Addr::LOCALHOST, limits, hooks)
+    }.unwrap();
     Test { bridge, link, saved, alive, fail_save, changes, locked, records }
 }
 
 fn quick() -> Limits {
-    Limits { pairing: Duration::from_secs(30), idle: Some(Duration::from_secs(30)) }
+    Limits { pairing: Duration::from_secs(30), online: Duration::from_secs(30) }
 }
 
 impl Test {
     fn token(&self) -> String {
-        self.link.url.split("?t=").nth(1).unwrap().split('#').next().unwrap().to_string()
+        self.link.url.split("#t=").nth(1).unwrap().split('&').next().unwrap().to_string()
     }
     fn key(&self) -> [u8; 32] {
-        let k = self.link.url.split("#k=").nth(1).unwrap().split('&').next().unwrap();
+        let k = self.link.url.split("&k=").nth(1).unwrap();
         *unhex::<32>(k).unwrap()
     }
-    fn get(&self, target: &str, cookie: Option<&str>) -> Resp {
-        let c = cookie.map(|c| format!("Cookie: s={c}\r\n")).unwrap_or_default();
-        send(&self.link.address, format!("GET {target} HTTP/1.1\r\nHost: {}\r\n{c}\r\n", self.link.address).as_bytes())
+    fn get(&self, target: &str) -> Resp {
+        send(&self.link.address, format!("GET {target} HTTP/1.1\r\nHost: {}\r\n\r\n", self.link.address).as_bytes())
     }
-    fn post(&self, cookie: Option<&str>, body: &[u8]) -> Resp {
-        self.post_to("/file", cookie, body)
+    fn post(&self, access: Option<&str>, body: &[u8]) -> Resp {
+        self.post_to("/file", access, body)
     }
-    fn post_to(&self, path: &str, cookie: Option<&str>, body: &[u8]) -> Resp {
-        let c = cookie.map(|c| format!("Cookie: s={c}\r\n")).unwrap_or_default();
+    fn post_to(&self, path: &str, access: Option<&str>, body: &[u8]) -> Resp {
+        let c = access.map(|c| format!("X-Accesso: {c}\r\n")).unwrap_or_default();
         let mut req = format!("POST {path} HTTP/1.1\r\nHost: {}\r\n{c}Content-Length: {}\r\n\r\n", self.link.address, body.len())
             .into_bytes();
         req.extend_from_slice(body);
         send(&self.link.address, &req)
     }
-    /// Abbina e restituisce il cookie.
+    /// Richiesta di abbinamento come quella della pagina, con un nonce sempre nuovo.
+    fn try_pair(&self, token: &str, access: &[u8; 16]) -> Resp {
+        let plain = [&unhex::<16>(token).unwrap()[..], access].concat();
+        let mut nonce = [0u8; 24];
+        OsRng.fill_bytes(&mut nonce);
+        self.post_to("/abbina", None, &seal(&self.key(), nonce, &plain))
+    }
+    /// Abbina e restituisce il codice di accesso.
     fn pair(&self) -> String {
-        let r = self.get(&format!("/?t={}", self.token()), None);
+        let r = self.try_pair(&self.token(), &[5; 16]);
         assert_eq!(r.status, 200, "{}", r.text());
-        let set = r.header("set-cookie").expect("cookie di sessione");
-        assert!(set.contains("HttpOnly") && set.contains("SameSite=Strict"), "{set}");
-        set.split(';').next().unwrap().strip_prefix("s=").unwrap().to_string()
+        hex(&[5; 16])
     }
     fn wait_end(&self) -> End {
         for _ in 0..100 {
-            if let Some((_, Snapshot { ended: Some(e), .. })) = self.bridge.snapshot() {
+            if let Some(Snapshot { ended: Some(e), .. }) = self.bridge.snapshot() {
                 return e;
             }
             std::thread::sleep(Duration::from_millis(50));
@@ -167,9 +179,9 @@ fn item(kind: Kind, file: &[u8]) -> Vec<u8> {
     named(kind, "", file)
 }
 
-/// Contenuto da cifrare: tipo, lunghezza del nome, nome e file.
+/// Contenuto da cifrare: tipo, scheda, nome e file.
 fn named(kind: Kind, name: &str, file: &[u8]) -> Vec<u8> {
-    [&[kind as u8, name.len() as u8][..], name.as_bytes(), file].concat()
+    [&[kind as u8, PAT.len() as u8][..], PAT.as_bytes(), &[name.len() as u8], name.as_bytes(), file].concat()
 }
 
 struct Resp {
@@ -205,9 +217,7 @@ fn send(addr: &str, req: &[u8]) -> Resp {
 #[test]
 fn qr_con_token_e_chiave_solo_dopo_il_cancelletto() {
     let t = start(quick());
-    let (before, after) = t.link.url.split_once('#').unwrap();
-    assert!(before.starts_with(&format!("http://{}/?t=", t.link.address)));
-    assert!(after.starts_with("k=") && after.ends_with("&n=Rossi%20Mario"));
+    assert_eq!(t.link.url, format!("http://{}/#t={}&k={}", t.link.address, t.token(), hex(&t.key())), "niente nome del paziente");
     assert_eq!(t.token().len(), 32);
     assert_eq!(t.link.qr_modules.len(), t.link.qr_size * t.link.qr_size);
     t.bridge.stop(End::Disconnected);
@@ -217,45 +227,43 @@ fn qr_con_token_e_chiave_solo_dopo_il_cancelletto() {
 #[test]
 fn abbinamento_una_volta_poi_foto_cifrate() {
     let t = start(quick());
-    // senza token: rifiutato, ma non conta come tentativo
-    assert_eq!(t.get("/", None).status, 403);
-    // script pubblici, la pagina no
-    assert_eq!(t.get("/app.js", None).status, 200);
-    assert_eq!(t.get("/nacl.js", None).status, 200);
-
-    let cookie = t.pair();
-    assert_eq!(t.bridge.snapshot().unwrap(), ("paziente-1".to_string(), Snapshot { session: 1, paired: true, received: 0, updates: 0, ended: None }));
-    // il token del QR è consumato: chi l'ha fotografato non entra
-    assert_eq!(t.get(&format!("/?t={}", t.token()), None).status, 403);
-    // il telefono abbinato ricarica la pagina con il cookie
-    let page = t.get("/", Some(&cookie));
-    assert_eq!(page.status, 200);
+    // pagina e script sono uguali per tutti, e aprirli non consuma il codice
+    for target in ["/", "/app.js", "/nacl.js", "/?x=1"] {
+        assert_eq!(t.get(target).status, 200);
+    }
+    let page = t.get("/");
     assert!(page.header("content-security-policy").unwrap().contains("default-src 'none'"));
     assert_eq!(page.header("cache-control").as_deref(), Some("no-store"));
+    assert!(page.header("set-access").is_none() && !page.text().contains("Rossi"));
+
+    let access = t.pair();
+    assert_eq!(t.bridge.snapshot().unwrap(), Snapshot { session: 1, paired: true, online: true, ..Snapshot::default() });
+    // il token del QR è consumato: chi l'ha fotografato non entra
+    assert_eq!(t.try_pair(&t.token(), &[6; 16]).status, 403);
 
     let body = seal(&t.key(), [7; 24], &item(Kind::Photo, JPEG));
-    let r = t.post(Some(&cookie), &body);
+    let r = t.post(Some(&access), &body);
     assert_eq!((r.status, r.text().as_str()), (200, "{\"received\":1,\"category\":\"Foto\"}"));
     assert_eq!(*guard(&t.saved), vec![(Kind::Photo, String::new(), JPEG.to_vec())]);
 
     // la stessa foto cifrata ripetuta da chi ascolta la rete
-    assert_eq!(t.post(Some(&cookie), &body).status, 409);
+    assert_eq!(t.post(Some(&access), &body).status, 409);
     // senza la chiave non si decifra
-    assert_eq!(t.post(Some(&cookie), &seal(&[9; 32], [8; 24], &item(Kind::Photo, JPEG))).status, 400);
-    // senza cookie non si legge nemmeno il corpo
+    assert_eq!(t.post(Some(&access), &seal(&[9; 32], [8; 24], &item(Kind::Photo, JPEG))).status, 400);
+    // senza access non si legge nemmeno il corpo
     assert_eq!(t.post(None, &seal(&t.key(), [10; 24], &item(Kind::Photo, JPEG))).status, 403);
     // decifrato, ma una foto che non è JPEG, un tipo che non esiste, un nome che sfora o non
     // è UTF-8
-    assert_eq!(t.post(Some(&cookie), &seal(&t.key(), [11; 24], &item(Kind::Photo, PDF))).status, 415);
-    assert_eq!(t.post(Some(&cookie), &seal(&t.key(), [12; 24], &item(Kind::Paper, PDF))).status, 415);
-    assert_eq!(t.post(Some(&cookie), &seal(&t.key(), [13; 24], &[9, 0, 0xFF, 0xD8, 0xFF])).status, 400);
-    assert_eq!(t.post(Some(&cookie), &seal(&t.key(), [14; 24], &[])).status, 400);
-    assert_eq!(t.post(Some(&cookie), &seal(&t.key(), [17; 24], &[3, 10, b'a'])).status, 400);
-    assert_eq!(t.post(Some(&cookie), &seal(&t.key(), [18; 24], &[3, 2, 0xC3, 0x28, 1])).status, 400);
+    assert_eq!(t.post(Some(&access), &seal(&t.key(), [11; 24], &item(Kind::Photo, PDF))).status, 415);
+    assert_eq!(t.post(Some(&access), &seal(&t.key(), [12; 24], &item(Kind::Paper, PDF))).status, 415);
+    assert_eq!(t.post(Some(&access), &seal(&t.key(), [13; 24], &[9, 0, 0, 0xFF, 0xD8, 0xFF])).status, 400);
+    assert_eq!(t.post(Some(&access), &seal(&t.key(), [14; 24], &[])).status, 400);
+    assert_eq!(t.post(Some(&access), &seal(&t.key(), [17; 24], &[3, 0, 10, b'a'])).status, 400);
+    assert_eq!(t.post(Some(&access), &seal(&t.key(), [18; 24], &[3, 0, 2, 0xC3, 0x28, 1])).status, 400);
     // un documento fotografato con un nome e un file qualsiasi, così com'è
-    let r = t.post(Some(&cookie), &seal(&t.key(), [15; 24], &named(Kind::Paper, "Impegnativa", JPEG)));
+    let r = t.post(Some(&access), &seal(&t.key(), [15; 24], &named(Kind::Paper, "Impegnativa", JPEG)));
     assert_eq!((r.status, r.text().as_str()), (200, "{\"received\":2,\"category\":\"Documenti cartacei\"}"));
-    let r = t.post(Some(&cookie), &seal(&t.key(), [16; 24], &named(Kind::File, "caffè.zip", b"PK\x03\x04 dati")));
+    let r = t.post(Some(&access), &seal(&t.key(), [16; 24], &named(Kind::File, "caffè.zip", b"PK\x03\x04 dati")));
     assert_eq!((r.status, r.text().as_str()), (200, "{\"received\":3,\"category\":\"Altro\"}"));
     let saved: Vec<(Kind, String)> = guard(&t.saved).iter().map(|(k, n, _)| (*k, n.clone())).collect();
     assert_eq!(
@@ -263,7 +271,8 @@ fn abbinamento_una_volta_poi_foto_cifrate() {
         vec![(Kind::Photo, String::new()), (Kind::Paper, "Impegnativa".into()), (Kind::File, "caffè.zip".into())]
     );
     assert_eq!(guard(&t.saved)[2].2, b"PK\x03\x04 dati");
-    assert_eq!(t.bridge.snapshot().unwrap().1.received, 3);
+    let snap = t.bridge.snapshot().unwrap();
+    assert_eq!((snap.received, snap.patient.as_deref()), (3, Some(PAT)));
     let changes = guard(&t.changes).clone();
     assert_eq!(changes.last().unwrap().received, 3);
     t.bridge.stop(End::Disconnected);
@@ -271,29 +280,33 @@ fn abbinamento_una_volta_poi_foto_cifrate() {
 }
 
 #[test]
-fn telefono_con_il_cookie_di_un_codice_precedente() {
-    // i cookie valgono per l'indirizzo, non per la porta: il telefono rimanda il vecchio `s`
-    let old = start(quick());
-    let old_cookie = old.pair();
-    old.bridge.stop(End::Disconnected);
+fn lo_stesso_telefono_rientra_quante_volte_vuole_un_altro_no() {
     let t = start(quick());
-    let r = t.get(&format!("/?t={}", t.token()), Some(&old_cookie));
-    assert_eq!(r.status, 200, "{}", r.text());
-    let cookie = r.header("set-cookie").unwrap().split(';').next().unwrap().strip_prefix("s=").unwrap().to_string();
-    assert_ne!(cookie, old_cookie);
-    assert_eq!(t.get("/", Some(&cookie)).status, 200);
-    // il vecchio cookie da solo resta fuori, e il token non vale una seconda volta
-    assert_eq!(t.get("/", Some(&old_cookie)).status, 403);
-    assert_eq!(t.get(&format!("/?t={}", t.token()), Some(&old_cookie)).status, 403);
-    assert_eq!(t.post(Some(&cookie), &seal(&t.key(), [1; 24], &item(Kind::Photo, JPEG))).status, 200);
+    // un codice sbagliato non abbina
+    assert_eq!(t.try_pair(&hex(&[0; 16]), &[5; 16]).status, 403);
+    assert!(!t.bridge.snapshot().unwrap().paired);
+    let access = t.pair();
+    // browser chiuso e riaperto tante volte: stessa richiesta, sempre accettata, e nemmeno un
+    // altro telefono con la foto del QR fa spegnere il server
+    for _ in 0..MAX_FAILURES * 2 {
+        t.pair();
+        assert_eq!(t.try_pair(&t.token(), &[6; 16]).status, 403);
+    }
+    assert_eq!(t.post(Some(&access), &seal(&t.key(), [1; 24], &item(Kind::Photo, JPEG))).status, 200);
+    assert_eq!(t.post(Some(&hex(&[6; 16])), &seal(&t.key(), [2; 24], &item(Kind::Photo, JPEG))).status, 403);
+    // senza la chiave del QR, o con un corpo della lunghezza sbagliata
+    assert_eq!(t.post_to("/abbina", None, &seal(&[9; 32], [3; 24], &[0; 32])).status, 400);
+    assert_eq!(t.post_to("/abbina", None, &seal(&t.key(), [4; 24], &[0; 8])).status, 400);
+    let pairings = guard(&t.changes).iter().filter(|s| s.paired && s.received == 0).count();
+    assert_eq!(pairings, 1, "il PC vede un solo abbinamento");
+    t.bridge.stop(End::Disconnected);
 }
 
 #[test]
 fn host_diverso_rifiutato() {
     let t = start(quick());
-    let r = send(&t.link.address, format!("GET /?t={} HTTP/1.1\r\nHost: evil.example\r\n\r\n", t.token()).as_bytes());
+    let r = send(&t.link.address, b"GET / HTTP/1.1\r\nHost: evil.example\r\n\r\n");
     assert_eq!(r.status, 421);
-    // il token non è stato consumato
     t.pair();
     t.bridge.stop(End::Disconnected);
 }
@@ -302,7 +315,7 @@ fn host_diverso_rifiutato() {
 fn troppi_tentativi_spengono_il_server() {
     let t = start(quick());
     for _ in 0..MAX_FAILURES {
-        assert_eq!(t.get("/?t=00000000000000000000000000000000", None).status, 403);
+        assert_eq!(t.post_to("/paziente", Some(&hex(&[0; 16])), &[0; 40]).status, 403);
     }
     assert_eq!(t.wait_end(), End::TooManyFailures);
     assert!(TcpStream::connect(&t.link.address).is_err(), "porta ancora aperta");
@@ -310,24 +323,76 @@ fn troppi_tentativi_spengono_il_server() {
 
 #[test]
 fn senza_abbinamento_scade() {
-    let t = start(Limits { pairing: Duration::from_millis(200), idle: Some(Duration::from_secs(30)) });
+    let t = start(Limits { pairing: Duration::from_millis(200), online: Duration::from_secs(30) });
     assert_eq!(t.wait_end(), End::PairingExpired);
 }
 
+fn wait_online(t: &Test, online: bool) {
+    for _ in 0..100 {
+        if t.bridge.snapshot().unwrap().online == online {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    panic!("online != {online}");
+}
+
 #[test]
-fn senza_foto_dopo_l_abbinamento_si_chiude() {
-    let t = start(Limits { pairing: Duration::from_secs(30), idle: Some(Duration::from_millis(300)) });
+fn senza_notizie_va_in_pausa_ma_resta_collegato_e_il_telefono_rientra() {
+    let t = start(Limits { pairing: Duration::from_secs(30), online: Duration::from_millis(300) });
+    let access = t.pair();
+    wait_online(&t, false);
+    assert_eq!(t.bridge.snapshot().unwrap().ended, None);
+    // browser riaperto
     t.pair();
-    assert_eq!(t.wait_end(), End::Idle);
+    assert_eq!(t.post_to("/paziente", Some(&access), &seal(&t.key(), [1; 24], &[])).status, 200);
+    wait_online(&t, true);
+    assert!(guard(&t.changes).iter().any(|s| s.paired && !s.online && s.ended.is_none()), "il PC lo sa");
+    t.bridge.stop(End::Disconnected);
+    assert_eq!(t.wait_end(), End::Disconnected);
+    assert!(!t.bridge.snapshot().unwrap().online);
+}
+
+#[test]
+fn il_telefono_segue_la_scheda_aperta() {
+    let t = start(quick());
+    let access = t.pair();
+    let key = t.key();
+    let mut n = 0;
+    let mut ask = || {
+        n += 1;
+        let r = t.post_to("/paziente", Some(&access), &seal(&key, [n; 24], &[]));
+        assert_eq!(r.status, 200, "{}", r.text());
+        assert!(!r.text().contains("Rossi"), "in chiaro sulla rete");
+        open_reply(&key, &r.body)
+    };
+    assert_eq!(ask(), r#"{"patient":{"id":"paziente-1","name":"Rossi Mario"}}"#);
+    t.bridge.set_target(target("paziente-2", "Bianchi Anna"));
+    assert_eq!(ask(), r#"{"patient":{"id":"paziente-2","name":"Bianchi Anna"}}"#);
+    t.bridge.rename_target(PAT, "Altro Nome"); // non è quella aperta
+    t.bridge.rename_target("paziente-2", "Bianchi Anna Maria");
+    assert_eq!(ask(), r#"{"patient":{"id":"paziente-2","name":"Bianchi Anna Maria"}}"#);
+    t.bridge.set_target(None);
+    assert_eq!(ask(), r#"{"patient":null}"#);
+    // si può finire nelle schede aperte durante il collegamento, non in altre
+    assert!(t.bridge.was_opened(PAT) && t.bridge.was_opened("paziente-2"));
+    assert!(!t.bridge.was_opened("paziente-3"));
+    // senza access o senza chiave non si sa quale scheda è aperta
+    assert_eq!(t.post_to("/paziente", None, &seal(&key, [90; 24], &[])).status, 403);
+    assert_eq!(t.post_to("/paziente", Some(&access), &seal(&[9; 32], [91; 24], &[])).status, 400);
+    assert_eq!(t.bridge.snapshot().unwrap().received, 0);
+    t.bridge.forget_targets();
+    assert!(!t.bridge.was_opened(PAT));
+    t.bridge.stop(End::Disconnected);
 }
 
 #[test]
 fn archivio_bloccato_chiude_il_collegamento() {
     let t = start(quick());
-    let cookie = t.pair();
+    let access = t.pair();
     // bloccato durante il salvataggio: la foto non c'è e il server si ferma
     *guard(&t.fail_save) = Some(SaveError::Locked);
-    assert_eq!(t.post(Some(&cookie), &seal(&t.key(), [1; 24], &item(Kind::Photo, JPEG))).status, 423);
+    assert_eq!(t.post(Some(&access), &seal(&t.key(), [1; 24], &item(Kind::Photo, JPEG))).status, 423);
     assert_eq!(t.wait_end(), End::Locked);
 
     let t = start(quick());
@@ -338,50 +403,39 @@ fn archivio_bloccato_chiude_il_collegamento() {
 #[test]
 fn salvataggio_non_riuscito_si_puo_riprovare() {
     let t = start(quick());
-    let cookie = t.pair();
+    let access = t.pair();
     *guard(&t.fail_save) = Some(SaveError::Failed);
-    assert_eq!(t.post(Some(&cookie), &seal(&t.key(), [1; 24], &item(Kind::Photo, JPEG))).status, 500);
+    assert_eq!(t.post(Some(&access), &seal(&t.key(), [1; 24], &item(Kind::Photo, JPEG))).status, 500);
     // nuova cifratura (nuovo nonce), come fa il telefono riprovando
-    assert_eq!(t.post(Some(&cookie), &seal(&t.key(), [2; 24], &item(Kind::Photo, JPEG))).status, 200);
+    assert_eq!(t.post(Some(&access), &seal(&t.key(), [2; 24], &item(Kind::Photo, JPEG))).status, 200);
     t.bridge.stop(End::Disconnected);
-}
-
-#[test]
-fn senza_limite_resta_aperto_finche_non_si_disconnette() {
-    let t = start(Limits { pairing: Duration::from_secs(30), idle: None });
-    let cookie = t.pair();
-    std::thread::sleep(Duration::from_millis(500));
-    assert_eq!(t.bridge.snapshot().unwrap().1.ended, None);
-    assert_eq!(t.post(Some(&cookie), &seal(&t.key(), [1; 24], &item(Kind::Photo, JPEG))).status, 200);
-    t.bridge.stop(End::Disconnected);
-    assert_eq!(t.wait_end(), End::Disconnected);
 }
 
 #[test]
 fn disconnetti_dal_telefono_con_o_senza_blocco() {
-    let fine = |t: &Test, cookie: Option<&str>, body: &[u8]| {
-        let c = cookie.map(|c| format!("Cookie: s={c}\r\n")).unwrap_or_default();
+    let fine = |t: &Test, access: Option<&str>, body: &[u8]| {
+        let c = access.map(|c| format!("X-Accesso: {c}\r\n")).unwrap_or_default();
         let mut req =
             format!("POST /fine HTTP/1.1\r\nHost: {}\r\n{c}Content-Length: {}\r\n\r\n", t.link.address, body.len()).into_bytes();
         req.extend_from_slice(body);
         send(&t.link.address, &req).status
     };
     let t = start(quick());
-    let cookie = t.pair();
-    // senza cookie, senza chiave o con un comando sconosciuto non chiude nulla
+    let access = t.pair();
+    // senza access, senza chiave o con un comando sconosciuto non chiude nulla
     assert_eq!(fine(&t, None, &seal(&t.key(), [1; 24], &[1])), 403);
-    assert_eq!(fine(&t, Some(&cookie), &seal(&[9; 32], [2; 24], &[1])), 400);
-    assert_eq!(fine(&t, Some(&cookie), &seal(&t.key(), [3; 24], &[5])), 400);
-    assert_eq!(fine(&t, Some(&cookie), &seal(&t.key(), [4; 24], &[1, 1])), 413);
-    assert_eq!(t.bridge.snapshot().unwrap().1.ended, None);
+    assert_eq!(fine(&t, Some(&access), &seal(&[9; 32], [2; 24], &[1])), 400);
+    assert_eq!(fine(&t, Some(&access), &seal(&t.key(), [3; 24], &[5])), 400);
+    assert_eq!(fine(&t, Some(&access), &seal(&t.key(), [4; 24], &[1, 1])), 413);
+    assert_eq!(t.bridge.snapshot().unwrap().ended, None);
     assert!(!t.locked.load(Ordering::SeqCst));
-    assert_eq!(fine(&t, Some(&cookie), &seal(&t.key(), [5; 24], &[0])), 200);
+    assert_eq!(fine(&t, Some(&access), &seal(&t.key(), [5; 24], &[0])), 200);
     assert_eq!(t.wait_end(), End::PhoneDisconnected);
     assert!(!t.locked.load(Ordering::SeqCst), "solo disconnesso");
 
     let t = start(quick());
-    let cookie = t.pair();
-    assert_eq!(fine(&t, Some(&cookie), &seal(&t.key(), [1; 24], &[1])), 200);
+    let access = t.pair();
+    assert_eq!(fine(&t, Some(&access), &seal(&t.key(), [1; 24], &[1])), 200);
     assert_eq!(t.wait_end(), End::PhoneLocked);
     assert!(t.locked.load(Ordering::SeqCst));
 }
@@ -396,41 +450,41 @@ fn open_reply(key: &[u8; 32], body: &[u8]) -> String {
 #[test]
 fn scheda_dal_telefono_con_risposta_cifrata() {
     let t = start(quick());
-    let cookie = t.pair();
+    let access = t.pair();
     let key = t.key();
     let read = br#"{"op":"read"}"#;
 
     // lettura: risposta cifrata con la chiave del QR, nessuna modifica contata
-    let r = t.post_to("/scheda", Some(&cookie), &seal(&key, [1; 24], read));
+    let r = t.post_to("/scheda", Some(&access), &seal(&key, [1; 24], read));
     assert_eq!(r.status, 200, "{}", r.text());
     assert_eq!(r.header("content-type").as_deref(), Some("application/octet-stream"));
     assert!(!r.text().contains("read"), "la risposta non viaggia in chiaro");
     assert_eq!(open_reply(&key, &r.body), r#"{"echo":{"op":"read"}}"#);
-    assert_eq!(t.bridge.snapshot().unwrap().1.updates, 0);
+    assert_eq!(t.bridge.snapshot().unwrap().updates, 0);
 
     // una nota: contata, e il PC lo sa
     let note = br#"{"op":"note","body":"Controllo"}"#;
-    let r = t.post_to("/scheda", Some(&cookie), &seal(&key, [2; 24], note));
+    let r = t.post_to("/scheda", Some(&access), &seal(&key, [2; 24], note));
     assert_eq!(r.status, 200, "{}", r.text());
-    assert_eq!(t.bridge.snapshot().unwrap().1.updates, 1);
+    assert_eq!(t.bridge.snapshot().unwrap().updates, 1);
     assert!(guard(&t.changes).iter().any(|s| s.updates == 1));
     assert_eq!(guard(&t.records).len(), 2);
 
     // dato non accettato: il messaggio arriva al telefono, il collegamento resta
     *guard(&t.fail_save) = Some(SaveError::Invalid("Email non valida.".into()));
-    let r = t.post_to("/scheda", Some(&cookie), &seal(&key, [3; 24], note));
+    let r = t.post_to("/scheda", Some(&access), &seal(&key, [3; 24], note));
     assert_eq!((r.status, r.text().as_str()), (422, "Email non valida."));
 
-    // senza cookie, con un'altra chiave o ripetuta: rifiutata e nulla arriva alla scheda
+    // senza access, con un'altra chiave o ripetuta: rifiutata e nulla arriva alla scheda
     assert_eq!(t.post_to("/scheda", None, &seal(&key, [4; 24], read)).status, 403);
-    assert_eq!(t.post_to("/scheda", Some(&cookie), &seal(&[9; 32], [5; 24], read)).status, 400);
-    assert_eq!(t.post_to("/scheda", Some(&cookie), &seal(&key, [2; 24], note)).status, 409);
+    assert_eq!(t.post_to("/scheda", Some(&access), &seal(&[9; 32], [5; 24], read)).status, 400);
+    assert_eq!(t.post_to("/scheda", Some(&access), &seal(&key, [2; 24], note)).status, 409);
     assert_eq!(guard(&t.records).len(), 2);
-    assert_eq!(t.bridge.snapshot().unwrap().1.updates, 1);
+    assert_eq!(t.bridge.snapshot().unwrap().updates, 1);
 
     // l'archivio si è bloccato mentre salvava: collegamento chiuso
     *guard(&t.fail_save) = Some(SaveError::Locked);
-    assert_eq!(t.post_to("/scheda", Some(&cookie), &seal(&key, [6; 24], note)).status, 423);
+    assert_eq!(t.post_to("/scheda", Some(&access), &seal(&key, [6; 24], note)).status, 423);
     assert_eq!(t.wait_end(), End::Locked);
 }
 
@@ -445,9 +499,13 @@ fn nuovo_collegamento_chiude_il_precedente() {
         alive: Box::new(|| true),
         on_change: Box::new(|_| {}),
     };
-    let link = t.bridge.start("paziente-2", Ipv4Addr::LOCALHOST, "B. A.", quick(), hooks).unwrap();
+    let link = {
+        t.bridge.set_target(target("paziente-2", "B. A."));
+        t.bridge.start(Ipv4Addr::LOCALHOST, quick(), hooks).unwrap()
+    };
     assert_ne!(link.address, old);
-    assert_eq!(t.bridge.snapshot().unwrap().0, "paziente-2");
+    // le schede aperte durante il collegamento di prima non valgono per il nuovo
+    assert!(t.bridge.was_opened("paziente-2") && !t.bridge.was_opened(PAT));
     for _ in 0..100 {
         if TcpStream::connect(&old).is_err() {
             break;
@@ -475,9 +533,8 @@ fn http_rifiuta_richieste_ambigue() {
     assert_eq!(head(&format!("GET / HTTP/1.1\r\nX: {}\r\n\r\n", "a".repeat(9000))).unwrap_err(), HeadTooLarge);
     assert_eq!(head("GET / HTTP/1.1\r\nHost: x\r\n").unwrap_err(), Io); // interrotta
 
-    let h = head("GET /?t=ab&x=1 HTTP/1.1\r\nHOST: x:1\r\nCookie: a=1; s=ff\r\n\r\n").unwrap();
-    assert_eq!((h.path.as_str(), h.query_param("t"), h.query_param("x")), ("/", Some("ab"), Some("1")));
-    assert_eq!((h.header("host"), h.cookie("s"), h.cookie("a")), (Some("x:1"), Some("ff"), Some("1")));
+    let h = head("GET /?x=1 HTTP/1.1\r\nHOST: x:1\r\nX-Accesso:  ff \r\n\r\n").unwrap();
+    assert_eq!((h.path.as_str(), h.header("host"), h.header("x-accesso")), ("/", Some("x:1"), Some("ff")));
 
     let mut raw = &b"POST /file HTTP/1.1\r\nContent-Length: 5\r\n\r\nabcde"[..];
     let deadline = Instant::now() + Duration::from_secs(5);

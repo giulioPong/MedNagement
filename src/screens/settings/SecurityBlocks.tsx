@@ -1,8 +1,8 @@
 import { errorMessage } from "../../api/client";
 import { useEffect, useState } from "react";
 import { api } from "../../api/commands";
-import { IDLE_TIMEOUT_CHOICES, PHONE_IDLE_CHOICES, type FontScale, type Preferences, type Theme } from "../../api/types";
-import { applyAnimations, applyFontScale, applyTheme, preferencesChanged } from "../../preferences";
+import { IDLE_TIMEOUT_CHOICES, type FontScale, type Preferences, type Theme } from "../../api/types";
+import { applyAnimations, applyFontScale, applyTheme, applyTopbar, preferencesChanged } from "../../preferences";
 import { useUnsavedChanges } from "../../unsaved";
 import { ErrorCallout } from "../../components/ErrorCallout";
 
@@ -14,16 +14,12 @@ const LOCK_CHOICES = [
   { idle: 0, session: false, label: "Mai" },
 ];
 
-function phoneIdleLabel(m: number): string {
-  return m === 0 ? "Nessun limite" : m === 60 ? "1 ora" : `${m} minuti`;
-}
-
 function lockSaved(idle: number, session: boolean): string {
   if (idle > 0) return `Blocco dopo ${idle} minuti di inattività.`;
   return session ? "Nessun blocco per inattività: resta il blocco con standby." : "L'archivio si blocca solo a mano o allo spegnimento.";
 }
 
-/** Timeout di inattività, dimensione del testo e sfondo: si salvano appena cambiano. */
+/** Timeout di inattività, testo, sfondo, animazioni e barra in alto: si salvano appena cambiano. */
 export function PreferencesBlock() {
   const [prefs, setPrefs] = useState<Preferences | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -42,6 +38,7 @@ export function PreferencesBlock() {
     applyFontScale(p.fontScale);
     applyTheme(p.theme);
     applyAnimations(p.animations);
+    applyTopbar(p.autoHideBar);
   }
 
   async function save(next: Preferences, what: string) {
@@ -64,13 +61,14 @@ export function PreferencesBlock() {
 
   return (
     <section className="settings-block" aria-labelledby="prefs-title">
-      <h2 id="prefs-title">Blocco automatico, testo e sfondo</h2>
+      <h2 id="prefs-title">Blocco automatico e aspetto</h2>
       {prefs && (
         <div className="prefs-grid">
           <fieldset className="choice-group">
             <legend>Blocca l'archivio dopo</legend>
             <p className="hint">
-              Senza movimento di mouse o tastiera per questo tempo, l'archivio si chiude e serve di nuovo la password.
+              Senza usare il computer e senza invii dal telefono per questo tempo, l'archivio si chiude e serve di nuovo la
+              password.
             </p>
             <div className="choices">
               {LOCK_CHOICES.map((c) => {
@@ -100,39 +98,6 @@ export function PreferencesBlock() {
               <p className="callout danger idle-never">
                 L'archivio resta aperto anche dopo la sospensione: si chiude solo con "Blocca archivio" o allo
                 spegnimento del computer. 
-              </p>
-            )}
-          </fieldset>
-          <fieldset className="choice-group">
-            <legend>Collegamento con il telefono</legend>
-            <p className="hint">
-              Per "Dal telefono" nella scheda del paziente: senza foto o file per questo tempo, il collegamento si chiude.
-              Si chiude comunque con "Disconnetti" e quando l'archivio si blocca.
-            </p>
-            <div className="choices">
-              {PHONE_IDLE_CHOICES.map((m) => (
-                <label key={m} className={`choice${prefs.phoneIdleMinutes === m ? " selected" : ""}`}>
-                  <input
-                    type="radio"
-                    name="phone-idle"
-                    checked={prefs.phoneIdleMinutes === m}
-                    onChange={() =>
-                      save(
-                        { ...prefs, phoneIdleMinutes: m },
-                        m === 0
-                          ? "Il collegamento con il telefono resta aperto finché non lo chiudi."
-                          : `Il collegamento con il telefono si chiude dopo ${phoneIdleLabel(m)} senza invii.`,
-                      )
-                    }
-                  />
-                  {phoneIdleLabel(m)}
-                </label>
-              ))}
-            </div>
-            {prefs.phoneIdleMinutes === 0 && prefs.idleTimeoutMinutes > 0 && (
-              <p className="hint">
-                L'archivio si blocca comunque dopo {prefs.idleTimeoutMinutes} minuti senza usare il computer (le foto
-                dal telefono non contano), e con lui si chiude il collegamento.
               </p>
             )}
           </fieldset>
@@ -196,6 +161,29 @@ export function PreferencesBlock() {
                     value={v ? "on" : "off"}
                     checked={prefs.animations === v}
                     onChange={() => save({ ...prefs, animations: v }, `Animazioni ${label.toLowerCase()}.`)}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="choice-group">
+            <legend>Barra in alto</legend>
+            <p className="hint">A scomparsa: sparisce scorrendo la pagina e torna portando il mouse in cima.</p>
+            <div className="choices">
+              {(
+                [
+                  [true, "A scomparsa"],
+                  [false, "Fissa"],
+                ] as [boolean, string][]
+              ).map(([v, label]) => (
+                <label key={label} className={`choice${prefs.autoHideBar === v ? " selected" : ""}`}>
+                  <input
+                    type="radio"
+                    name="topbar"
+                    value={v ? "auto" : "fixed"}
+                    checked={prefs.autoHideBar === v}
+                    onChange={() => save({ ...prefs, autoHideBar: v }, `Barra in alto ${label.toLowerCase()}.`)}
                   />
                   {label}
                 </label>

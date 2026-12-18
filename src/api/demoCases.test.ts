@@ -29,4 +29,16 @@ describe("casi di esempio della demo", () => {
     const months = new Set(buildDemoCases(new Date(2026, 11, 18)).notes.map((n) => n.visitDate.slice(0, 7)));
     for (let m = 1; m <= 12; m++) expect(months).toContain(`2026-${String(m).padStart(2, "0")}`);
   });
+
+  it("ogni filtro dell'elenco trova qualcuno", () => {
+    const { patients, notes } = buildDemoCases(new Date(2026, 11, 18));
+    const last = patients.map((p) => notes.filter((n) => n.patientId === p.id).map((n) => n.visitDate).sort().at(-1));
+    expect(last).toContain(undefined); // nessuna visita registrata
+    for (const limit of ["2026-06-18", "2025-12-18", "2024-12-18"]) expect(last.some((d) => d && d < limit), limit).toBe(true);
+    expect(patients.some((p) => !p.privacy.signedOn)).toBe(true);
+    const adults = patients.filter((p) => !p.guardian);
+    expect(adults.some((p) => !p.phone && p.email)).toBe(true);
+    expect(adults.some((p) => p.phone && !p.email)).toBe(true);
+    expect(adults.some((p) => !p.phone && !p.email)).toBe(true);
+  });
 });

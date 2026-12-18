@@ -14,6 +14,28 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
   - **Denti e cure**: denti da curare, o una condizione dell'odontogramma.
   - **Documenti e dati**: privacy non firmata, recapiti mancanti, con o senza una categoria di
     documenti.
+- **Un solo collegamento con il telefono per tutti i pazienti**: "Collega telefono" è in alto,
+  accanto a "Blocca archivio", e sostituisce "Dal telefono" nella scheda. Si inquadra il codice una
+  volta: poi il telefono segue da solo la scheda aperta sul computer.
+  - Se sul telefono c'è una nota o una foto non ancora inviata, la pagina resta su quel paziente e
+    avvisa che sul computer ne è aperto un altro. Ogni invio va alla scheda per cui è stato
+    preparato.
+  - Il pulsante diventa verde, "Telefono connesso", o dice "Telefono in pausa" se lo schermo è
+    spento, la pagina è chiusa o il telefono è fuori dal Wi-Fi.
+  - Il collegamento resta attivo finché non si preme "Disconnetti", sul computer o sul telefono, o
+    finché l'archivio non si blocca. Chiudere il browser non lo interrompe più: riaprendo la pagina
+    si riprende. Se la rete cade, quello che è scritto sul telefono resta lì e si può riprovare.
+- **Barra in alto fissa o a scomparsa**, a scelta in Impostazioni → Blocco automatico e aspetto. Di
+  serie resta a scomparsa: sparisce scorrendo e torna portando il mouse in cima.
+
+**Cambiamenti**
+- Salvare qualcosa dal telefono ora conta come attività e rinvia il blocco automatico. La pagina
+  lasciata aperta no.
+- Tolta dalle Impostazioni la durata del collegamento con il telefono: non serve più.
+- Il nome del paziente non è più nel codice QR, quindi non resta nella cronologia del telefono.
+
+**Correzioni**
+- Dal telefono, sezione Nota: su iPhone le caselle delle date non escono più dallo schermo.
 
 ## 0.7.0
 

@@ -219,6 +219,8 @@ export function Home(props: {
     document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: "nearest" });
   }, [active, listId]);
 
+  // archivio vuoto: niente da filtrare né da ordinare
+  const headShown = !listing || (loaded && !(browsing && total === 0));
   const showEmpty = !listing && searched !== "" && results.length === 0 && error === null;
   return (
     <section className="home">
@@ -275,7 +277,7 @@ export function Home(props: {
         </div>
       )}
 
-      {browsing && !filtersOpen && <Recalls onOpen={onOpen} />}
+      {query.trim() === "" && <Recalls onOpen={onOpen} />}
 
       {listing && !loaded && error === null && (
         <p className="hint" role="status">
@@ -283,24 +285,12 @@ export function Home(props: {
         </p>
       )}
 
-      {/* archivio vuoto: niente da filtrare né da ordinare */}
-      {(!listing || (loaded && !(browsing && total === 0 && !filtersOpen))) && (
+      {headShown && (
         <div className="list-head">
           <h2 id="all-patients" aria-live="polite">
             {!listing ? "Pazienti trovati" : countText(total, !browsing)}
           </h2>
           <div className="list-tools">
-            <button
-              ref={filtersButtonRef}
-              type="button"
-              className="button"
-              aria-expanded={filtersOpen}
-              aria-controls={filtersOpen ? filtersId : undefined}
-              onClick={() => setFiltersOpen((o) => !o)}
-            >
-              Filtri
-              {tags.length > 0 && <span className="filter-count">{tags.length}</span>}
-            </button>
             {listing && (
               <label className="sort-select">
                 <span>Ordina per</span>
@@ -313,9 +303,33 @@ export function Home(props: {
                 </select>
               </label>
             )}
+            {/* ultimo: anche andando a capo resta attaccato al pannello che apre */}
+            <button
+              ref={filtersButtonRef}
+              type="button"
+              className="button filter-button"
+              aria-expanded={filtersOpen}
+              aria-controls={filtersId}
+              onClick={() => setFiltersOpen((o) => !o)}
+            >
+              Filtri
+              {tags.length > 0 && <span className="filter-count">{tags.length}</span>}
+              <svg className="filter-arrow" viewBox="0 0 14 14" aria-hidden="true">
+                <path d="M2.5 5l4.5 4.5L11.5 5" />
+              </svg>
+            </button>
           </div>
         </div>
       )}
+      {/* sempre presente: così si anima anche chiudendosi e ricorda il sottomenù */}
+      <PatientFilterPanel
+        id={filtersId}
+        open={filtersOpen && headShown}
+        resetKey={filtersReset}
+        filters={filters}
+        onChange={(change) => props.onFiltersChange({ ...filters, ...change })}
+        onClose={closeFilters}
+      />
       {tags.length > 0 && (
         <div className="filter-tags" role="group" aria-label="Filtri accesi">
           {tags.map((t) => (
@@ -330,21 +344,12 @@ export function Home(props: {
           )}
         </div>
       )}
-      {filtersOpen && (
-        <PatientFilterPanel
-          id={filtersId}
-          resetKey={filtersReset}
-          filters={filters}
-          onChange={(change) => props.onFiltersChange({ ...filters, ...change })}
-          onClose={closeFilters}
-        />
-      )}
       {!browsing && listing && loaded && total === 0 && error === null && (
         <div className="empty">
           <p>Nessun paziente corrisponde {query.trim() ? `ai filtri e a “${query.trim()}”` : "ai filtri"}.</p>
         </div>
       )}
-      {browsing && !filtersOpen && loaded && total === 0 && error === null && (
+      {browsing && loaded && total === 0 && error === null && (
         <div className="empty">
           <p>Non ci sono ancora schede di pazienti.</p>
           <button type="button" className="button primary" onClick={props.onNew}>

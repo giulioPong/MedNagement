@@ -143,7 +143,7 @@ pub struct AppCore {
     audit_check: Mutex<Option<AuditStatusDto>>,
     /// Preferenza `lock_on_session_events`, letta dal watcher di Win+L e sospensione.
     lock_on_session: AtomicBool,
-    /// "Dal telefono": il collegamento si chiude con la sessione (`close_session`).
+    /// "Collega telefono": il collegamento si chiude con la sessione (`close_session`).
     phone: crate::phone::PhoneBridge,
     /// Solo nei test: indirizzo su cui aprire il collegamento invece di quello della rete.
     phone_ip: Option<std::net::Ipv4Addr>,
@@ -421,6 +421,7 @@ impl AppCore {
     fn close_session(&self) -> Res<bool> {
         // anche senza sessione (già scaduta): il collegamento non sopravvive al blocco
         self.phone.stop(crate::phone::End::Locked);
+        self.phone.forget_targets();
         let Some(s) = self.lock_session().take() else {
             return Ok(false);
         };

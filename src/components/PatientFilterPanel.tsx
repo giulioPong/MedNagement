@@ -216,11 +216,10 @@ const FIELDS: Record<FilterGroup, (p: FieldsProps) => ReactNode> = {
 };
 
 /** Pannello dei filtri: i sottomenù a sinistra, le scelte a destra. Ogni scelta vale subito. */
-export function PatientFilterPanel(props: FieldsProps & { id: string; /** Cambia quando i filtri si tolgono da fuori: i campi ripartono. */ resetKey: number; onClose: () => void }) {
+export function PatientFilterPanel(props: FieldsProps & { id: string; /** Cambia quando i filtri si tolgono da fuori: i campi ripartono. */ resetKey: number; open: boolean; onClose: () => void }) {
   const { filters, onChange } = props;
   const tags = filterTags(filters);
-  // riaprendo il pannello si torna al sottomenù del primo filtro acceso
-  const [group, setGroup] = useState<FilterGroup>(tags[0]?.group ?? "visits");
+  const [group, setGroup] = useState<FilterGroup>("visits");
   const Fields = FIELDS[group];
 
   function menuKeys(e: KeyboardEvent<HTMLDivElement>) {
@@ -237,6 +236,7 @@ export function PatientFilterPanel(props: FieldsProps & { id: string; /** Cambia
     <section
       id={props.id}
       className="filter-panel"
+      hidden={!props.open}
       aria-label="Filtri dei pazienti"
       onKeyDown={(e) => {
         // in un menu a tendina Esc chiude la tendina, non il pannello
@@ -265,7 +265,7 @@ export function PatientFilterPanel(props: FieldsProps & { id: string; /** Cambia
           );
         })}
       </div>
-      <div className="filter-fields" role="tabpanel" id={`${props.id}-fields`} aria-labelledby={`${props.id}-${group}`}>
+      <div key={group} className="filter-fields" role="tabpanel" id={`${props.id}-fields`} aria-labelledby={`${props.id}-${group}`}>
         <Fields key={props.resetKey} filters={filters} onChange={onChange} />
       </div>
     </section>

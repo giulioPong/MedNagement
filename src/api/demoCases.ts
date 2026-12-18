@@ -27,6 +27,13 @@ interface Case {
   clinicalNotes?: string;
   guardian?: Pick<Guardian, "role" | "name">;
   chart?: Record<number, ToothCondition[]>;
+  /** Informativa privacy ancora da firmare. */
+  privacyMissing?: true;
+  /** Recapiti che mancano nella scheda. */
+  noPhone?: true;
+  noEmail?: true;
+  /** Giorni fa in cui è stata aperta la scheda, se non c'è ancora nessuna visita. */
+  opened?: number;
   visits: Visit[];
   docs?: Doc[];
 }
@@ -123,6 +130,7 @@ const CASES: Case[] = [
   },
   {
     last: "Ricci", first: "Giuseppe", sex: "M", born: "1951-12-05", place: "Roma",
+    noEmail: true,
     conditions: "Fibrillazione atriale", medications: "Apixaban 5 mg, bisoprololo 2,5 mg",
     clinicalNotes: "In terapia anticoagulante: sentire il cardiologo prima di interventi chirurgici.",
     chart: { ...missing(18, 28, 31, 41), 16: ["otturazione"], 36: ["corona"] },
@@ -210,6 +218,7 @@ const CASES: Case[] = [
   },
   {
     last: "Giordano", first: "Salvatore", sex: "M", born: "1946-01-09", place: "Palermo",
+    noEmail: true,
     conditions: "Cardiopatia ischemica, portatore di pacemaker",
     medications: "Acido acetilsalicilico 100 mg, atorvastatina 20 mg",
     clinicalNotes: "Pacemaker: attenzione agli strumenti a ultrasuoni. Viene accompagnato dalla figlia.",
@@ -376,6 +385,7 @@ const CASES: Case[] = [
   },
   {
     last: "Martini", first: "Roberto", sex: "M", born: "1980-02-25", place: "Genova",
+    privacyMissing: true,
     conditions: "Reflusso gastroesofageo", medications: "Omeprazolo 20 mg",
     chart: { 15: ["carie"] },
     visits: [
@@ -405,6 +415,7 @@ const CASES: Case[] = [
   },
   {
     last: "Longo", first: "Enrico", sex: "M", born: "1954-04-01", place: "Bari",
+    noEmail: true,
     conditions: "Ipertensione", medications: "Valsartan 80 mg",
     chart: { 16: ["corona"], 26: ["otturazione"], 47: ["mancante"] },
     visits: [
@@ -438,6 +449,46 @@ const CASES: Case[] = [
       [55, "Panoramica.jpg", "Panoramica"],
       [55, "Cartella parodontale.pdf", "Documenti cartacei"],
     ],
+  },
+  // pazienti che non si vedono da tempo, o che devono ancora venire: servono ai filtri dell'elenco
+  {
+    last: "Pellegrini", first: "Marta", sex: "F", born: "1987-05-26", place: "Bologna",
+    chart: { 24: ["otturazione"], 47: ["carie"] },
+    visits: [
+      [420, "Prima visita", "Carie 24 e 47. Preferisce iniziare dal 24, che dà fastidio.", [24, 47]],
+      [411, "Otturazione 24", "Otturazione in composito. Resta da curare il 47.", [24]],
+      [245, "Igiene", "Igiene professionale. Ricordata la carie 47, richiama lei per fissare.", [47]],
+    ],
+    docs: [[420, "Bite-wing.png", "Endorale", [24, 47]]],
+  },
+  {
+    last: "Sanna", first: "Piero", sex: "M", born: "1959-12-18", place: "Genova",
+    noEmail: true,
+    privacyMissing: true,
+    chart: { 36: ["da_estrarre"], 37: ["mancante"] },
+    visits: [
+      [620, "Dolore 36", "Dente molto mobile, proposta estrazione. Vuole pensarci.", [36]],
+      [430, "Controllo 36", "Ancora indeciso, per ora non ha dolore.", [36]],
+    ],
+    docs: [[620, "Endorale 36.png", "Endorale", [36]]],
+  },
+  {
+    last: "Testa", first: "Irene", sex: "F", born: "1978-10-07", place: "Roma",
+    noPhone: true,
+    noEmail: true,
+    chart: { 15: ["otturazione"] },
+    visits: [
+      [950, "Prima visita", "Carie 15.", [15]],
+      [942, "Otturazione 15", "Otturazione in composito.", [15]],
+      [790, "Igiene", "Igiene professionale."],
+    ],
+  },
+  {
+    last: "Neri", first: "Simone", sex: "M", born: "2004-02-19", place: "Firenze",
+    noPhone: true,
+    privacyMissing: true,
+    opened: 3,
+    visits: [],
   },
 ];
 
@@ -473,14 +524,14 @@ export function buildDemoCases(today: Date): DemoCases {
   CASES.forEach((c, i) => {
     const id = c.id ?? `demo-${i + 1}`;
     const days = c.visits.map((v) => v[0]);
-    const opened = Math.max(...days);
+    const opened = c.opened ?? Math.max(...days);
     const [birthPlace, birthPlaceCode] = PLACES[c.place];
-    const phone = `+39 333 000 ${1000 + i * 37}`;
-    const email = `${c.first}.${c.last}`.toLowerCase().replace(/\s+/g, "") + "@example.com";
+    const phone = c.noPhone ? null : `+39 333 000 ${1000 + i * 37}`;
+    const email = c.noEmail ? null : `${c.first}.${c.last}`.toLowerCase().replace(/\s+/g, "") + "@example.com";
     out.patients.push({
       id, firstName: c.first, lastName: c.last, birthDate: c.born, sex: c.sex, birthPlace, birthPlaceCode,
       fiscalCode: computeFiscalCode({ firstName: c.first, lastName: c.last, birthDate: c.born, sex: c.sex, placeCode: birthPlaceCode }),
-      createdAt: at(opened, "08:00"), updatedAt: at(Math.min(...days), "10:00"), inTrash: false,
+      createdAt: at(opened, "08:00"), updatedAt: at(Math.min(opened, ...days), "10:00"), inTrash: false,
       // per i minori e chi ha un amministratore i recapiti sono quelli del referente
       phone: c.guardian ? null : phone, email: c.guardian ? null : email, address: null,
       guardian: c.guardian ? { ...c.guardian, fiscalCode: null, phone, email: null } : null,
@@ -489,7 +540,7 @@ export function buildDemoCases(today: Date): DemoCases {
         clinicalNotes: c.clinicalNotes ?? "", updatedAt: at(opened, "08:15"),
       },
       chart: Object.entries(c.chart ?? {}).map(([tooth, conditions]) => ({ tooth: Number(tooth), conditions })),
-      privacy: { signedOn: workday(today, -opened), documentId: null },
+      privacy: { signedOn: c.privacyMissing ? null : workday(today, -opened), documentId: null },
     });
 
     const docs = (c.docs ?? []).map(([ago, name, tag, teeth = []], k): DocumentInfo => {

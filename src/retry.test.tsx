@@ -8,6 +8,7 @@ import { api } from "./api/commands";
 import { NO_FILTERS } from "./filters";
 import { Home } from "./screens/Home";
 import { PatientScreen } from "./screens/PatientScreen";
+import { PhoneProvider } from "./session/PhoneContext";
 
 beforeAll(async () => {
   await api.unlock("prova prova 123"); // password dell'archivio simulato
@@ -48,7 +49,11 @@ describe("Riprova", () => {
   it("scheda del paziente", async () => {
     vi.spyOn(api, "getPatient").mockRejectedValueOnce(outage);
     const user = userEvent.setup();
-    render(<PatientScreen id="p1" onBack={() => {}} onEdit={() => {}} />);
+    render(
+      <PhoneProvider patientId="p1" screen="patient">
+        <PatientScreen id="p1" onBack={() => {}} onEdit={() => {}} />
+      </PhoneProvider>,
+    );
     const alert = await screen.findByText("Disco non raggiungibile.");
     expect(screen.queryByRole("heading", { level: 1 })).toBeNull();
 

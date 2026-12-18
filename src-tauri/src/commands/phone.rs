@@ -1,15 +1,16 @@
-//! "Dal telefono" nella scheda del paziente: avvio e chiusura del collegamento
-//! (`crate::phone`), salvataggio di quello che arriva (file con il nome scelto sul telefono,
+//! "Collega telefono": avvio e chiusura del collegamento (`crate::phone`), scheda aperta sul
+//! computer che il telefono segue (`phone_patient`), salvataggio di quello che arriva (file con il nome scelto sul telefono,
 //! note di seduta, dati del paziente e anamnesi) e blocco dell'archivio chiesto dal telefono.
 //! Nel registro degli accessi tutto quello che arriva dal telefono porta `from_phone=1`.
 //!
-//! I file dal telefono non contano come attività: un computer lasciato sbloccato alla
-//! scrivania si blocca comunque per inattività, e con lui si chiude il collegamento.
+//! Quello che si salva dal telefono conta come attività e rinvia il blocco, come usare il
+//! computer. La pagina lasciata aperta no: senza invii l'archivio si blocca, e con lui si chiude
+//! il collegamento.
 
 use super::*;
 use crate::db::GuardianFields;
 use serde::Deserialize;
-use crate::phone::{End, Hooks, Kind, Limits, RecordReply, Received, SaveError, Snapshot};
+use crate::phone::{End, Hooks, Kind, Limits, RecordReply, Received, SaveError, Snapshot, Target};
 use std::sync::{Arc, Weak};
 
 /// Collegamento appena aperto: il QR da mostrare e l'indirizzo, per chi lo scrive a mano.
@@ -25,8 +26,6 @@ pub struct PhoneLink {
     /// Lato del QR in moduli; `qr_modules` è riga per riga, `true` = scuro.
     pub qr_size: u32,
     pub qr_modules: Vec<bool>,
-    /// Minuti senza invii dopo i quali si chiude; 0 = nessun limite (impostazione).
-    pub idle_minutes: u32,
 }
 
 /// Stato del collegamento, anche come evento `phone-status`.
@@ -36,26 +35,29 @@ pub struct PhoneLink {
 pub struct PhoneStatus {
     /// Numero del collegamento (0 = nessuno): gli avvisi di uno vecchio si riconoscono.
     pub session: u32,
-    /// Scheda a cui vanno le foto; `None` se non è mai stato aperto un collegamento.
-    pub patient_id: Option<String>,
     pub active: bool,
     pub paired: bool,
+    /// Il telefono si è fatto vivo da poco; se no è in pausa (schermo spento, fuori dal Wi-Fi).
+    pub online: bool,
+    /// Ultima scheda in cui il telefono ha salvato qualcosa: il PC la ricarica se è aperta.
+    pub patient_id: Option<String>,
     /// Foto e documenti salvati.
     pub received: u32,
-    /// Note, dati del paziente e anamnesi salvati dal telefono: il PC ricarica la scheda.
+    /// Note, dati del paziente e anamnesi salvati dal telefono.
     pub updates: u32,
     /// Perché si è chiuso; `None` finché è aperto.
     pub ended: Option<End>,
 }
 
 impl PhoneStatus {
-    fn from_snapshot(patient_id: Option<String>, s: Option<Snapshot>) -> Self {
+    fn from_snapshot(s: Option<Snapshot>) -> Self {
         let s = s.unwrap_or_default();
         PhoneStatus {
             session: s.session,
-            active: patient_id.is_some() && s.ended.is_none(),
-            patient_id,
+            active: s.session > 0 && s.ended.is_none(),
             paired: s.paired,
+            online: s.online,
+            patient_id: s.patient,
             received: s.received,
             updates: s.updates,
             ended: s.ended,
@@ -63,7 +65,7 @@ impl PhoneStatus {
     }
 }
 
-/// Lunghezza massima del nome mostrato sul telefono (caratteri): il QR resta leggibile.
+/// Lunghezza massima del nome mostrato sul telefono (caratteri).
 const MAX_PHONE_LABEL_CHARS: usize = 60;
 /// Lunghezza massima del nome scelto sul telefono (byte UTF-8, estensione compresa), come i
 /// nomi dei file nell'esportazione.
@@ -131,7 +133,14 @@ fn phone_file_type(kind: Kind, name: &str, file: &[u8]) -> (&'static str, &'stat
     }
 }
 
-/// Richiesta del telefono per la scheda (JSON in `POST /scheda`, già decifrato).
+/// Richiesta del telefono (JSON in `POST /scheda`, già decifrato) per la scheda che mostrava.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct PhoneEnvelope {
+    patient_id: String,
+    request: PhoneRequest,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 enum PhoneRequest {
@@ -194,25 +203,12 @@ pub(super) fn phone_label(last_name: &str, first_name: &str) -> String {
 }
 
 impl AppCore {
-    /// Apre il collegamento per la scheda `patient_id` (chiudendo un eventuale precedente).
-    /// `on_change` riceve ogni cambiamento di stato, fino alla chiusura compresa; `on_locked`
+    /// Apre il collegamento (chiudendo un eventuale precedente). `on_change` riceve ogni cambiamento di stato, fino alla chiusura compresa; `on_locked`
     /// è chiamata quando il telefono ha bloccato l'archivio.
     pub fn phone_start(
-        self: &Arc<Self>, patient_id: &str, on_change: impl Fn(PhoneStatus) + Send + 'static,
-        on_locked: impl Fn() + Send + 'static,
+        self: &Arc<Self>, on_change: impl Fn(PhoneStatus) + Send + 'static, on_locked: impl Fn() + Send + 'static,
     ) -> Res<PhoneLink> {
-        let idle = self.get_preferences().phone_idle();
-        self.phone_start_with(patient_id, Limits { idle, ..Limits::default() }, on_change, on_locked)
-    }
-
-    pub(super) fn phone_start_with(
-        self: &Arc<Self>, patient_id: &str, limits: Limits, on_change: impl Fn(PhoneStatus) + Send + 'static,
-        on_locked: impl Fn() + Send + 'static,
-    ) -> Res<PhoneLink> {
-        let p = self.with_db(|db| db.get_patient(patient_id))?;
-        if p.deleted_at.is_some() {
-            return Err(CommandError::new(ErrorCode::InvalidState, "Il paziente è nel cestino: ripristinalo prima di aggiungere foto."));
-        }
+        self.auth()?;
         let ip = self.phone_ip.or_else(crate::phone::lan_ipv4).ok_or_else(|| {
             CommandError::new(
                 ErrorCode::InvalidState,
@@ -221,19 +217,15 @@ impl AppCore {
             )
         })?;
         let epoch = self.epoch.load(Ordering::SeqCst);
-        let id = patient_id.to_string();
         let (w_save, w_alive, w_lock) = (Arc::downgrade(self), Arc::downgrade(self), Arc::downgrade(self));
         let w_record = Arc::downgrade(self);
-        let save_id = id.clone();
-        let record_id = id.clone();
-        let status_id = id.clone();
         let hooks = Hooks {
             save: Box::new(move |item| match w_save.upgrade() {
-                Some(core) => core.save_phone_file(&save_id, epoch, item),
+                Some(core) => core.save_phone_file(epoch, item),
                 None => Err(SaveError::Locked),
             }),
             record: Box::new(move |json| match w_record.upgrade() {
-                Some(core) => core.phone_record(&record_id, epoch, json),
+                Some(core) => core.phone_record(epoch, json),
                 None => Err(SaveError::Locked),
             }),
             // solo la sessione che ha aperto il collegamento: una aperta dopo non si tocca
@@ -244,47 +236,75 @@ impl AppCore {
                 }
             }),
             alive: Box::new(move || Weak::upgrade(&w_alive).is_some_and(|c| c.still_current(epoch))),
-            on_change: Box::new(move |s| on_change(PhoneStatus::from_snapshot(Some(status_id.clone()), Some(s)))),
+            on_change: Box::new(move |s| on_change(PhoneStatus::from_snapshot(Some(s)))),
         };
         let link = self
             .phone
-            .start(&id, ip, &phone_label(&p.last_name, &p.first_name), limits, hooks)
+            .start(ip, Limits::default(), hooks)
             .map_err(|e| CommandError::new(ErrorCode::IoError, "Impossibile aprire il collegamento con il telefono.").with_detail(e.to_string()))?;
         tracing::info!("collegamento con il telefono aperto");
-        let idle_minutes = limits.idle.map_or(0, |d| (d.as_secs() / 60) as u32);
         Ok(PhoneLink {
             session: link.session,
             url: link.url,
             address: link.address,
             qr_size: link.qr_size as u32,
             qr_modules: link.qr_modules,
-            idle_minutes,
         })
     }
 
-    /// "Disconnetti" o finestra chiusa, per il collegamento `session` (uno più recente resta
+    /// Scheda aperta adesso sul computer (`None` = nessuna): il telefono collegato la segue.
+    /// Restituisce il nome che mostra. Le schede nel cestino non si seguono.
+    pub fn phone_patient(&self, patient_id: Option<&str>) -> Res<Option<String>> {
+        let Some(id) = patient_id else {
+            self.phone.set_target(None);
+            return Ok(None);
+        };
+        let found = self.with_db(|db| db.get_patient(id));
+        // anche con un errore: il telefono non deve restare sulla scheda di prima
+        let target = found.as_ref().ok().filter(|p| p.deleted_at.is_none()).map(|p| Target {
+            id: p.id.clone(),
+            name: phone_label(&p.last_name, &p.first_name),
+        });
+        let name = target.as_ref().map(|t| t.name.clone());
+        self.phone.set_target(target);
+        found.map(|_| name)
+    }
+
+    /// "Disconnetti", per il collegamento `session` (uno più recente resta
     /// aperto). Non serve l'archivio aperto: si può sempre chiudere.
     pub fn phone_stop(&self, session: u32) {
         self.phone.stop_session(session, End::Disconnected);
     }
 
     pub fn phone_status(&self) -> PhoneStatus {
-        match self.phone.snapshot() {
-            Some((id, s)) => PhoneStatus::from_snapshot(Some(id), Some(s)),
-            None => PhoneStatus::from_snapshot(None, None),
+        PhoneStatus::from_snapshot(self.phone.snapshot())
+    }
+
+    /// Il telefono scrive e legge solo nelle schede aperte sul computer da quando è collegato.
+    fn phone_may_use(&self, patient_id: &str) -> Result<(), SaveError> {
+        if self.phone.was_opened(patient_id) {
+            return Ok(());
         }
+        Err(SaveError::Invalid("Questa scheda non è stata aperta sul computer: aprila e riprova.".into()))
+    }
+
+    /// Qualcosa salvato dal telefono: chi lavora c'è, il blocco per inattività riparte da capo.
+    fn phone_activity(&self) {
+        let _ = self.keystore.keys();
     }
 
     /// Richiesta per la scheda dal telefono: legge i dati da correggere, oppure salva una nota
     /// di seduta, nome e recapiti o l'anamnesi, e restituisce i dati aggiornati. Connessione
-    /// propria, che segna il registro con `from_phone=1`; non rinvia il blocco.
-    fn phone_record(&self, patient_id: &str, epoch: u64, json: &[u8]) -> Result<RecordReply, SaveError> {
+    /// propria, che segna il registro con `from_phone=1`. Solo le scritture rinviano il blocco.
+    fn phone_record(&self, epoch: u64, json: &[u8]) -> Result<RecordReply, SaveError> {
         let _op = self.begin_op();
         if !self.still_current(epoch) {
             return Err(SaveError::Locked);
         }
-        let req: PhoneRequest = serde_json::from_slice(json)
+        let PhoneEnvelope { patient_id, request: req } = serde_json::from_slice(json)
             .map_err(|_| SaveError::Invalid("Richiesta non valida: ricarica la pagina sul telefono.".into()))?;
+        let patient_id = patient_id.as_str();
+        self.phone_may_use(patient_id)?;
         let keys = self.keystore.keys_quiet().map_err(|_| SaveError::Locked)?;
         let mut db = self.heavy_db(&keys).map_err(|_| SaveError::Failed)?;
         db.mark_audit("from_phone=1");
@@ -348,7 +368,11 @@ impl AppCore {
         };
         let card = Self::phone_card(&db, patient_id).map_err(phone_db_error)?;
         let json = Zeroizing::new(serde_json::to_vec(&card).map_err(|_| SaveError::Failed)?);
-        Ok(RecordReply { json, changed })
+        if !matches!(req, PhoneRequest::Read {}) {
+            self.phone_activity();
+        }
+        self.phone.rename_target(patient_id, &phone_label(&card.last_name, &card.first_name));
+        Ok(RecordReply { json, changed: changed.then(|| patient_id.to_string()) })
     }
 
     fn phone_card(db: &crate::db::Db, patient_id: &str) -> Result<PhoneCard, crate::db::DbError> {
@@ -368,19 +392,23 @@ impl AppCore {
     }
 
     /// Un file arrivato dal telefono nella categoria del suo tipo; restituisce la categoria.
-    /// Solo con la stessa sessione con cui il collegamento è stato aperto; non rinvia il blocco.
-    fn save_phone_file(&self, patient_id: &str, epoch: u64, item: Received<'_>) -> Result<&'static str, SaveError> {
+    /// Solo con la stessa sessione con cui il collegamento è stato aperto.
+    fn save_phone_file(&self, epoch: u64, item: Received<'_>) -> Result<&'static str, SaveError> {
         let _op = self.begin_op();
         if !self.still_current(epoch) {
             return Err(SaveError::Locked);
         }
+        self.phone_may_use(item.patient)?;
         let keys = self.keystore.keys_quiet().map_err(|_| SaveError::Locked)?;
         let db = self.heavy_db(&keys).map_err(|_| SaveError::Failed)?;
         let name = phone_file_name(&item, local_time());
         let (mime, category) = phone_file_type(item.kind, &name, item.file);
-        let req = UploadRequest { patient_id, original_filename: &name, mime_type: mime, category_tag: category };
+        let req = UploadRequest { patient_id: item.patient, original_filename: &name, mime_type: mime, category_tag: category };
         match self.storage.upload_document_with_details(&db, &keys, &req, item.file, Some("from_phone=1")) {
-            Ok(_) => Ok(category),
+            Ok(_) => {
+                self.phone_activity();
+                Ok(category)
+            }
             Err(e) => {
                 let e = CommandError::from(e);
                 tracing::warn!(code = ?e.code, "file dal telefono non salvato");

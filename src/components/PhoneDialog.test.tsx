@@ -1,98 +1,123 @@
-// "Dal telefono" con l'API simulata (`api/mock.ts`): il telefono finto si collega dopo
-// 1,5 secondi e invia una foto dopo 4.
+// "Collega telefono" con l'API simulata (`api/mock.ts`): il telefono finto si collega dopo
+// 1,5 secondi; con una scheda aperta invia una foto dopo 2,5 secondi e una nota dopo 4,5.
 
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api/commands";
-import { PhoneDialog } from "./PhoneDialog";
+import { PhoneProvider, usePhone, usePhoneArrivals } from "../session/PhoneContext";
+import { PhoneButton, PhoneDialog } from "./PhoneDialog";
 
-const PASSWORD = "prova prova 123";
+const onFiles = vi.fn();
+const onUpdates = vi.fn();
 
-beforeEach(() => {
+function Screen() {
+  usePhoneArrivals("p1", onFiles, onUpdates);
+  return null;
+}
+function Control() {
+  const { dialogOpen } = usePhone();
+  return (
+    <>
+      <PhoneButton />
+      {dialogOpen && <PhoneDialog />}
+    </>
+  );
+}
+const tree = (patientId: string | null) => (
+  <PhoneProvider patientId={patientId} screen="patient">
+    <Control />
+    <Screen />
+  </PhoneProvider>
+);
+
+const user = () => userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+const button = (name: string) => screen.getByRole("button", { name });
+
+beforeEach(async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
+  onFiles.mockClear();
+  onUpdates.mockClear();
+  await api.unlock("prova prova 123").catch(() => {});
 });
-afterEach(() => {
+afterEach(async () => {
+  await api.lock().catch(() => {}); // chiude anche il collegamento
   vi.useRealTimers();
 });
 
-function renderDialog() {
-  const onReceived = vi.fn();
-  const onUpdated = vi.fn();
-  const onClose = vi.fn();
-  const r = render(
-    <PhoneDialog patientId="p1" patientName="Rossi Mario" onReceived={onReceived} onUpdated={onUpdated} onClose={onClose} />,
-  );
-  const dialog = screen.getByRole("dialog", { name: "Dal telefono per Rossi Mario" });
-  return { ...r, dialog, onReceived, onUpdated, onClose, user: userEvent.setup({ advanceTimers: vi.advanceTimersByTime }) };
-}
+describe("Collega telefono", () => {
+  it("si collega una volta sola e segue le schede aperte; chiudere la finestra non scollega", async () => {
+    const { rerender } = render(tree(null));
+    await user().click(button("Collega telefono"));
+    expect(await screen.findByRole("img", { name: /Codice da inquadrare/ })).toBeTruthy();
+    expect(screen.getByText(/Il codice vale 2 minuti/)).toBeTruthy();
+    expect(screen.getByText("192.168.1.50:53817")).toBeTruthy();
 
-describe("PhoneDialog", () => {
-  it("mostra il codice, poi il telefono collegato e i file ricevuti; chiudendo si scollega", async () => {
-    await api.unlock(PASSWORD).catch(() => {});
-    const stop = vi.spyOn(api, "phoneStop");
-    const { dialog, onReceived, onUpdated, onClose, user, unmount } = renderDialog();
+    await wait(1600);
+    const dialog = screen.getByRole("dialog", { name: "Telefono connesso" });
+    expect(within(dialog).getByText(/Apri la scheda di un paziente/)).toBeTruthy();
+    await user().click(within(dialog).getByRole("button", { name: "Chiudi" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect((await api.phoneStatus()).active).toBe(true);
 
-    expect(await within(dialog).findByRole("img", { name: /Codice da inquadrare/ })).toBeTruthy();
-    expect(within(dialog).getByText(/Il codice vale 2 minuti/)).toBeTruthy();
-    expect(within(dialog).getByText("192.168.1.50:53817")).toBeTruthy();
+    // si apre una scheda: quello che arriva dal telefono la ricarica
+    rerender(tree("p1"));
+    await wait(2600);
+    expect([onFiles.mock.calls.length, onUpdates.mock.calls.length]).toEqual([1, 0]);
+    await wait(2100);
+    expect([onFiles.mock.calls.length, onUpdates.mock.calls.length]).toEqual([1, 1]);
+    const session = (await api.phoneStatus()).session;
 
-    await act(() => vi.advanceTimersByTimeAsync(1600));
-    expect(within(dialog).getByText("Telefono collegato")).toBeTruthy();
-    expect(within(dialog).getByText(/si chiude da solo dopo 20 minuti senza invii/)).toBeTruthy();
-    expect(onReceived).not.toHaveBeenCalled();
+    // un'altra scheda: stesso collegamento
+    rerender(tree("p2"));
+    await wait(10);
+    expect((await api.phoneStatus()).session).toBe(session);
+    await user().click(button("Telefono connesso"));
+    expect(screen.getByText("De Luca Maria Grazia")).toBeTruthy();
+    expect(screen.getByText("Arrivati dal telefono: 1 file e 1 nota o modifica alla scheda.")).toBeTruthy();
 
-    await act(() => vi.advanceTimersByTimeAsync(2600));
-    expect(within(dialog).getByText("Salvati nella scheda: 1 file.")).toBeTruthy();
-    expect(onReceived).toHaveBeenCalledTimes(1);
-    expect(onUpdated).not.toHaveBeenCalled();
-
-    // una nota scritta sul telefono: la scheda si ricarica
-    await act(() => vi.advanceTimersByTimeAsync(2100));
-    expect(within(dialog).getByText("Salvati nella scheda: 1 file e 1 nota o modifica alla scheda.")).toBeTruthy();
-    expect(onUpdated).toHaveBeenCalledTimes(1);
-    expect(onReceived).toHaveBeenCalledTimes(1);
-
-    await user.click(within(dialog).getByRole("button", { name: "Disconnetti" }));
-    expect(onClose).toHaveBeenCalled();
-    unmount();
-    expect(stop).toHaveBeenCalledWith(expect.any(Number));
+    await user().click(button("Disconnetti"));
+    expect(await screen.findByRole("button", { name: "Collega telefono" })).toBeTruthy();
     expect((await api.phoneStatus()).active).toBe(false);
   });
 
-  it("senza limite di tempo nelle impostazioni lo dice", async () => {
-    await api.unlock(PASSWORD).catch(() => {});
-    const prefs = await api.getPreferences();
-    await api.setPreferences({ ...prefs, phoneIdleMinutes: 0 });
-    try {
-      const { dialog } = renderDialog();
-      await within(dialog).findByRole("img", { name: /Codice da inquadrare/ });
-      await act(() => vi.advanceTimersByTimeAsync(1600));
-      const hint = within(dialog).getByText(/si chiude da solo/).textContent ?? "";
-      expect(hint).not.toMatch(/minuti/);
-      expect(hint).toMatch(/quando l'archivio si blocca/);
-    } finally {
-      await api.setPreferences(prefs);
-    }
+  it("chiudere prima che un telefono si colleghi annulla il codice", async () => {
+    render(tree(null));
+    await user().click(button("Collega telefono"));
+    await screen.findByRole("img", { name: /Codice da inquadrare/ });
+    await user().click(button("Annulla"));
+    expect((await api.phoneStatus()).active).toBe(false);
+  });
+
+  it("cambiando scheda in fretta il telefono resta sull'ultima", async () => {
+    const spy = vi.spyOn(api, "phonePatient");
+    const { rerender } = render(tree("p1"));
+    rerender(tree("p3"));
+    rerender(tree("p2"));
+    await wait(10);
+    expect(spy.mock.calls.at(-1)).toEqual(["p2"]);
+    spy.mockRestore();
   });
 
   it("archivio bloccato: niente codice, si può riprovare", async () => {
     await api.lock();
-    const { dialog } = renderDialog();
-    expect((await within(dialog).findByRole("alert")).textContent).toMatch(/bloccato/i);
-    expect(within(dialog).queryByRole("img")).toBeNull();
-    expect(within(dialog).getByRole("button", { name: "Nuovo codice" })).toBeTruthy();
+    render(tree(null));
+    await user().click(button("Collega telefono"));
+    expect((await screen.findByRole("alert")).textContent).toMatch(/bloccato/i);
+    expect(screen.queryByRole("img")).toBeNull();
+    expect(button("Nuovo codice")).toBeTruthy();
   });
 
-  it("codice nuovo: la chiusura di quello vecchio non spegne il nuovo", async () => {
-    await api.unlock(PASSWORD).catch(() => {});
-    const { dialog, user } = renderDialog();
-    await within(dialog).findByRole("img", { name: /Codice da inquadrare/ });
+  it("codice nuovo dopo la fine del precedente", async () => {
+    render(tree(null));
+    await user().click(button("Collega telefono"));
+    await screen.findByRole("img", { name: /Codice da inquadrare/ });
     const first = (await api.phoneStatus()).session;
-    await api.phoneStop(first); // come "Disconnetti" da un'altra finestra
-    await act(() => vi.advanceTimersByTimeAsync(10));
-    await user.click(await within(dialog).findByRole("button", { name: "Nuovo codice" }));
-    await within(dialog).findByRole("img", { name: /Codice da inquadrare/ });
+    await api.phoneStop(first);
+    await wait(10);
+    await user().click(button("Nuovo codice"));
+    await screen.findByRole("img", { name: /Codice da inquadrare/ });
     const second = await api.phoneStatus();
     expect(second.session).toBeGreaterThan(first);
     expect(second.active).toBe(true);

@@ -30,6 +30,7 @@ lockOnSessionEvents: boolean,
  */
 animations: boolean, 
 /**
- * "Dal telefono": minuti senza invii prima della chiusura (`PHONE_IDLE_CHOICES`, 0 = mai).
+ * Barra in alto a scomparsa (di serie sì): sparisce scorrendo e torna con il mouse in cima.
+ * Se no, resta sempre visibile.
  */
-phoneIdleMinutes: number, };
+autoHideBar: boolean, };

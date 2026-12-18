@@ -3,4 +3,4 @@
 /**
  * Perché il collegamento si è chiuso.
  */
-export type PhoneEnd = "disconnected" | "phoneDisconnected" | "phoneLocked" | "pairingExpired" | "idle" | "locked" | "tooManyFailures" | "failed";
+export type PhoneEnd = "disconnected" | "phoneDisconnected" | "phoneLocked" | "pairingExpired" | "locked" | "tooManyFailures" | "failed";

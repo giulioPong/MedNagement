@@ -15,8 +15,4 @@ address: string,
 /**
  * Lato del QR in moduli; `qr_modules` è riga per riga, `true` = scuro.
  */
-qrSize: number, qrModules: Array<boolean>, 
-/**
- * Minuti senza invii dopo i quali si chiude; 0 = nessun limite (impostazione).
- */
-idleMinutes: number, };
+qrSize: number, qrModules: Array<boolean>, };
