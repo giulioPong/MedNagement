@@ -4,7 +4,7 @@ Le stesse note, più brevi, accompagnano ogni release su GitHub e l'avviso di ag
 nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 [release su GitHub](https://github.com/giulioPong/MedNagement/releases).
 
-## Prossima versione
+## 0.8.0
 
 **Nuove funzioni**
 - **Filtri nell'elenco dei pazienti**, da combinare tra loro e con la ricerca per nome:
