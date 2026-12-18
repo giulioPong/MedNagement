@@ -1,28 +1,31 @@
-// Schermate del sito (site/img/) prese dall'interfaccia vera con l'archivio simulato di
-// src/api/mock.ts: dati inventati, nessun dato reale. Da rifare quando l'interfaccia cambia.
+// Schermate del sito (site/img/) prese dalla demo pubblica (dist-demo/): dati inventati, nessun
+// dato reale, e chi apre la demo ritrova quello che ha visto nel sito. Da rifare quando l'interfaccia cambia.
 //
 //   npx playwright install chromium   (una volta)
 //   npm run screenshots
 
 import { chromium } from "@playwright/test";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const out = join(root, "site", "img");
-const PORT = 1432;
+const PORT = 1436;
 const URL_ = `http://localhost:${PORT}/`;
-const PASSWORD = "prova prova 123"; // password dell'archivio simulato
+const PASSWORD = "password"; // vedi src/demo.ts
 
 mkdirSync(out, { recursive: true });
 
-const server = spawn(`npx vite --port ${PORT} --strictPort --bypass-lock`, { cwd: root, shell: true, stdio: "ignore" });
+// un server rimasto acceso sulla stessa porta darebbe le schermate di un'altra versione
+if (await fetch(URL_).then(() => true, () => false)) throw new Error(`La porta ${PORT} è già occupata: chiudi il server che la usa e riprova`);
+
+const server = spawn(`npx vite preview --mode demo --outDir ../dist-demo --port ${PORT} --strictPort`, { cwd: root, shell: true, stdio: "ignore" });
 try {
   for (let i = 0; ; i++) {
     try { if ((await fetch(URL_)).ok) break; } catch { /* non ancora pronto */ }
-    if (i > 60) throw new Error("Il server di sviluppo non risponde");
+    if (i > 60) throw new Error("Il server della demo non risponde");
     await new Promise((r) => setTimeout(r, 500));
   }
 
@@ -42,6 +45,7 @@ try {
 
   // ?aggiornato: nessun avviso di aggiornamento simulato nelle schermate
   await page.goto(`${URL_}?aggiornato`);
+  await page.addStyleTag({ content: "#demo-banner, .demo-note { display: none !important; }" });
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByLabel("Password").press("Enter");
   await page.getByRole("heading", { level: 1, name: /^Buon/ }).waitFor();
@@ -51,6 +55,24 @@ try {
   await page.keyboard.type("ros");
   await page.getByText("Rossini Luca").waitFor();
   await shot("ricerca", { height: 600 });
+
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Delete");
+  await page.getByRole("button", { name: /^Filtri/ }).click();
+  await page.getByRole("tab", { name: /^Denti e cure/ }).click();
+  await page.getByRole("button", { name: "Denti da curare" }).click();
+  await page.getByRole("tab", { name: /^Visite e richiami/ }).click();
+  await page.getByRole("button", { name: "6 mesi" }).click();
+  await page.getByText("Pellegrini Marta").waitFor();
+  // filtri ed elenco insieme: i richiami restano sopra
+  await page.getByText("pazienti trovati").first().evaluate((e) => window.scrollTo({ top: e.getBoundingClientRect().top + scrollY - 48, behavior: "instant" }));
+  await shot("filtri");
+
+  await page.getByRole("button", { name: "Togli tutti" }).click();
+  await page.getByRole("button", { name: /^Filtri/ }).click();
+  await page.keyboard.press("Control+f");
+  await page.keyboard.type("rossi m");
+  await page.getByText("Rossi Mario").waitFor();
 
   await page.keyboard.press("Enter");
   await page.getByRole("tab", { name: "Panoramica" }).waitFor();
@@ -79,6 +101,7 @@ try {
 
   await browser.close();
 } finally {
-  server.kill();
-  if (process.platform === "win32" && server.pid) spawn("taskkill", ["/pid", String(server.pid), "/t", "/f"], { stdio: "ignore" });
+  // su Windows prima tutto l'albero: chiudendo solo la shell, il server resterebbe acceso
+  if (process.platform === "win32" && server.pid) spawnSync("taskkill", ["/pid", String(server.pid), "/t", "/f"], { stdio: "ignore" });
+  else server.kill();
 }

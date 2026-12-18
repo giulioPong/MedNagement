@@ -122,6 +122,9 @@ export function PhoneDialog() {
               <li>Inquadra il codice con la fotocamera e tocca il link.</li>
               <li>Invia foto e documenti, scrivi note, aggiorna recapiti e anamnesi.</li>
             </ol>
+            {__DEMO__ && (
+              <p className="callout info demo-note">Nella demo il codice è finto: fra pochi secondi il telefono si collega da solo, per mostrarti come funziona.</p>
+            )}
             <p className="hint">Il codice vale 2 minuti e per un solo telefono. Tutto viaggia cifrato.</p>
             <details className="phone-help">
               <summary>Il telefono non si collega?</summary>
