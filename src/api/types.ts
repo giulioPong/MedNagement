@@ -4,6 +4,10 @@
 
 export type { Anamnesis } from "./generated/Anamnesis";
 export type { AnamnesisInput } from "./generated/AnamnesisInput";
+export type { Appointment } from "./generated/Appointment";
+export type { AppointmentInput } from "./generated/AppointmentInput";
+export type { AppointmentStatus } from "./generated/AppointmentStatus";
+export type { AppointmentTime } from "./generated/AppointmentTime";
 export type { ArchiveExport } from "./generated/ArchiveExport";
 export type { AuditExportResult } from "./generated/AuditExportResult";
 export type { AuditStatus } from "./generated/AuditStatus";
@@ -35,6 +39,7 @@ export type { PatientNote } from "./generated/PatientNote";
 export type { PhoneEnd } from "./generated/PhoneEnd";
 export type { PhoneLink } from "./generated/PhoneLink";
 export type { PhoneStatus } from "./generated/PhoneStatus";
+export type { OpeningHours } from "./generated/OpeningHours";
 export type { PatientTab } from "./generated/PatientTab";
 export type { Preferences } from "./generated/Preferences";
 export type { PrintTemplates } from "./generated/PrintTemplates";

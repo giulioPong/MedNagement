@@ -102,6 +102,7 @@ struct Record<'a> {
     chart: &'a [crate::db::ToothState],
     privacy: &'a crate::db::PrivacyRecord,
     notes: &'a [PatientNote],
+    appointments: &'a [crate::db::Appointment],
     docs: &'a [DocumentRecord],
     /// Nome di ogni documento dentro lo ZIP (stesso ordine di `docs`).
     names: &'a [String],
@@ -211,6 +212,15 @@ fn patient_record_txt(r: &Record) -> String {
         }
         let _ = writeln!(t);
     }
+    let _ = writeln!(t, "\nAPPUNTAMENTI ({}, dal più recente)\n{rule}", r.appointments.len());
+    if r.appointments.is_empty() {
+        let _ = writeln!(t, "Nessun appuntamento.");
+    }
+    for a in r.appointments {
+        let reason = if a.reason.is_empty() { String::new() } else { format!(" — {}", a.reason) };
+        let (h, m) = (a.start_min / 60, a.start_min % 60);
+        let _ = writeln!(t, "{} {h:02}:{m:02}, {} minuti{reason} [{}]", it_date(&a.day), a.duration_min, a.status);
+    }
     let _ = writeln!(t, "\nDOCUMENTI ({})\n{rule}", r.docs.len());
     if r.docs.is_empty() {
         let _ = writeln!(t, "Nessun documento.");
@@ -232,12 +242,12 @@ fn patient_record_txt(r: &Record) -> String {
 
 /// Versione strutturata, per la portabilità dei dati (GDPR, art. 20). Versione 2 dalla 0.2.0
 /// (anamnesi, visite, documenti collegati), 3 con odontogramma, denti, informativa privacy,
-/// sesso e luogo di nascita.
+/// sesso e luogo di nascita, 4 con gli appuntamenti.
 fn patient_record_json(r: &Record) -> String {
     let (p, a) = (r.patient, r.anamnesis);
     let value = serde_json::json!({
         "format": "mednagement-patient-record",
-        "version": 3,
+        "version": 4,
         "exportedAt": r.exported_at,
         "patient": {
             "id": p.id,
@@ -275,6 +285,13 @@ fn patient_record_json(r: &Record) -> String {
             "documents": n.document_ids.iter().filter_map(|id| r.name_in_zip(id)).collect::<Vec<_>>(),
             "createdAt": n.created_at,
             "updatedAt": n.updated_at,
+        })).collect::<Vec<_>>(),
+        "appointments": r.appointments.iter().map(|a| serde_json::json!({
+            "day": a.day,
+            "time": format!("{:02}:{:02}", a.start_min / 60, a.start_min % 60),
+            "durationMinutes": a.duration_min,
+            "reason": a.reason,
+            "status": a.status,
         })).collect::<Vec<_>>(),
         "documents": r.docs.iter().zip(r.names).map(|(d, name)| serde_json::json!({
             "fileInZip": name,
@@ -457,7 +474,7 @@ impl Storage {
         }
         // scheda, visite e documenti dallo stesso stato del database: una modifica salvata
         // nel frattempo dalla sessione (altra connessione) non mescola due versioni nell'export
-        let (patient, anamnesis, chart, privacy, notes, docs) = db.read_consistent(|db| {
+        let (patient, anamnesis, chart, privacy, notes, appointments, docs) = db.read_consistent(|db| {
             if !db.patient_active(patient_id)? {
                 return Err(DbError::PatientInTrash);
             }
@@ -467,6 +484,7 @@ impl Storage {
                 db.dental_chart(patient_id)?,
                 db.privacy(patient_id)?,
                 db.list_notes(patient_id)?,
+                db.patient_appointments(patient_id)?,
                 db.list_documents(patient_id, None)?,
             ))
         })?;
@@ -480,7 +498,7 @@ impl Storage {
         let names: Vec<String> = docs.iter().map(|d| unique_name(&mut used, export_entry_name(d))).collect();
         let exported_at = db.now_utc()?;
         let record = Record {
-            patient: &patient, anamnesis: &anamnesis, chart: &chart, privacy: &privacy, notes: &notes, docs: &docs, names: &names, exported_at: &exported_at,
+            patient: &patient, anamnesis: &anamnesis, chart: &chart, privacy: &privacy, notes: &notes, appointments: &appointments, docs: &docs, names: &names, exported_at: &exported_at,
         };
         let (txt, json) = (patient_record_txt(&record), patient_record_json(&record));
 

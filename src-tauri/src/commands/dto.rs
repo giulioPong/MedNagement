@@ -152,6 +152,8 @@ pub struct ClinicalSummaryDto {
     pub last_visit_reason: Option<String>,
     /// Richiamo indicato nell'ultima visita, `YYYY-MM-DD`.
     pub next_visit: Option<String>,
+    /// Primo appuntamento fissato da oggi in poi.
+    pub next_appointment: Option<AppointmentTimeDto>,
     /// Annotazioni del diario clinico in tutto.
     pub visits: u32,
 }
@@ -162,7 +164,57 @@ impl From<crate::db::ClinicalSummary> for ClinicalSummaryDto {
             Some((d, r)) => (Some(d), Some(r).filter(|r| !r.trim().is_empty())),
             None => (None, None),
         };
-        Self { allergies: s.allergies, to_treat: s.to_treat, last_visit_date, last_visit_reason, next_visit: s.next_visit, visits: s.visits }
+        Self { allergies: s.allergies, to_treat: s.to_treat, last_visit_date, last_visit_reason, next_visit: s.next_visit, next_appointment: s.next_appointment.map(|(day, start_min)| AppointmentTimeDto { day, start_min }), visits: s.visits }
+    }
+}
+
+/// Quando: giorno (`YYYY-MM-DD`) e minuti dalla mezzanotte.
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "AppointmentTime")]
+#[serde(rename_all = "camelCase")]
+pub struct AppointmentTimeDto {
+    pub day: String,
+    pub start_min: u16,
+}
+
+/// Appuntamento dell'agenda (vedi `db::Appointment`).
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "Appointment")]
+#[serde(rename_all = "camelCase")]
+pub struct AppointmentDto {
+    pub id: String,
+    /// `null`: senza scheda.
+    pub patient_id: Option<String>,
+    /// "Cognome Nome", o il testo scritto a mano se è senza scheda.
+    pub name: String,
+    pub birth_date: Option<String>,
+    /// Del paziente o, se manca, del genitore o tutore.
+    pub phone: Option<String>,
+    pub allergies: Option<String>,
+    pub day: String,
+    /// Minuti dalla mezzanotte.
+    pub start_min: u16,
+    pub duration_min: u16,
+    pub reason: String,
+    #[ts(as = "crate::commands::ts_types::AppointmentStatus")]
+    pub status: String,
+}
+
+impl From<crate::db::Appointment> for AppointmentDto {
+    fn from(a: crate::db::Appointment) -> Self {
+        Self {
+            id: a.id,
+            patient_id: a.patient_id,
+            name: a.name,
+            birth_date: a.birth_date,
+            phone: a.phone,
+            allergies: a.allergies,
+            day: a.day,
+            start_min: a.start_min,
+            duration_min: a.duration_min,
+            reason: a.reason,
+            status: a.status,
+        }
     }
 }
 

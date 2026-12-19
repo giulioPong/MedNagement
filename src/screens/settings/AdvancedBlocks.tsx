@@ -9,9 +9,10 @@ import {
   type QuarantinedFile,
   type SystemInfo,
 } from "../../api/types";
+import { PatientPicker } from "../../components/PatientPicker";
 import { useSafeSavePath } from "../../components/useSafeSavePath";
 import { todayIso } from "../../dates";
-import { formatBytes, formatDate, formatDateTime } from "../../format";
+import { formatBytes, formatDateTime } from "../../format";
 import { ErrorCallout } from "../../components/ErrorCallout";
 
 const PROBLEM_TEXT: Record<IntegrityReport["problems"][number]["problem"], string> = {
@@ -198,24 +199,11 @@ function AssignForm({
   onDone: (msg: string) => void;
   onCancel: () => void;
 }) {
-  const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<PatientHit[]>([]);
   const [patient, setPatient] = useState<PatientHit | null>(null);
   const [name, setName] = useState(`Recuperato ${todayIso()}`);
   const [category, setCategory] = useState<CategoryTag>(file.kind === "pdf" ? "Consenso" : "Altro");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (patient || query.trim().length < 2) {
-      setHits([]);
-      return;
-    }
-    const t = setTimeout(() => {
-      api.searchPatients(query, 8).then(setHits, () => setHits([]));
-    }, 200);
-    return () => clearTimeout(t);
-  }, [query, patient]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -234,43 +222,7 @@ function AssignForm({
 
   return (
     <form className="assign-form stack" onSubmit={submit} noValidate>
-      <div className="field">
-        <label htmlFor="assign-patient">Paziente</label>
-        {patient ? (
-          <p className="assign-chosen">
-            <strong>
-              {patient.lastName} {patient.firstName}
-            </strong>
-            {`, nascita ${formatDate(patient.birthDate)} `}
-            <button type="button" className="button quiet small" onClick={() => setPatient(null)}>
-              Cambia
-            </button>
-          </p>
-        ) : (
-          <>
-            <input
-              id="assign-patient"
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Cognome, nome o codice fiscale"
-              autoComplete="off"
-              autoFocus
-            />
-            {hits.length > 0 && (
-              <ul className="assign-hits">
-                {hits.map((h) => (
-                  <li key={h.id}>
-                    <button type="button" className="button quiet" onClick={() => setPatient(h)}>
-                      {h.lastName} {h.firstName}, nascita {formatDate(h.birthDate)}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </>
-        )}
-      </div>
+      <PatientPicker id="assign-patient" chosen={patient && `${patient.lastName} ${patient.firstName}`} onChoose={setPatient} />
       <div className="field">
         <label htmlFor="assign-name">Nome del documento</label>
         <input id="assign-name" type="text" value={name} onChange={(e) => setName(e.target.value)} />

@@ -46,6 +46,11 @@ string_union! {
 }
 
 string_union! {
+    /// Stato di un appuntamento (`db::APPOINTMENT_STATUSES`).
+    AppointmentStatus = crate::db::APPOINTMENT_STATUSES
+}
+
+string_union! {
     /// Sesso del paziente, come lo salva `db::patients`.
     Sex = ["M", "F"]
 }

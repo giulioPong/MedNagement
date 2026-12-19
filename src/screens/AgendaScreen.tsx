@@ -1,0 +1,312 @@
+import { useEffect, useRef, useState } from "react";
+import {
+  addDays, DEFAULT_DURATION, dayRows, formatDay, formatDuration, formatTime, freeFrom, freeSlots, inputOf, isBusy, overlapsOf, overlapText,
+  STATUS_LABELS,
+} from "../agenda";
+import { errorMessage } from "../api/client";
+import { api } from "../api/commands";
+import type { Appointment, AppointmentStatus, OpeningHours } from "../api/types";
+import { AppointmentDialog, type AppointmentDraft, newDraft } from "../components/AppointmentDialog";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { CopyValue } from "../components/CopyValue";
+import { DateField } from "../components/DateField";
+import { ErrorCallout } from "../components/ErrorCallout";
+import { todayIso } from "../dates";
+import { formatAge, plural } from "../format";
+
+const STATUSES = Object.keys(STATUS_LABELS) as AppointmentStatus[];
+
+function Row(props: {
+  a: Appointment;
+  list: Appointment[];
+  future: boolean;
+  busy: boolean;
+  open: boolean;
+  onToggle: () => void;
+  onStatus: (s: AppointmentStatus) => void;
+  onShift: (min: number) => void;
+  onEdit: () => void;
+  onDelete: () => void;
+  onOpenPatient: (id: string) => void;
+}) {
+  const { a } = props;
+  const clashes = isBusy(a) ? overlapsOf(props.list, a) : [];
+  const details = `appointment-${a.id}`;
+  return (
+    <li className={`agenda-row ${a.status}`}>
+      <div className="agenda-line">
+        <button type="button" className="agenda-main" aria-expanded={props.open} aria-controls={details} onClick={props.onToggle}>
+          <span className="agenda-time">
+            {formatTime(a.startMin)} <span className="agenda-duration">· {formatDuration(a.durationMin)}</span>
+          </span>
+          <span className="agenda-who">
+            <span className="agenda-name">{a.name}</span>
+            {a.reason && <span className="agenda-reason">{a.reason}</span>}
+            {clashes.length > 0 && <span className="agenda-clash">Si sovrappone a {overlapText(clashes)}</span>}
+          </span>
+        </button>
+        <div className="agenda-actions">
+          {a.status === "fissato" &&
+            [15, 30].map((m) => (
+              <button
+                key={m}
+                type="button"
+                className="button small"
+                aria-label={`Sposta ${a.name} di ${m} minuti più tardi`}
+                title={`Sposta di ${m} minuti più tardi`}
+                disabled={props.busy}
+                onClick={() => props.onShift(m)}
+              >
+                +{m} min
+              </button>
+            ))}
+          <select
+            className="agenda-status"
+            aria-label={`Stato dell'appuntamento di ${a.name}`}
+            value={a.status}
+            disabled={props.busy}
+            onChange={(e) => props.onStatus(e.target.value as AppointmentStatus)}
+          >
+            {STATUSES.map((s) => (
+              // domani non può essere già completato o assente
+              <option key={s} value={s} disabled={props.future && (s === "completato" || s === "assente")}>
+                {STATUS_LABELS[s]}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      {props.open && (
+        <div className="agenda-details" id={details}>
+          {a.allergies && (
+            <p className="callout danger">
+              <span>
+                <strong>Allergie:</strong> {a.allergies}
+              </span>
+            </p>
+          )}
+          <p className="agenda-facts">
+            {a.patientId ? (
+              <>
+                {a.birthDate && formatAge(a.birthDate)}
+                {" · "}
+                {a.phone ? <CopyValue value={a.phone} label="Telefono" /> : "nessun telefono nella scheda"}
+                {!a.allergies && " · nessuna allergia indicata"}
+              </>
+            ) : (
+              "Appuntamento senza scheda."
+            )}
+          </p>
+          <div className="row">
+            {a.patientId && (
+              <button type="button" className="button primary small" onClick={() => props.onOpenPatient(a.patientId!)}>
+                Apri scheda
+              </button>
+            )}
+            <button type="button" className="button small" onClick={props.onEdit} disabled={props.busy}>
+              Modifica
+            </button>
+            <button type="button" className="button quiet small danger-text" onClick={props.onDelete} disabled={props.busy}>
+              Elimina
+            </button>
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
+/**
+ * Agenda: un giorno alla volta, solo gli impegni in ordine di orario e, tra l'uno e l'altro, gli
+ * spazi liberi da cliccare. Annullati e assenti restano, sbiaditi: il loro spazio è libero.
+ */
+export function AgendaScreen({ onOpenPatient }: { onOpenPatient: (id: string) => void }) {
+  const [day, setDay] = useState(() => todayIso());
+  const [list, setList] = useState<Appointment[] | null>(null); // null: non ancora letti
+  const [hours, setHours] = useState<OpeningHours | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState("");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<AppointmentDraft | null>(null);
+  const [deleting, setDeleting] = useState<Appointment | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const today = todayIso();
+  const shown = useRef(day);
+  shown.current = day;
+
+  useEffect(() => {
+    let current = true;
+    setList(null);
+    setLoadError(null);
+    Promise.all([api.listAppointments(day), api.getPreferences()]).then(
+      ([l, p]) => {
+        if (!current) return;
+        setList(l);
+        setHours(p.openingHours);
+      },
+      (e: unknown) => current && setLoadError(errorMessage(e)),
+    );
+    return () => {
+      current = false;
+    };
+  }, [day, attempt]);
+
+  function goTo(next: string) {
+    setDay(next);
+    setOpenId(null);
+    setNote("");
+    setError(null);
+  }
+
+  /** Esegue una modifica, poi rilegge il giorno e lo restituisce; `null` se non è riuscita. */
+  async function change(id: string, run: () => Promise<unknown>): Promise<Appointment[] | null> {
+    setBusyId(id);
+    setError(null);
+    setNote("");
+    try {
+      await run();
+      const l = await api.listAppointments(day);
+      if (shown.current !== day) return null; // nel frattempo si è passati a un altro giorno
+      setList(l);
+      return l;
+    } catch (e) {
+      setError(errorMessage(e));
+      return null;
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function shift(a: Appointment, min: number) {
+    const moved = { ...a, startMin: a.startMin + min };
+    const l = await change(a.id, () => api.updateAppointment(a.id, inputOf(moved)));
+    if (!l) return;
+    const clashes = overlapsOf(l, moved);
+    setNote(`${a.name} spostato alle ${formatTime(moved.startMin)}.${clashes.length > 0 ? ` Ora si sovrappone a ${overlapText(clashes)}.` : ""}`);
+  }
+
+  function saved(a: Appointment) {
+    setDraft(null);
+    setError(null);
+    setNote(`${a.name}: ${formatDay(a.day)}, ore ${formatTime(a.startMin)}.`);
+    if (a.day === day) setAttempt((n) => n + 1);
+    else {
+      setDay(a.day);
+      setOpenId(null);
+    }
+  }
+
+  const from = freeFrom(day, today, new Date());
+  const free = list && hours ? freeSlots(list, hours, from) : [];
+  const count = list?.filter(isBusy).length ?? 0;
+  const freeMinutes = free.reduce((t, s) => t + s.end - s.start, 0);
+  const rows = list && hours ? dayRows(list, hours, from) : [];
+
+  return (
+    <section className="agenda">
+      <header className="agenda-head">
+        <div>
+          <h1>Agenda</h1>
+          <p className="agenda-day" aria-live="polite">
+            {formatDay(day)}
+            {day === today && " · oggi"}
+          </p>
+        </div>
+        <button type="button" className="button primary" disabled={!hours} onClick={() => hours && setDraft(newDraft(day, free[0]?.start ?? hours.open))}>
+          Nuovo appuntamento
+        </button>
+      </header>
+
+      <div className="agenda-nav">
+        <button type="button" className="button" onClick={() => goTo(addDays(day, -1))}>
+          ‹ Giorno prima
+        </button>
+        <button type="button" className="button" onClick={() => goTo(today)} disabled={day === today}>
+          Oggi
+        </button>
+        <button type="button" className="button" onClick={() => goTo(addDays(day, 1))}>
+          Giorno dopo ›
+        </button>
+        {/* la chiave rimette nel campo il giorno mostrato quando si cambia con i pulsanti */}
+        <DateField key={day} id="agenda-go" label="Vai al giorno" value={day} allowFuture onChange={(iso) => iso && iso !== day && goTo(iso)} />
+      </div>
+
+      <div aria-live="polite">{note && <p className="callout info">{note}</p>}</div>
+      {error && (
+        <p className="callout danger" role="alert">
+          {error}
+        </p>
+      )}
+
+      {loadError ? (
+        <ErrorCallout message={loadError} onRetry={() => setAttempt((n) => n + 1)} />
+      ) : !list || !hours ? (
+        <p role="status">
+          <span className="spinner" aria-hidden="true" /> Lettura dell'agenda…
+        </p>
+      ) : (
+        <>
+          <p className="agenda-count">
+            {count === 0 ? "Nessun appuntamento" : plural(count, "appuntamento", "appuntamenti")}
+            {freeMinutes > 0 && ` · tempo libero: ${formatDuration(freeMinutes)}`}
+          </p>
+          <ol className="agenda-list">
+            {rows.map((r) =>
+              r.kind === "appointment" ? (
+                <Row
+                  key={r.appointment.id}
+                  a={r.appointment}
+                  list={list}
+                  future={day > today}
+                  busy={busyId === r.appointment.id}
+                  open={openId === r.appointment.id}
+                  onToggle={() => setOpenId((id) => (id === r.appointment.id ? null : r.appointment.id))}
+                  onStatus={(s) => void change(r.appointment.id, () => api.setAppointmentStatus(r.appointment.id, s))}
+                  onShift={(m) => void shift(r.appointment, m)}
+                  onEdit={() => {
+                    const a = r.appointment;
+                    const i = inputOf(a);
+                    setDraft({ ...i, id: a.id, patient: a.patientId ? { id: a.patientId, name: a.name } : null });
+                  }}
+                  onDelete={() => setDeleting(r.appointment)}
+                  onOpenPatient={onOpenPatient}
+                />
+              ) : r.kind === "break" ? (
+                <li key="break" className="agenda-break">
+                  Pausa, {formatTime(r.start)}–{formatTime(r.end)}
+                </li>
+              ) : (
+                <li key={`free-${r.start}`}>
+                  <button
+                    type="button"
+                    className="agenda-free"
+                    onClick={() => setDraft(newDraft(day, r.start, { durationMin: Math.min(DEFAULT_DURATION, r.end - r.start) }))}
+                  >
+                    {formatTime(r.start)}–{formatTime(r.end)} · libero, {formatDuration(r.end - r.start)}
+                    <span className="agenda-free-add">Fissa qui</span>
+                  </button>
+                </li>
+              ),
+            )}
+          </ol>
+        </>
+      )}
+
+      {draft && <AppointmentDialog initial={draft} onSaved={saved} onClose={() => setDraft(null)} />}
+      {deleting && (
+        <ConfirmDialog
+          title={`Eliminare l'appuntamento di ${deleting.name}?`}
+          confirmLabel="Elimina"
+          tone="danger"
+          busy={busyId === deleting.id}
+          onConfirm={() => void change(deleting.id, () => api.deleteAppointment(deleting.id)).then(() => setDeleting(null))}
+          onCancel={() => setDeleting(null)}
+        >
+          <p>Viene cancellato del tutto e non si recupera. Se il paziente ha disdetto, usa invece lo stato “Annullato”: lo spazio si libera e resta traccia.</p>
+        </ConfirmDialog>
+      )}
+    </section>
+  );
+}

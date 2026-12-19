@@ -323,6 +323,8 @@ fn export_zip_scheda_completa_anche_senza_documenti() {
     db.set_tooth(&pid, 36, &["impianto"]).unwrap();
     db.set_privacy(&pid, Some("2026-03-01"), None).unwrap();
     db.add_note(&pid, &NoteFields { visit_date: "2026-02-01", body: "Controllo dopo 6 mesi", ..Default::default() }).unwrap();
+    let a = db.add_appointment(&crate::db::AppointmentFields { patient_id: Some(&pid), day: "2026-02-01", start_min: 570, duration_min: 45, reason: "Igiene", ..Default::default() }).unwrap();
+    db.set_appointment_status(&a.id, "assente").unwrap();
     let dest = dir.join("scheda.zip");
     assert_eq!(st.export_patient_zip(&db, &keys, &pid, &dest).unwrap(), ExportReport { documents: 0, plain_bytes: 0 });
     let entries = read_zip(&dest);
@@ -333,12 +335,14 @@ fn export_zip_scheda_completa_anche_senza_documenti() {
         "Allergia alla penicillina", "Ipertensione", "Ramipril", "Protesi superiore", "DIARIO CLINICO (2",
         "Visita del 10/01/2026 — Prima visita", "Prima visita: carie 36", "Richiamo: 10/07/2026", "Controllo dopo 6 mesi",
         "Nessun documento.", "Informativa privacy: firmata il 01/03/2026", "ODONTOGRAMMA", "36: impianto", "Denti: 36",
+        "APPUNTAMENTI (1", "01/02/2026 09:30, 45 minuti — Igiene [assente]",
     ] {
         assert!(txt.contains(want), "manca {want:?}");
     }
     let json: serde_json::Value = serde_json::from_slice(&entries[1].1).unwrap();
     assert_eq!(json["patient"]["fiscalCode"], "BNCLCU75A02H501X");
-    assert_eq!(json["version"], 3);
+    assert_eq!(json["version"], 4);
+    assert_eq!((&json["appointments"][0]["time"], &json["appointments"][0]["status"]), (&"09:30".into(), &"assente".into()));
     assert_eq!(json["dentalChart"][0]["tooth"], 36);
     assert_eq!(json["dentalChart"][0]["conditions"][0], "impianto");
     assert_eq!(json["patient"]["privacySignedOn"], "2026-03-01");

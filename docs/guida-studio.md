@@ -61,6 +61,16 @@ dei pazienti va su internet.
   rete dello studio in Windows deve risultare **privata** (Impostazioni → Rete e Internet).
 - **Visite**: nel Diario clinico, "Registra una visita". Se indichi la data del richiamo, il
   paziente comparirà tra i richiami nella pagina iniziale.
+- **Agenda**: nel menu in alto, un giorno alla volta. Clicca uno spazio libero, o "Nuovo appuntamento",
+  e scegli il paziente; per chi non ha ancora la scheda, o per un impegno, usa "Senza scheda". Dalla
+  scheda di un paziente c'è "Fissa appuntamento".
+  - Cliccando un appuntamento vedi allergie e telefono, e puoi aprire la scheda, modificarlo o
+    eliminarlo. A destra si cambia lo stato e lo si sposta di 15 o 30 minuti (solo lui, non gli altri).
+  - Se il paziente disdice scegli **Annullato**, se non viene **Assente**: lo spazio torna libero e, se
+    aveva un richiamo, ricompare tra quelli da fare. **Elimina** cancella del tutto: usalo per gli errori
+    e per i nomi senza scheda che non servono più.
+  - Gli spazi liberi seguono l'orario in **Impostazioni → Orario per l'agenda**.
+  - L'agenda sta solo su questo computer: se in studio ne usate un'altra, tenetene una sola.
 - **Stampa**: nella scheda, "Stampa", per la scheda del paziente, il consenso informato o
   l'informativa privacy già compilati. Per un PDF scegli la stampante "Microsoft Print to PDF".
 

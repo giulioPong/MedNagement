@@ -32,6 +32,7 @@ mod patients;
 mod documents;
 mod settings;
 mod notes;
+mod appointments;
 mod anamnesis;
 mod dental;
 mod stats;
@@ -43,6 +44,7 @@ pub use audit::*;
 pub use dental::{PrivacyRecord, ToothState, TOOTH_CONDITIONS};
 pub use anamnesis::{MAX_ANAMNESIS_FIELD_CHARS, MAX_CLINICAL_NOTES_CHARS};
 pub use stats::MonthCount;
+pub use appointments::{Appointment, AppointmentFields, APPOINTMENT_STATUSES, MAX_APPOINTMENT_LABEL_CHARS};
 pub use filters::PatientFilters;
 pub use notes::{MAX_NOTE_CHARS, MAX_NOTE_DOCUMENTS, MAX_REASON_CHARS};
 pub use settings::{SETTING_AUDIT_FULL_CHECK_AT, SETTING_TRASH_PURGE_PASSWORD, SETTING_TRASH_RETENTION_DAYS};
@@ -198,6 +200,8 @@ pub struct ClinicalSummary {
     pub last_visit: Option<(String, String)>,
     /// Richiamo indicato nell'ultima visita.
     pub next_visit: Option<String>,
+    /// Primo appuntamento fissato da oggi in poi: giorno e minuti dalla mezzanotte.
+    pub next_appointment: Option<(String, u16)>,
     /// Annotazioni del diario clinico (visite, telefonate, controlli) in tutto.
     pub visits: u32,
 }

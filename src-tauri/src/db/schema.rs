@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) const MIGRATIONS: &[&str] =
-    &[MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4, MIGRATION_V5, MIGRATION_V6, MIGRATION_V7, MIGRATION_V8, MIGRATION_V9, MIGRATION_V10, MIGRATION_V11, MIGRATION_V12];
+    &[MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4, MIGRATION_V5, MIGRATION_V6, MIGRATION_V7, MIGRATION_V8, MIGRATION_V9, MIGRATION_V10, MIGRATION_V11, MIGRATION_V12, MIGRATION_V13];
 
 /// MIGRATION_V1 è congelata: il test `migration_v1_congelata` fallisce se cambia. Un DB già
 /// creato non la rieseguirebbe, quindi ogni modifica allo schema va in una MIGRATION_V2.
@@ -395,4 +395,26 @@ INSERT INTO patients_fts(patients_fts, rank) VALUES ('secure-delete', 1);
 INSERT INTO patients_fts(patients_fts) VALUES ('rebuild');
 CREATE INDEX idx_patients_name_nocase ON patients(
     deleted_at, last_name COLLATE NOCASE, first_name COLLATE NOCASE, id);
+"#;
+
+/// V13: agenda. Un appuntamento è di un paziente (`patient_id`) o senza scheda (`label`, testo
+/// libero), mai tutti e due. Orario in minuti dalla mezzanotte, ora locale dello studio. Si
+/// cancella con il paziente (purge). Solo una tabella nuova.
+pub(super) const MIGRATION_V13: &str = r#"
+CREATE TABLE appointments (
+    id           TEXT PRIMARY KEY NOT NULL CHECK (length(id) = 36),
+    patient_id   TEXT REFERENCES patients(id) ON DELETE CASCADE,
+    label        TEXT NOT NULL DEFAULT '' CHECK (length(label) <= 200),
+    day          TEXT NOT NULL CHECK (
+        date(day, '+0 days') IS NOT NULL AND date(day, '+0 days') = day AND day >= '1900-01-01'),
+    start_min    INTEGER NOT NULL CHECK (start_min BETWEEN 0 AND 1439),
+    duration_min INTEGER NOT NULL CHECK (duration_min BETWEEN 5 AND 720),
+    reason       TEXT NOT NULL DEFAULT '' CHECK (length(reason) <= 200),
+    status       TEXT NOT NULL DEFAULT 'fissato' CHECK (status IN ('fissato','completato','annullato','assente')),
+    created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    CHECK (start_min + duration_min <= 1440),
+    CHECK ((patient_id IS NULL) = (length(trim(label)) > 0))
+);
+CREATE INDEX appointments_by_day ON appointments(day, start_min);
+CREATE INDEX appointments_by_patient ON appointments(patient_id, day) WHERE patient_id IS NOT NULL;
 "#;

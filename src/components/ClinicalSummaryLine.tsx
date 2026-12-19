@@ -1,4 +1,5 @@
 import type { ClinicalSummary, PatientNote, ToothState } from "../api/types";
+import { formatTime } from "../agenda";
 import { todayIso } from "../dates";
 import { formatTeeth } from "../teeth";
 
@@ -47,7 +48,7 @@ export function lastVisitOf(notes: PatientNote[]): Pick<ClinicalSummary, "lastVi
 
 /**
  * Colpo d'occhio sul caso clinico: visite registrate fino a oggi, denti da trattare, ultima
- * visita, richiamo. Sotto il nome nella scheda (`record`) prima di tutto le allergie.
+ * visita, richiamo o appuntamento. Sotto il nome nella scheda (`record`) prima di tutto le allergie.
  */
 export function ClinicalSummaryLine({ summary: s, variant }: { summary: ClinicalSummary; variant: "list" | "record" }) {
   const today = todayIso();
@@ -60,7 +61,10 @@ export function ClinicalSummaryLine({ summary: s, variant }: { summary: Clinical
     const reason = s.lastVisitReason ? ` · ${s.lastVisitReason}` : "";
     items.push({ key: "v", cls: "cs-visit", text: `Ultima visita ${short(s.lastVisitDate)}${reason}`, title: `Ultima visita ${short(s.lastVisitDate)}${reason}` });
   }
-  if (s.nextVisit) {
+  if (s.nextAppointment) {
+    // con un appuntamento fissato il richiamo è già a posto (stessa regola di Rust)
+    items.push({ key: "p", cls: "cs-recall", text: `Appuntamento ${short(s.nextAppointment.day)}, ${formatTime(s.nextAppointment.startMin)}` });
+  } else if (s.nextVisit) {
     const late = s.nextVisit < today;
     items.push({ key: "r", cls: late ? "cs-recall late" : "cs-recall", text: `${late ? "Richiamo scaduto" : "Richiamo"} ${short(s.nextVisit)}` });
   }

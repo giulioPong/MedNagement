@@ -58,7 +58,7 @@ describe("regressioni dello Sprint 1", () => {
     expect(await screen.findByRole("heading", { level: 1, name: /^Buon(giorno| pomeriggio|asera)\b/ })).toBeTruthy();
     // nessuna voce "Statistiche" nella barra: la pagina iniziale si raggiunge dal logo
     const nav = screen.getByRole("navigation", { name: "Sezioni" });
-    expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(["Pazienti", "Cestino", "Impostazioni"]);
+    expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(["Pazienti", "Agenda", "Cestino", "Impostazioni"]);
     expect(within(nav).queryByRole("button", { current: "page" })).toBeNull();
     expect(screen.getByRole("button", { name: /^MedNagement/ }).getAttribute("aria-current")).toBe("page");
   });

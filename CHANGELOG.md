@@ -4,6 +4,30 @@ Le stesse note, più brevi, accompagnano ogni release su GitHub e l'avviso di ag
 nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 [release su GitHub](https://github.com/giulioPong/MedNagement/releases).
 
+## Prossima versione
+
+**Nuove funzioni**
+- **Agenda**, nel menu in alto: un giorno alla volta, solo gli appuntamenti in ordine di orario e, tra
+  l'uno e l'altro, gli spazi liberi. Un clic su uno spazio libero fissa lì un appuntamento.
+  - Per un paziente con scheda o senza ("Mario, tel. 333…", "Fornitore"). "Fissa appuntamento" c'è anche
+    nella scheda del paziente.
+  - Quattro stati: Fissato, Completato, Annullato, Assente. Annullati e assenti restano in vista,
+    sbiaditi, e il loro spazio torna libero.
+  - +15 e +30 minuti spostano solo quell'appuntamento. Se due si sovrappongono lo dice, senza bloccare.
+  - Cliccando un appuntamento: allergie, telefono e "Apri scheda".
+- **Richiami e agenda insieme**: chi ha un appuntamento fissato non compare tra i richiami da fare. Se
+  viene annullato, il paziente non si presenta o il giorno passa senza esito, ci torna da solo.
+- **Riga "Oggi"** nella pagina iniziale: quanti appuntamenti e il prossimo.
+- **Orario per l'agenda** nelle Impostazioni: apertura, chiusura e pausa.
+
+**Correzioni**
+- Cambiare il nome dello studio e subito dopo testo, sfondo o blocco automatico non rimette più il nome
+  di prima.
+
+**Dati**
+- Lo ZIP del paziente contiene anche i suoi appuntamenti.
+- Il database si aggiorna da solo alla prima apertura, dopo averne salvato una copia cifrata.
+
 ## 0.8.0
 
 **Nuove funzioni**

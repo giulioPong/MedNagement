@@ -1449,6 +1449,10 @@ button.tag-button:hover {
   .topbar .button { font-size: 0.85rem; padding-inline: 0.4rem; }
   .topbar .bar-icon { display: none; }
 }
+@media (max-width: 960px) {
+  .topbar nav { gap: 0; }
+  .topbar .nav-link { padding-inline: 0.25rem; }
+}
 
 .bar-icon {
   flex: none;
@@ -4498,4 +4502,252 @@ input.recovery-input {
 }
 :root[data-animations="off"] .topbar {
   transition: none !important;
+}
+
+/* ───── agenda ───── */
+
+.agenda-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.agenda-head h1 {
+  margin-bottom: 0.2rem;
+}
+
+.agenda-day {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.agenda-day::first-letter {
+  text-transform: uppercase;
+}
+
+.agenda-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem;
+  margin-bottom: 1.25rem;
+}
+
+.agenda-nav .field {
+  width: 10rem;
+  margin: 0 0 0 auto;
+}
+
+.agenda-nav .date-text {
+  min-height: 48px;
+}
+
+.agenda-count {
+  margin: 0 0 0.6rem;
+  color: var(--inchiostro-tenue);
+}
+
+.agenda-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.agenda-row {
+  border: 1px solid var(--linea);
+  border-left: 5px solid var(--sala);
+  border-radius: var(--raggio-piccolo);
+  background: var(--superficie);
+}
+
+.agenda-row.completato {
+  border-left-color: var(--status-safe-text);
+}
+
+/* annullati e assenti restano leggibili ma in secondo piano: il loro spazio è libero */
+.agenda-row.annullato,
+.agenda-row.assente {
+  border-left-color: var(--linea);
+  border-style: dashed;
+  background: none;
+}
+
+.agenda-row.annullato .agenda-main,
+.agenda-row.assente .agenda-main {
+  color: var(--inchiostro-tenue);
+}
+
+.agenda-row.annullato .agenda-name,
+.agenda-row.assente .agenda-name {
+  text-decoration: line-through;
+}
+
+.agenda-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  padding-right: 0.75rem;
+}
+
+.agenda-main {
+  display: flex;
+  flex: 1 1 22rem;
+  align-items: baseline;
+  gap: 1rem;
+  min-width: 0;
+  min-height: 60px;
+  padding: 0.7rem 1rem;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.agenda-main:hover .agenda-name {
+  color: var(--sala);
+}
+
+.agenda-time {
+  flex: none;
+  width: 9.5rem;
+  font-size: 1.1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.agenda-duration {
+  font-size: 0.95rem;
+  font-weight: 400;
+  color: var(--inchiostro-tenue);
+}
+
+.agenda-who {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.agenda-name {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.agenda-reason {
+  color: var(--inchiostro-tenue);
+}
+
+.agenda-clash {
+  flex-basis: 100%;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--avviso);
+}
+
+.agenda-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-left: auto;
+}
+
+.agenda-status {
+  width: 10rem;
+  min-height: 40px;
+  padding-block: 0.3rem;
+}
+
+.agenda-details {
+  padding: 0.75rem 1rem 1rem;
+  border-top: 1px solid var(--linea);
+}
+
+.agenda-facts {
+  margin: 0 0 0.75rem;
+}
+
+.agenda-free {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.3rem 1rem;
+  border: 1px dashed var(--linea);
+  border-radius: var(--raggio-piccolo);
+  background: none;
+  color: var(--inchiostro-tenue);
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.agenda-free:hover {
+  border-color: var(--sala);
+  background: var(--sala-velo);
+}
+
+.agenda-free-add {
+  font-weight: 700;
+  color: var(--sala);
+}
+
+.agenda-break {
+  padding: 0.2rem 1rem;
+  font-size: 0.95rem;
+  color: var(--inchiostro-tenue);
+}
+
+.appointment-when {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1.2fr;
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.time-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.check-line {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0;
+}
+
+@media (max-width: 560px) {
+  .appointment-when {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* riga "Oggi" della pagina iniziale */
+.today-line {
+  display: block;
+  width: 100%;
+  margin: -0.5rem 0 1.25rem;
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--linea);
+  border-left: 5px solid var(--sala);
+  border-radius: var(--raggio-piccolo);
+  background: var(--superficie);
+  text-align: left;
+  cursor: pointer;
+}
+
+.today-line:hover {
+  background: var(--sala-velo);
 }

@@ -113,3 +113,36 @@ test("archivio, nuovo paziente, diario e documenti", async ({ page }) => {
 
   expect(box.unexpected).toEqual([]);
 });
+
+test("agenda: dalla scheda all'appuntamento, fino alla pagina iniziale", async ({ page }) => {
+  const box = dialogs(page);
+  await page.goto("/");
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByLabel("Password").press("Enter");
+  // De Luca ha un richiamo scaduto: si apre la scheda da lì
+  await page.getByRole("button", { name: /^De Luca/ }).click();
+  await expect(page.getByText(/Richiamo scaduto/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Fissa appuntamento" }).click();
+  const dialog = page.getByRole("dialog", { name: "Nuovo appuntamento" });
+  await expect(dialog.getByText("De Luca Maria Grazia")).toBeVisible();
+  await dialog.getByLabel("Ora").fill("1530");
+  await expect(dialog.getByText(/Si sovrappone a: 15:30 Romano/)).toBeVisible();
+
+  // Esc con il modulo a metà: chiede prima di perdere le modifiche
+  box.answer("confirm", false);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel(/Motivo/).fill("Igiene");
+  await dialog.getByRole("button", { name: "Fissa appuntamento" }).click();
+
+  await expect(page.getByText(/^Appuntamento fissato: .*ore 15:30/)).toBeVisible();
+  await expect(page.getByText(/Richiamo scaduto/)).toHaveCount(0);
+  await expect(page.locator(".cs-item", { hasText: "Appuntamento" })).toBeVisible();
+
+  await page.getByRole("button", { name: /^MedNagement/ }).click();
+  await expect(page.getByRole("button", { name: /^De Luca/ })).toHaveCount(0);
+  await page.getByRole("button", { name: /^Oggi: 4 appuntamenti/ }).click();
+  await expect(page.locator(".agenda-row", { has: page.locator(".agenda-name", { hasText: "De Luca" }) })).toContainText("Si sovrappone a 15:30 Romano");
+  expect(box.unexpected).toEqual([]);
+});

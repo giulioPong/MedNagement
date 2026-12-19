@@ -87,7 +87,7 @@ where
 /// Comandi chiamati di continuo (ricerca mentre si scrive, keep-alive, liste): l'esito
 /// positivo va a `debug`, altrimenti 30 giorni di log sarebbero quasi solo questi.
 const FREQUENT: &[&str] =
-    &["status", "keep_alive", "search_patients", "list_patients", "get_patient", "list_documents", "list_notes", "list_trash", "list_recalls"];
+    &["status", "keep_alive", "search_patients", "list_patients", "get_patient", "list_documents", "list_notes", "list_trash", "list_recalls", "list_appointments"];
 
 /// Una riga per comando: nome, durata e, se fallito, solo il codice. Mai il messaggio
 /// (vedi `logging`), mai argomenti o id.
@@ -508,6 +508,65 @@ pub async fn update_note(core: Core<'_>, note_id: String, note: NoteInput) -> Re
 pub async fn list_recalls(core: Core<'_>) -> Res<Vec<RecallDto>> {
     let core = core.inner().clone();
     blocking("list_recalls", move || core.list_recalls()).await
+}
+
+/// Appuntamento come arriva dal frontend: o `patientId` o `label`.
+#[derive(ts_rs::TS, Debug, Deserialize)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct AppointmentInput {
+    patient_id: Option<String>,
+    /// Nome di chi non ha la scheda, o di un impegno. Vuoto se c'è il paziente.
+    label: String,
+    day: String,
+    start_min: u16,
+    duration_min: u16,
+    reason: String,
+}
+
+impl AppointmentInput {
+    fn fields(&self) -> crate::db::AppointmentFields<'_> {
+        crate::db::AppointmentFields {
+            patient_id: self.patient_id.as_deref(),
+            label: &self.label,
+            day: &self.day,
+            start_min: self.start_min,
+            duration_min: self.duration_min,
+            reason: &self.reason,
+        }
+    }
+}
+
+/// Appuntamenti di un giorno (agenda).
+#[tauri::command]
+pub async fn list_appointments(core: Core<'_>, day: String) -> Res<Vec<AppointmentDto>> {
+    let core = core.inner().clone();
+    blocking("list_appointments", move || core.list_appointments(&day)).await
+}
+
+#[tauri::command]
+pub async fn add_appointment(core: Core<'_>, appointment: AppointmentInput) -> Res<AppointmentDto> {
+    let core = core.inner().clone();
+    blocking("add_appointment", move || core.add_appointment(&appointment.fields())).await
+}
+
+#[tauri::command]
+pub async fn update_appointment(core: Core<'_>, id: String, appointment: AppointmentInput) -> Res<AppointmentDto> {
+    let core = core.inner().clone();
+    blocking("update_appointment", move || core.update_appointment(&id, &appointment.fields())).await
+}
+
+#[tauri::command]
+pub async fn set_appointment_status(core: Core<'_>, id: String, status: String) -> Res<AppointmentDto> {
+    let core = core.inner().clone();
+    blocking("set_appointment_status", move || core.set_appointment_status(&id, &status)).await
+}
+
+/// Eliminazione definitiva, senza cestino.
+#[tauri::command]
+pub async fn delete_appointment(core: Core<'_>, id: String) -> Res<()> {
+    let core = core.inner().clone();
+    blocking("delete_appointment", move || core.delete_appointment(&id)).await
 }
 
 /// Testo della segnalazione di un problema (per copiarlo). Anche ad archivio bloccato.
@@ -1209,6 +1268,11 @@ pub fn run() {
             update_note,
             delete_note,
             list_recalls,
+            list_appointments,
+            add_appointment,
+            update_appointment,
+            set_appointment_status,
+            delete_appointment,
             get_stats,
             problem_report,
             open_problem_email,
