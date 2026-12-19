@@ -4968,9 +4968,10 @@ input.recovery-input {
 
 /* settimana: alta quanto serve, scorre la pagina e i giorni restano in cima */
 .cal {
-  --ora: 5.25rem;
+  --ora: 5.75rem;
+  --riga: color-mix(in srgb, var(--linea) 55%, transparent); /* la griglia sta dietro, gli appuntamenti davanti */
   border: 1px solid var(--linea);
-  border-radius: var(--raggio-piccolo);
+  border-radius: 12px;
   background: var(--superficie);
 }
 
@@ -4989,6 +4990,15 @@ input.recovery-input {
   background: var(--superficie);
 }
 
+/* lo sfondo dell'intestazione non deve coprire gli angoli tondi del calendario */
+.cal-corner {
+  border-top-left-radius: 11px;
+}
+
+.cal-day:last-of-type {
+  border-top-right-radius: 11px;
+}
+
 /* con la barra in alto fissa, i giorni si fermano sotto di lei */
 :root[data-topbar="fixed"] :is(.cal-corner, .cal-day) {
   top: 3.95rem;
@@ -4998,9 +5008,8 @@ input.recovery-input {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 0.1rem;
-  padding: 0.4rem 0.25rem;
-  border-left: 1px solid var(--linea);
+  gap: 0.15rem;
+  padding: 0.6rem 0.25rem 0.5rem;
   cursor: pointer;
 }
 
@@ -5020,6 +5029,16 @@ input.recovery-input {
 
 .cal-day:hover .cal-day-number {
   background: var(--sala-velo);
+}
+
+.cal-day.past .cal-day-number {
+  font-weight: 400;
+  color: var(--inchiostro-tenue);
+}
+
+.cal-day.today .cal-day-name {
+  font-weight: 700;
+  color: var(--sala);
 }
 
 .cal-day.today .cal-day-number {
@@ -5046,7 +5065,11 @@ input.recovery-input {
 
 .cal-column {
   position: relative;
-  border-left: 1px solid var(--linea);
+  border-left: 1px solid var(--riga);
+}
+
+.cal-column.today {
+  background: color-mix(in srgb, var(--sala) 4%, transparent);
 }
 
 .cal-slot {
@@ -5057,36 +5080,57 @@ input.recovery-input {
   border: 0;
   border-bottom: 1px solid transparent;
   background: none;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--sala);
   cursor: pointer;
 }
 
 .cal-slot:nth-of-type(even) {
-  border-bottom-color: var(--linea);
+  border-bottom-color: var(--riga);
 }
 
+.cal-slot:nth-last-of-type(1 of .cal-slot) {
+  border-bottom-color: transparent;
+}
+
+/* studio chiuso o in pausa */
 .cal-slot.closed {
-  background: var(--carta);
+  background: repeating-linear-gradient(-45deg, var(--riga) 0 1px, transparent 1px 8px);
 }
 
 .cal-slot:hover {
   background: var(--sala-velo);
 }
 
+.cal-slot:hover::after {
+  content: "+ " attr(data-start);
+}
+
 .cal-event {
   position: absolute;
   display: flex;
   flex-direction: column;
-  min-height: calc(var(--ora) / 4);
-  padding: 0.25rem 0.35rem;
+  min-height: calc(var(--ora) / 4 - 3px);
+  padding: 0.25rem 0.4rem 0.25rem 0.75rem;
   overflow: hidden;
-  border: 1px solid var(--superficie);
-  border-left: 4px solid var(--sala);
-  border-radius: 4px;
+  border: 1px solid transparent;
+  border-radius: 8px;
   background: linear-gradient(var(--sala-velo), var(--sala-velo)) var(--superficie);
   font-size: 0.85rem;
   line-height: 1.25;
   text-align: left;
   cursor: pointer;
+}
+
+/* la barretta che dice lo stato */
+.cal-event::before {
+  content: "";
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--sala);
 }
 
 .cal-event > span {
@@ -5122,17 +5166,33 @@ input.recovery-input {
   font-weight: 700;
 }
 
+.cal-event-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-event-time,
+.cal-event-reason {
+  color: var(--inchiostro-tenue);
+}
+
+.cal-event.completato::before {
+  background: var(--status-safe-text);
+}
+
 .cal-event.completato {
-  border-left-color: var(--status-safe-text);
   background: linear-gradient(var(--status-safe-bg), var(--status-safe-bg)) var(--superficie);
 }
 
 .cal-event.annullato,
 .cal-event.assente {
   border: 1px dashed var(--linea);
-  border-left-width: 4px;
   background: var(--superficie);
   color: var(--inchiostro-tenue);
+}
+
+.cal-event.annullato::before,
+.cal-event.assente::before {
+  background: var(--linea);
 }
 
 .cal-event.annullato .cal-event-name,
@@ -5147,6 +5207,17 @@ input.recovery-input {
   height: 2px;
   background: var(--allarme);
   pointer-events: none;
+}
+
+.cal-now::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: inherit;
 }
 
 .appointment-panel {

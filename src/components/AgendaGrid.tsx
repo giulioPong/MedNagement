@@ -35,10 +35,7 @@ export function AgendaGrid(props: {
   const now = useNowMin();
   const { start, end } = weekSpan(props.list, hours);
   const slots = Array.from({ length: (end - start) / SLOT }, (_, i) => start + i * SLOT);
-  const at = (min: number, height?: number): CSSProperties => ({
-    top: `calc(var(--ora) * ${(min - start) / 60})`,
-    ...(height !== undefined && { height: `calc(var(--ora) * ${height / 60})` }),
-  });
+  const at = (min: number): CSSProperties => ({ top: `calc(var(--ora) * ${(min - start) / 60})` });
 
   return (
     <div className="cal" role="group" aria-label="Settimana">
@@ -48,7 +45,7 @@ export function AgendaGrid(props: {
           <button
             key={d}
             type="button"
-            className={`cal-day${d === props.today ? " today" : ""}`}
+            className={`cal-day${d === props.today ? " today" : d < props.today ? " past" : ""}`}
             aria-label={`Apri ${formatDay(d)}`}
             aria-current={d === props.today ? "date" : undefined}
             onClick={() => props.onDay(d)}
@@ -67,7 +64,7 @@ export function AgendaGrid(props: {
         {days.map((d) => {
           const list = props.list.filter((a) => a.day === d);
           return (
-            <div key={d} className="cal-column">
+            <div key={d} className={`cal-column${d === props.today ? " today" : ""}`}>
               {slots.map((m) => (
                 <button
                   key={m}
@@ -75,7 +72,7 @@ export function AgendaGrid(props: {
                   tabIndex={-1}
                   className={`cal-slot${isOpen(hours, m) ? "" : " closed"}`}
                   aria-label={`Fissa ${formatDay(d)}, ${formatTime(m)}`}
-                  title={`Fissa alle ${formatTime(freeAt(list, m).startMin)}`}
+                  data-start={formatTime(freeAt(list, m).startMin)}
                   onClick={() => {
                     const free = freeAt(list, m);
                     props.onFree(d, free.startMin, free.durationMin);
@@ -90,13 +87,19 @@ export function AgendaGrid(props: {
                     key={a.id}
                     type="button"
                     className={`cal-event ${a.status}${a.durationMin < SLOT ? " short" : ""}`}
-                    style={{ ...at(a.startMin, a.durationMin), left: `${(lane / lanes) * 100}%`, width: `${100 / lanes}%` }}
+                    // un filo d'aria attorno, così due di seguito non si toccano
+                    style={{
+                      top: `calc(var(--ora) * ${(a.startMin - start) / 60} + 1px)`,
+                      height: `calc(var(--ora) * ${a.durationMin / 60} - 3px)`,
+                      left: `calc(${(lane / lanes) * 100}% + 3px)`,
+                      width: `calc(${100 / lanes}% - 6px)`,
+                    }}
                     title={text}
                     aria-label={`${formatDay(d)}, ${text}`}
                     onClick={() => props.onOpen(a)}
                   >
                     <span className="cal-event-name">{a.name}</span>
-                    <span className="cal-event-time">{a.durationMin < SLOT ? formatTime(a.startMin) : time}</span>
+                    <span className="cal-event-time">{a.durationMin < SLOT || lanes > 1 ? formatTime(a.startMin) : time}</span>
                     {/* sotto i tre quarti d'ora la terza riga non ci sta */}
                     {a.reason && a.durationMin >= 45 && <span className="cal-event-reason">{a.reason}</span>}
                   </button>
