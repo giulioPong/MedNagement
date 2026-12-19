@@ -4,7 +4,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { addDays } from "../agenda";
+import { addDays, formatDay, weekOf } from "../agenda";
 import { api } from "../api/commands";
 import { todayIso } from "../dates";
 import { AgendaScreen } from "./AgendaScreen";
@@ -12,7 +12,10 @@ import { AgendaScreen } from "./AgendaScreen";
 beforeAll(async () => {
   await api.unlock("prova prova 123"); // password dell'archivio simulato
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  localStorage.clear();
+});
 
 async function open(onOpenPatient = () => {}) {
   const user = userEvent.setup();
@@ -71,6 +74,42 @@ describe("Agenda", () => {
     await user.selectOptions(status, "annullato");
     await waitFor(() => expect(row(/Anna/).className).toContain("annullato"));
     expect(screen.getByRole("button", { name: /^14:00–19:00/ })).toBeTruthy(); // lo spazio è tornato libero
+  });
+
+  it("settimana: si fissa da una casella con una durata a scelta, si sposta e si apre il giorno", async () => {
+    const user = await open();
+    await user.click(screen.getByRole("button", { name: "Settimana" }));
+    await user.click(screen.getByRole("button", { name: "Settimana dopo ›" }));
+    const tuesday = weekOf(addDays(todayIso(), 7))[1];
+    await user.click(await screen.findByRole("button", { name: `Fissa ${formatDay(tuesday)}, 15:00` }));
+
+    const dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByLabelText("Senza scheda"));
+    await user.type(within(dialog).getByLabelText("Nome o impegno"), "Corso");
+    await user.selectOptions(within(dialog).getByLabelText("Durata"), "Personalizzata…");
+    const minutes = within(dialog).getByLabelText("Durata in minuti");
+    await user.clear(minutes);
+    await user.type(minutes, "3");
+    await user.click(within(dialog).getByRole("button", { name: "Fissa appuntamento" }));
+    expect(within(dialog).getByRole("alert").textContent).toMatch(/da 5 a 720/);
+    await user.clear(minutes);
+    await user.type(minutes, "100");
+    await user.click(within(dialog).getByRole("button", { name: "Fissa appuntamento" }));
+
+    await user.click(await screen.findByRole("button", { name: `${formatDay(tuesday)}, 15:00–16:40 · Corso` }));
+    const panel = screen.getByRole("dialog");
+    expect(document.activeElement?.textContent).toBe("Chiudi");
+    await user.click(within(panel).getByRole("button", { name: /^Sposta Corso di 30/ }));
+    expect(await within(panel).findByText("15:30")).toBeTruthy();
+
+    // modificandolo si ritrova la durata scritta a mano
+    await user.click(within(panel).getByRole("button", { name: "Modifica" }));
+    expect((screen.getByLabelText("Durata in minuti") as HTMLInputElement).value).toBe("100");
+    await user.click(screen.getByRole("button", { name: "Annulla" }));
+
+    await user.click(screen.getByRole("button", { name: `Apri ${formatDay(tuesday)}` }));
+    expect(await screen.findByText("Corso", { selector: ".agenda-name" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Giorno" }).getAttribute("aria-pressed")).toBe("true");
   });
 
   it("il richiamo lascia il posto all'appuntamento, e torna se viene annullato", async () => {

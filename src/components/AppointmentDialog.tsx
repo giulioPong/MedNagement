@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { DEFAULT_DURATION, formatDuration, overlapsOf, overlapText } from "../agenda";
+import { DEFAULT_DURATION, formatDuration, MAX_DURATION, MIN_DURATION, overlapsOf, overlapText } from "../agenda";
 import { errorMessage } from "../api/client";
 import { api } from "../api/commands";
 import type { Appointment, AppointmentInput } from "../api/types";
@@ -9,6 +9,12 @@ import { PatientPicker } from "./PatientPicker";
 import { TimeField } from "./TimeField";
 
 const DURATIONS = [15, 30, 45, 60, 90, 120, 180];
+
+/** Minuti scritti a mano; `null` se non è una durata accettata. */
+function parseDuration(text: string): number | null {
+  const n = /^\d{1,3}$/.test(text.trim()) ? Number(text) : 0;
+  return n >= MIN_DURATION && n <= MAX_DURATION ? n : null;
+}
 
 /** Da dove parte il modulo: un appuntamento esistente (`id`), uno spazio libero o una scheda. */
 export interface AppointmentDraft {
@@ -37,7 +43,9 @@ export function AppointmentDialog(props: { initial: AppointmentDraft; onSaved: (
   const [label, setLabel] = useState(initial.label);
   const [day, setDay] = useState<string | null>(initial.day);
   const [startMin, setStart] = useState<number | null>(initial.startMin);
-  const [durationMin, setDuration] = useState(initial.durationMin);
+  const [durationMin, setDuration] = useState<number | null>(initial.durationMin);
+  const [custom, setCustom] = useState(!DURATIONS.includes(initial.durationMin));
+  const [customText, setCustomText] = useState(String(initial.durationMin));
   const [reason, setReason] = useState(initial.reason);
   const [others, setOthers] = useState<Appointment[]>([]);
   const [busy, setBusy] = useState(false);
@@ -70,7 +78,7 @@ export function AppointmentDialog(props: { initial: AppointmentDraft; onSaved: (
     };
   }, [day]);
 
-  const clashes = startMin === null ? [] : overlapsOf(others, { id: initial.id, startMin, durationMin });
+  const clashes = startMin === null || durationMin === null ? [] : overlapsOf(others, { id: initial.id, startMin, durationMin });
 
   async function close() {
     if (!busy && (await confirmDiscardDraft(dirty))) props.onClose();
@@ -83,6 +91,7 @@ export function AppointmentDialog(props: { initial: AppointmentDraft; onSaved: (
     if (!withRecord && !label.trim()) return setError("Scrivi un nome o di cosa si tratta.");
     if (!day) return setError("Controlla la data: scrivila come gg/mm/aaaa.");
     if (startMin === null) return setError("Controlla l'ora: scrivila come 09:30.");
+    if (durationMin === null) return setError(`Controlla la durata: scrivi i minuti, da ${MIN_DURATION} a ${MAX_DURATION}.`);
     const input: AppointmentInput = {
       patientId: withRecord ? patient!.id : null, label: withRecord ? "" : label, day, startMin, durationMin, reason,
     };
@@ -145,15 +154,43 @@ export function AppointmentDialog(props: { initial: AppointmentDraft; onSaved: (
           <TimeField id="appointment-time" label="Ora" value={initial.startMin} onChange={setStart} />
           <div className="field">
             <label htmlFor="appointment-duration">Durata</label>
-            <select id="appointment-duration" value={durationMin} onChange={(e) => setDuration(Number(e.target.value))}>
-              {[...new Set([...DURATIONS, initial.durationMin])]
-                .sort((a, b) => a - b)
-                .map((m) => (
-                  <option key={m} value={m}>
-                    {formatDuration(m)}
-                  </option>
-                ))}
+            <select
+              id="appointment-duration"
+              value={custom ? "custom" : (durationMin ?? "")}
+              onChange={(e) => {
+                const own = e.target.value === "custom";
+                setCustom(own);
+                if (!own) setDuration(Number(e.target.value));
+                else setCustomText(String(durationMin ?? ""));
+              }}
+            >
+              {DURATIONS.map((m) => (
+                <option key={m} value={m}>
+                  {formatDuration(m)}
+                </option>
+              ))}
+              <option value="custom">Personalizzata…</option>
             </select>
+            {custom && (
+              <div className="duration-custom">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  maxLength={3}
+                  autoFocus
+                  aria-label="Durata in minuti"
+                  aria-invalid={durationMin === null || undefined}
+                  value={customText}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => {
+                    setCustomText(e.target.value);
+                    setDuration(parseDuration(e.target.value));
+                  }}
+                />
+                <span>minuti</span>
+              </div>
+            )}
           </div>
         </div>
         <div className="field">

@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
-  addDays, DEFAULT_DURATION, dayRows, formatDay, formatDuration, formatTime, freeFrom, freeSlots, inputOf, isBusy, overlapsOf, overlapText,
-  STATUS_LABELS,
+  addDays, DEFAULT_DURATION, dayRows, formatDay, formatDuration, formatTime, formatWeek, freeFrom, freeSlots, inputOf, isBusy, overlapsOf,
+  overlapText, STATUS_LABELS, weekOf,
 } from "../agenda";
 import { errorMessage } from "../api/client";
 import { api } from "../api/commands";
 import type { Appointment, AppointmentStatus, OpeningHours } from "../api/types";
+import { AgendaWeek } from "../components/AgendaWeek";
 import { AppointmentDialog, type AppointmentDraft, newDraft } from "../components/AppointmentDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CopyValue } from "../components/CopyValue";
@@ -16,13 +17,69 @@ import { formatAge, plural } from "../format";
 
 const STATUSES = Object.keys(STATUS_LABELS) as AppointmentStatus[];
 
+type AgendaView = "day" | "week";
+const VIEW_KEY = "agenda-view";
+
+function loadView(): AgendaView {
+  try {
+    return localStorage.getItem(VIEW_KEY) === "week" ? "week" : "day";
+  } catch {
+    return "day"; // archiviazione del browser non disponibile
+  }
+}
+
+function saveView(v: AgendaView) {
+  try {
+    localStorage.setItem(VIEW_KEY, v);
+  } catch {
+    // non essenziale
+  }
+}
+
+/** Finestra con un appuntamento, aperta dalla settimana: gli stessi comandi della riga del giorno. */
+function AppointmentPanel(props: { day: string; error: string | null; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const d = ref.current;
+    if (d && !d.open) d.showModal();
+    closeRef.current?.focus(); // non su "+15 min", che un Invio distratto premerebbe
+    return () => d?.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      className="dialog appointment-panel"
+      aria-labelledby="appointment-panel-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        props.onClose();
+      }}
+    >
+      <h2 id="appointment-panel-title">{formatDay(props.day)}</h2>
+      <ol className="agenda-list">{props.children}</ol>
+      {props.error && (
+        <p className="callout danger" role="alert">
+          {props.error}
+        </p>
+      )}
+      <div className="dialog-actions">
+        <button type="button" className="button" onClick={props.onClose} ref={closeRef}>
+          Chiudi
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
 function Row(props: {
   a: Appointment;
   list: Appointment[];
   future: boolean;
   busy: boolean;
   open: boolean;
-  onToggle: () => void;
+  /** Assente: la riga è sempre aperta (nella finestra della settimana). */
+  onToggle?: () => void;
   onStatus: (s: AppointmentStatus) => void;
   onShift: (min: number) => void;
   onEdit: () => void;
@@ -32,19 +89,28 @@ function Row(props: {
   const { a } = props;
   const clashes = isBusy(a) ? overlapsOf(props.list, a) : [];
   const details = `appointment-${a.id}`;
+  const main = (
+    <>
+      <span className="agenda-time">
+        {formatTime(a.startMin)} <span className="agenda-duration">· {formatDuration(a.durationMin)}</span>
+      </span>
+      <span className="agenda-who">
+        <span className="agenda-name">{a.name}</span>
+        {a.reason && <span className="agenda-reason">{a.reason}</span>}
+        {clashes.length > 0 && <span className="agenda-clash">Si sovrappone a {overlapText(clashes)}</span>}
+      </span>
+    </>
+  );
   return (
     <li className={`agenda-row ${a.status}`}>
       <div className="agenda-line">
-        <button type="button" className="agenda-main" aria-expanded={props.open} aria-controls={details} onClick={props.onToggle}>
-          <span className="agenda-time">
-            {formatTime(a.startMin)} <span className="agenda-duration">· {formatDuration(a.durationMin)}</span>
-          </span>
-          <span className="agenda-who">
-            <span className="agenda-name">{a.name}</span>
-            {a.reason && <span className="agenda-reason">{a.reason}</span>}
-            {clashes.length > 0 && <span className="agenda-clash">Si sovrappone a {overlapText(clashes)}</span>}
-          </span>
-        </button>
+        {props.onToggle ? (
+          <button type="button" className="agenda-main" aria-expanded={props.open} aria-controls={details} onClick={props.onToggle}>
+            {main}
+          </button>
+        ) : (
+          <div className="agenda-main">{main}</div>
+        )}
         <div className="agenda-actions">
           {a.status === "fissato" &&
             [15, 30].map((m) => (
@@ -116,13 +182,20 @@ function Row(props: {
   );
 }
 
+/** Appuntamenti di uno o più giorni (separati da spazi), in ordine. */
+async function readDays(range: string): Promise<Appointment[]> {
+  return (await Promise.all(range.split(" ").map(api.listAppointments))).flat();
+}
+
 /**
- * Agenda: un giorno alla volta, solo gli impegni in ordine di orario e, tra l'uno e l'altro, gli
+ * Agenda, a giorno o a settimana. Il giorno mostra solo gli impegni in ordine di orario e, tra l'uno e l'altro, gli
  * spazi liberi da cliccare. Annullati e assenti restano, sbiaditi: il loro spazio è libero.
  */
 export function AgendaScreen({ onOpenPatient }: { onOpenPatient: (id: string) => void }) {
+  const [view, setView] = useState(loadView);
   const [day, setDay] = useState(() => todayIso());
-  const [list, setList] = useState<Appointment[] | null>(null); // null: non ancora letti
+  // `range` dice a quali giorni si riferisce: cambiandoli, quelli di prima non si mostrano più
+  const [loaded, setLoaded] = useState<{ range: string; list: Appointment[] } | null>(null);
   const [hours, setHours] = useState<OpeningHours | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -133,17 +206,19 @@ export function AgendaScreen({ onOpenPatient }: { onOpenPatient: (id: string) =>
   const [deleting, setDeleting] = useState<Appointment | null>(null);
   const [attempt, setAttempt] = useState(0);
   const today = todayIso();
-  const shown = useRef(day);
-  shown.current = day;
+  const days = view === "week" ? weekOf(day) : [day];
+  const range = days.join(" ");
+  const list = loaded?.range === range ? loaded.list : null; // null: non ancora letti
+  const shown = useRef(range);
+  shown.current = range;
 
   useEffect(() => {
     let current = true;
-    setList(null);
     setLoadError(null);
-    Promise.all([api.listAppointments(day), api.getPreferences()]).then(
+    Promise.all([readDays(range), api.getPreferences()]).then(
       ([l, p]) => {
         if (!current) return;
-        setList(l);
+        setLoaded({ range, list: l });
         setHours(p.openingHours);
       },
       (e: unknown) => current && setLoadError(errorMessage(e)),
@@ -151,25 +226,29 @@ export function AgendaScreen({ onOpenPatient }: { onOpenPatient: (id: string) =>
     return () => {
       current = false;
     };
-  }, [day, attempt]);
+  }, [range, attempt]);
 
-  function goTo(next: string) {
+  function goTo(next: string, as: AgendaView = view) {
     setDay(next);
+    if (as !== view) {
+      setView(as);
+      saveView(as);
+    }
     setOpenId(null);
     setNote("");
     setError(null);
   }
 
-  /** Esegue una modifica, poi rilegge il giorno e lo restituisce; `null` se non è riuscita. */
+  /** Esegue una modifica, poi rilegge i giorni mostrati e li restituisce; `null` se non è riuscita. */
   async function change(id: string, run: () => Promise<unknown>): Promise<Appointment[] | null> {
     setBusyId(id);
     setError(null);
     setNote("");
     try {
       await run();
-      const l = await api.listAppointments(day);
-      if (shown.current !== day) return null; // nel frattempo si è passati a un altro giorno
-      setList(l);
+      const l = await readDays(range);
+      if (shown.current !== range) return null; // nel frattempo si è passati ad altri giorni
+      setLoaded({ range, list: l });
       return l;
     } catch (e) {
       setError(errorMessage(e));
@@ -183,7 +262,7 @@ export function AgendaScreen({ onOpenPatient }: { onOpenPatient: (id: string) =>
     const moved = { ...a, startMin: a.startMin + min };
     const l = await change(a.id, () => api.updateAppointment(a.id, inputOf(moved)));
     if (!l) return;
-    const clashes = overlapsOf(l, moved);
+    const clashes = overlapsOf(l.filter((x) => x.day === a.day), moved);
     setNote(`${a.name} spostato alle ${formatTime(moved.startMin)}.${clashes.length > 0 ? ` Ora si sovrappone a ${overlapText(clashes)}.` : ""}`);
   }
 
@@ -191,7 +270,7 @@ export function AgendaScreen({ onOpenPatient }: { onOpenPatient: (id: string) =>
     setDraft(null);
     setError(null);
     setNote(`${a.name}: ${formatDay(a.day)}, ore ${formatTime(a.startMin)}.`);
-    if (a.day === day) setAttempt((n) => n + 1);
+    if (days.includes(a.day)) setAttempt((n) => n + 1);
     else {
       setDay(a.day);
       setOpenId(null);
@@ -199,36 +278,69 @@ export function AgendaScreen({ onOpenPatient }: { onOpenPatient: (id: string) =>
   }
 
   const from = freeFrom(day, today, new Date());
-  const free = list && hours ? freeSlots(list, hours, from) : [];
+  const free = view === "day" && list && hours ? freeSlots(list, hours, from) : [];
   const count = list?.filter(isBusy).length ?? 0;
   const freeMinutes = free.reduce((t, s) => t + s.end - s.start, 0);
-  const rows = list && hours ? dayRows(list, hours, from) : [];
+  const rows = view === "day" && list && hours ? dayRows(list, hours, from) : [];
+  const panel = view === "week" ? list?.find((a) => a.id === openId) : undefined;
+  const week = view === "week";
+  const step = week ? 7 : 1;
+
+  const rowOf = (a: Appointment, onToggle?: () => void) => (
+    <Row
+      key={a.id}
+      a={a}
+      list={list!.filter((x) => x.day === a.day)}
+      future={a.day > today}
+      busy={busyId === a.id}
+      open={openId === a.id}
+      onToggle={onToggle}
+      onStatus={(s) => void change(a.id, () => api.setAppointmentStatus(a.id, s))}
+      onShift={(m) => void shift(a, m)}
+      onEdit={() => {
+        if (week) setOpenId(null);
+        setDraft({ ...inputOf(a), id: a.id, patient: a.patientId ? { id: a.patientId, name: a.name } : null });
+      }}
+      onDelete={() => {
+        if (week) setOpenId(null);
+        setDeleting(a);
+      }}
+      onOpenPatient={onOpenPatient}
+    />
+  );
 
   return (
-    <section className="agenda">
+    <section className={week ? "agenda agenda-wide" : "agenda"}>
       <header className="agenda-head">
         <div>
           <h1>Agenda</h1>
           <p className="agenda-day" aria-live="polite">
-            {formatDay(day)}
-            {day === today && " · oggi"}
+            {week ? formatWeek(days) : formatDay(day)}
+            {!week && day === today && " · oggi"}
           </p>
         </div>
-        <button type="button" className="button primary" disabled={!hours} onClick={() => hours && setDraft(newDraft(day, free[0]?.start ?? hours.open))}>
+        <button type="button" className="button primary" disabled={!hours} onClick={() => hours && setDraft(newDraft(week && days.includes(today) ? today : day, free[0]?.start ?? hours.open))}>
           Nuovo appuntamento
         </button>
       </header>
 
       <div className="agenda-nav">
-        <button type="button" className="button" onClick={() => goTo(addDays(day, -1))}>
-          ‹ Giorno prima
+        <button type="button" className="button" onClick={() => goTo(addDays(day, -step))}>
+          {week ? "‹ Settimana prima" : "‹ Giorno prima"}
         </button>
-        <button type="button" className="button" onClick={() => goTo(today)} disabled={day === today}>
+        <button type="button" className="button" onClick={() => goTo(today)} disabled={days.includes(today)}>
           Oggi
         </button>
-        <button type="button" className="button" onClick={() => goTo(addDays(day, 1))}>
-          Giorno dopo ›
+        <button type="button" className="button" onClick={() => goTo(addDays(day, step))}>
+          {week ? "Settimana dopo ›" : "Giorno dopo ›"}
         </button>
+        <div className="agenda-views" role="group" aria-label="Vista">
+          {(["day", "week"] as const).map((v) => (
+            <button key={v} type="button" className="button" aria-pressed={view === v} onClick={() => view !== v && goTo(day, v)}>
+              {v === "day" ? "Giorno" : "Settimana"}
+            </button>
+          ))}
+        </div>
         {/* la chiave rimette nel campo il giorno mostrato quando si cambia con i pulsanti */}
         <DateField key={day} id="agenda-go" label="Vai al giorno" value={day} allowFuture onChange={(iso) => iso && iso !== day && goTo(iso)} />
       </div>
@@ -252,48 +364,51 @@ export function AgendaScreen({ onOpenPatient }: { onOpenPatient: (id: string) =>
             {count === 0 ? "Nessun appuntamento" : plural(count, "appuntamento", "appuntamenti")}
             {freeMinutes > 0 && ` · tempo libero: ${formatDuration(freeMinutes)}`}
           </p>
-          <ol className="agenda-list">
-            {rows.map((r) =>
-              r.kind === "appointment" ? (
-                <Row
-                  key={r.appointment.id}
-                  a={r.appointment}
-                  list={list}
-                  future={day > today}
-                  busy={busyId === r.appointment.id}
-                  open={openId === r.appointment.id}
-                  onToggle={() => setOpenId((id) => (id === r.appointment.id ? null : r.appointment.id))}
-                  onStatus={(s) => void change(r.appointment.id, () => api.setAppointmentStatus(r.appointment.id, s))}
-                  onShift={(m) => void shift(r.appointment, m)}
-                  onEdit={() => {
-                    const a = r.appointment;
-                    const i = inputOf(a);
-                    setDraft({ ...i, id: a.id, patient: a.patientId ? { id: a.patientId, name: a.name } : null });
-                  }}
-                  onDelete={() => setDeleting(r.appointment)}
-                  onOpenPatient={onOpenPatient}
-                />
-              ) : r.kind === "break" ? (
-                <li key="break" className="agenda-break">
-                  Pausa, {formatTime(r.start)}–{formatTime(r.end)}
-                </li>
-              ) : (
-                <li key={`free-${r.start}`}>
-                  <button
-                    type="button"
-                    className="agenda-free"
-                    onClick={() => setDraft(newDraft(day, r.start, { durationMin: Math.min(DEFAULT_DURATION, r.end - r.start) }))}
-                  >
-                    {formatTime(r.start)}–{formatTime(r.end)} · libero, {formatDuration(r.end - r.start)}
-                    <span className="agenda-free-add">Fissa qui</span>
-                  </button>
-                </li>
-              ),
-            )}
-          </ol>
+          {week ? (
+            <AgendaWeek
+              days={days}
+              list={list}
+              hours={hours}
+              today={today}
+              onDay={(d) => goTo(d, "day")}
+              onOpen={(a) => {
+                setError(null);
+                setOpenId(a.id);
+              }}
+              onFree={(d, startMin, durationMin) => setDraft(newDraft(d, startMin, { durationMin }))}
+            />
+          ) : (
+            <ol className="agenda-list">
+              {rows.map((r) =>
+                r.kind === "appointment" ? (
+                  rowOf(r.appointment, () => setOpenId((id) => (id === r.appointment.id ? null : r.appointment.id)))
+                ) : r.kind === "break" ? (
+                  <li key="break" className="agenda-break">
+                    Pausa, {formatTime(r.start)}–{formatTime(r.end)}
+                  </li>
+                ) : (
+                  <li key={`free-${r.start}`}>
+                    <button
+                      type="button"
+                      className="agenda-free"
+                      onClick={() => setDraft(newDraft(day, r.start, { durationMin: Math.min(DEFAULT_DURATION, r.end - r.start) }))}
+                    >
+                      {formatTime(r.start)}–{formatTime(r.end)} · libero, {formatDuration(r.end - r.start)}
+                      <span className="agenda-free-add">Fissa qui</span>
+                    </button>
+                  </li>
+                ),
+              )}
+            </ol>
+          )}
         </>
       )}
 
+      {panel && (
+        <AppointmentPanel day={panel.day} error={error} onClose={() => setOpenId(null)}>
+          {rowOf(panel)}
+        </AppointmentPanel>
+      )}
       {draft && <AppointmentDialog initial={draft} onSaved={saved} onClose={() => setDraft(null)} />}
       {deleting && (
         <ConfirmDialog

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, dayRows, formatDuration, formatTime, freeFrom, freeSlots, overlapsOf, parseTime } from "./agenda";
+import { addDays, dayRows, formatDuration, formatTime, formatWeek, freeFrom, freeSlots, isOpen, layoutDay, overlapsOf, parseTime, weekOf, weekSpan } from "./agenda";
 import type { Appointment, AppointmentStatus } from "./api/types";
 
 const HOURS = { open: 540, close: 1140, breakStart: 780, breakEnd: 840 };
@@ -41,6 +41,28 @@ describe("agenda", () => {
     const list = [appt(540, 30), appt(570, 30), appt(580, 30, "annullato")];
     expect(overlapsOf(list, { startMin: 600, durationMin: 30 })).toEqual([]);
     expect(overlapsOf(list, { id: "540", startMin: 555, durationMin: 30 }).map((a) => a.id)).toEqual(["570"]);
+  });
+
+  it("settimana dal lunedì, anche a cavallo dell'anno", () => {
+    const days = weekOf("2027-01-03"); // domenica
+    expect([days[0], days[6]]).toEqual(["2026-12-28", "2027-01-03"]);
+    expect(weekOf("2026-12-28")).toEqual(days);
+    expect([days, weekOf("2026-12-19"), weekOf("2026-12-01")].map(formatWeek)).toEqual([
+      "28 dicembre 2026 – 3 gennaio 2027", "14 – 20 dicembre 2026", "30 novembre – 6 dicembre 2026",
+    ]);
+  });
+
+  it("ore mostrate: si allargano per un impegno fuori orario", () => {
+    expect(weekSpan([], HOURS)).toEqual({ start: 540, end: 1140 });
+    expect(weekSpan([appt(470, 30), appt(1130, 45)], HOURS)).toEqual({ start: 420, end: 1200 });
+    expect([510, 540, 780, 840, 1140].map((m) => isOpen(HOURS, m))).toEqual([false, true, false, true, false]);
+  });
+
+  it("chi si sovrappone sta affiancato, gli altri a tutta larghezza", () => {
+    const list = [appt(540, 60), appt(555, 30), appt(585, 30), appt(615, 30), appt(700, 5), appt(706, 30)];
+    expect(layoutDay(list).map((x) => [x.appointment.startMin, x.lane, x.lanes])).toEqual([
+      [540, 0, 2], [555, 1, 2], [585, 1, 2], [615, 0, 1], [700, 0, 2], [706, 1, 2],
+    ]);
   });
 
   it("giorni a cavallo di mesi e ora legale", () => {

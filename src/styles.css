@@ -2125,7 +2125,8 @@ dialog.import-running[open] {
 
 /* ───── pagina iniziale (statistiche) ───── */
 
-.content:has(.dashboard) {
+.content:has(.dashboard),
+.content:has(.agenda-wide) {
   width: min(100%, 78rem);
 }
 
@@ -4659,6 +4660,7 @@ input.recovery-input {
   align-items: center;
   gap: 0.4rem;
   margin-left: auto;
+  padding-block: 0.5rem;
 }
 
 .agenda-status {
@@ -4732,6 +4734,239 @@ input.recovery-input {
   .appointment-when {
     grid-template-columns: 1fr 1fr;
   }
+}
+
+.duration-custom {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+  font-size: 0.95rem;
+}
+
+.duration-custom input {
+  flex: 0 1 4.5rem;
+  min-width: 3.5rem;
+}
+
+.agenda-views {
+  display: flex;
+}
+
+.agenda-views .button:first-child {
+  border-radius: var(--raggio-piccolo) 0 0 var(--raggio-piccolo);
+}
+
+.agenda-views .button:last-child {
+  margin-left: -2px;
+  border-radius: 0 var(--raggio-piccolo) var(--raggio-piccolo) 0;
+}
+
+.agenda-views .button[aria-pressed="true"] {
+  z-index: 1;
+  border-color: var(--sala);
+  background: var(--sala-velo);
+  color: var(--sala);
+}
+
+/* settimana: scorre dentro il suo riquadro, così i giorni restano in vista */
+.week {
+  --ora: 4.5rem;
+  max-height: max(26rem, calc(100vh - 6rem));
+  overflow: auto;
+  border: 1px solid var(--linea);
+  border-radius: var(--raggio-piccolo);
+  background: var(--superficie);
+}
+
+.week-grid {
+  display: grid;
+  grid-template-columns: 3.75rem repeat(7, minmax(5.5rem, 1fr));
+}
+
+.week-corner,
+.week-day {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  border: 0;
+  border-bottom: 1px solid var(--linea);
+  background: var(--superficie);
+}
+
+.week-corner {
+  left: 0;
+  z-index: 4;
+}
+
+.week-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.1rem;
+  padding: 0.4rem 0.25rem;
+  border-left: 1px solid var(--linea);
+  cursor: pointer;
+}
+
+.week-day-name {
+  font-size: 0.95rem;
+  color: var(--inchiostro-tenue);
+  text-transform: capitalize;
+}
+
+.week-day-number {
+  min-width: 2.2rem;
+  border-radius: 999px;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 2.2rem;
+}
+
+.week-day:hover .week-day-number {
+  background: var(--sala-velo);
+}
+
+.week-day.today .week-day-number {
+  background: var(--accent-solid);
+  color: #fff;
+}
+
+.week-hours {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: var(--superficie);
+}
+
+.week-hours span {
+  position: absolute;
+  right: 0.5rem;
+  transform: translateY(-50%);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--inchiostro-tenue);
+}
+
+.week-column {
+  position: relative;
+  border-left: 1px solid var(--linea);
+}
+
+.week-slot {
+  display: block;
+  width: 100%;
+  height: calc(var(--ora) / 2);
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: none;
+  cursor: pointer;
+}
+
+.week-slot:nth-of-type(even) {
+  border-bottom-color: var(--linea);
+}
+
+.week-slot.closed {
+  background: var(--carta);
+}
+
+.week-slot:hover {
+  background: var(--sala-velo);
+}
+
+.week-event {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  min-height: calc(var(--ora) / 4);
+  padding: 0.1rem 0.35rem;
+  overflow: hidden;
+  border: 1px solid var(--superficie);
+  border-left: 4px solid var(--sala);
+  border-radius: 4px;
+  background: linear-gradient(var(--sala-velo), var(--sala-velo)) var(--superficie);
+  font-size: 0.85rem;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+}
+
+.week-event > span {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.week-event:hover,
+.week-event:focus-visible {
+  z-index: 1;
+  border-color: var(--sala);
+}
+
+.week-event.short {
+  flex-direction: row;
+  gap: 0.35rem;
+  padding-block: 0;
+  font-size: 0.8rem;
+}
+
+.week-event.short .week-event-name {
+  flex: 0 1 auto;
+}
+
+.week-event.short .week-event-reason {
+  display: none; /* resta nel suggerimento e nella finestra */
+}
+
+.week-event-name {
+  font-weight: 700;
+}
+
+.week-event.completato {
+  border-left-color: var(--status-safe-text);
+  background: linear-gradient(var(--status-safe-bg), var(--status-safe-bg)) var(--superficie);
+}
+
+.week-event.annullato,
+.week-event.assente {
+  border: 1px dashed var(--linea);
+  border-left-width: 4px;
+  background: var(--superficie);
+  color: var(--inchiostro-tenue);
+}
+
+.week-event.annullato .week-event-name,
+.week-event.assente .week-event-name {
+  text-decoration: line-through;
+}
+
+.week-now {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 2;
+  height: 2px;
+  background: var(--allarme);
+  pointer-events: none;
+}
+
+.appointment-panel {
+  width: min(94vw, 46rem);
+}
+
+.appointment-panel h2::first-letter {
+  text-transform: uppercase;
+}
+
+.appointment-panel div.agenda-main {
+  cursor: default;
+}
+
+.appointment-panel div.agenda-main .agenda-name {
+  color: inherit;
 }
 
 /* riga "Oggi" della pagina iniziale */

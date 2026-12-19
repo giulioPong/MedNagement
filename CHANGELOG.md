@@ -7,8 +7,12 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 ## Prossima versione
 
 **Nuove funzioni**
-- **Agenda**, nel menu in alto: un giorno alla volta, solo gli appuntamenti in ordine di orario e, tra
+- **Agenda**, prima voce del menu in alto. Vista **Giorno**: solo gli appuntamenti in ordine di orario e, tra
   l'uno e l'altro, gli spazi liberi. Un clic su uno spazio libero fissa lì un appuntamento.
+  - Vista **Settimana**: un calendario a colonne, dal lunedì alla domenica, con l'altezza secondo la
+    durata. Un clic su una casella vuota fissa, su un appuntamento lo apre, sul giorno passa alla vista
+    Giorno. Il programma ricorda l'ultima vista usata.
+  - Durata a scelta dall'elenco o personalizzata, in minuti.
   - Per un paziente con scheda o senza ("Mario, tel. 333…", "Fornitore"). "Fissa appuntamento" c'è anche
     nella scheda del paziente.
   - Quattro stati: Fissato, Completato, Annullato, Assente. Annullati e assenti restano in vista,

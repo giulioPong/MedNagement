@@ -34,8 +34,8 @@ type View =
 
 type Section = "patients" | "agenda" | "trash" | "settings";
 const SECTIONS: { id: Section; label: string }[] = [
-  { id: "patients", label: "Pazienti" },
   { id: "agenda", label: "Agenda" },
+  { id: "patients", label: "Pazienti" },
   { id: "trash", label: "Cestino" },
   { id: "settings", label: "Impostazioni" },
 ];
