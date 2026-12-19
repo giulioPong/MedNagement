@@ -1,0 +1,90 @@
+import { DEFAULT_DURATION, formatDuration, formatRange, formatTime, freeSlots, isBusy, overlapsOf, STATUS_LABELS } from "../agenda";
+import type { Appointment, OpeningHours } from "../api/types";
+import { plural } from "../format";
+import { useNowMin } from "../useNowMin";
+
+const NOON = 13 * 60; // dove finisce la mattina se lo studio non fa pausa
+
+function Card({ a, list, tag, onOpen }: { a: Appointment; list: Appointment[]; tag?: string; onOpen: () => void }) {
+  const clash = isBusy(a) && overlapsOf(list, a).length > 0;
+  const status = a.status !== "fissato" && STATUS_LABELS[a.status];
+  const label = [formatRange(a), a.name, a.reason, tag, status, a.allergies && "Allergie", clash && "Si sovrappone"];
+  return (
+    <button type="button" className={`day-card ${a.status}${tag ? " next" : ""}`} aria-label={label.filter(Boolean).join(" · ")} onClick={onOpen}>
+      <span className="day-top">
+        <span className="day-time">{formatRange(a)}</span>
+        {tag && <span className="status-tag next">{tag}</span>}
+        {status && <span className={`status-tag ${a.status}`}>{status}</span>}
+        {a.allergies && <span className="status-tag allergy">Allergie</span>}
+        {clash && <span className="status-tag clash">Si sovrappone</span>}
+      </span>
+      <span className="day-who">
+        <span className="day-name">{a.name}</span>
+        {a.reason && <span className="day-reason">{a.reason}</span>}
+      </span>
+    </button>
+  );
+}
+
+/** Un giorno in due colonne, mattina e pomeriggio: gli appuntamenti in ordine e, in mezzo, gli spazi liberi. */
+export function AgendaDay(props: {
+  list: Appointment[];
+  hours: OpeningHours;
+  /** Da che ora proporre spazi liberi. */
+  from: number;
+  isToday: boolean;
+  onOpen: (a: Appointment) => void;
+  onFree: (startMin: number, durationMin: number) => void;
+}) {
+  const { list, hours } = props;
+  const now = useNowMin();
+  const split = hours.breakStart ?? NOON;
+  const free = freeSlots(list, hours, props.from);
+  const next = props.isToday ? list.find((a) => a.status === "fissato" && a.startMin + a.durationMin > now) : undefined;
+
+  const halves = [
+    { name: "Mattina", has: (min: number) => min < split, open: hours.open < split },
+    { name: "Pomeriggio", has: (min: number) => min >= split, open: hours.close > split },
+  ];
+  return (
+    <div className="day">
+      {halves.map(({ name, has, open }) => {
+        const appointments = list.filter((a) => has(a.startMin));
+        const slots = free.filter((f) => has(f.start));
+        if (!open && appointments.length === 0) return null; // lo studio in quella metà è chiuso
+        const count = appointments.filter(isBusy).length;
+        const items = [
+          ...appointments.map((a) => ({
+            start: a.startMin,
+            id: a.id,
+            node: <Card a={a} list={list} tag={a === next ? (a.startMin <= now ? "Adesso" : "Prossimo") : undefined} onOpen={() => props.onOpen(a)} />,
+          })),
+          ...slots.map((f) => ({
+            start: f.start,
+            id: `libero-${f.start}`,
+            node: (
+              <button type="button" className="day-free" onClick={() => props.onFree(f.start, Math.min(DEFAULT_DURATION, f.end - f.start))}>
+                <span>
+                  Libero {formatTime(f.start)}–{formatTime(f.end)} <span className="day-soft">· {formatDuration(f.end - f.start)}</span>
+                </span>
+                <span className="day-add">Fissa</span>
+              </button>
+            ),
+          })),
+        ].sort((x, y) => x.start - y.start);
+        return (
+          <section key={name} className="day-half" aria-label={name}>
+            <h2>
+              {name} <span className="day-soft">· {count === 0 ? "nessun appuntamento" : plural(count, "appuntamento", "appuntamenti")}</span>
+            </h2>
+            <ul>
+              {items.map((i) => (
+                <li key={i.id}>{i.node}</li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
+  );
+}

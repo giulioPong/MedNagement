@@ -23,12 +23,35 @@ async function open(onOpenPatient = () => {}) {
   await screen.findByText(/3 appuntamenti/);
   return user;
 }
-/** L'appuntamento nel calendario, e il riquadro accanto. */
+/** Un appuntamento, e la finestra che si apre cliccandolo. */
 const event = (name: RegExp) => screen.findByRole("button", { name });
-const chosen = () => within(screen.getByRole("region", { name: "Appuntamento scelto" }));
+const chosen = () => within(screen.getByRole("dialog"));
+const half = (name: string) => within(screen.getByRole("region", { name }));
 
 describe("Agenda", () => {
-  it("il giorno mostra accanto chi si è scelto: telefono del genitore, allergie e scheda", async () => {
+  it("il giorno è diviso in mattina e pomeriggio, e segna il prossimo", async () => {
+    const d = new Date();
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(d.getFullYear(), d.getMonth(), d.getDate(), 11, 5) });
+    try {
+      await open();
+      const texts = (name: string) => half(name).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
+      expect(texts("Mattina")).toEqual([
+        "09:00–09:30 · Esposito Giovanni · Controllo · Completato",
+        "10:00–11:00 · Rossini Luca · Otturazione 26",
+        "Libero 11:15–13:00 · 1 h 45 minFissa",
+        "11:30–12:00 · Mario, tel. 333 000 1122 · Prima visita · Annullato",
+      ]);
+      expect(texts("Pomeriggio")).toEqual([
+        "Libero 14:00–15:30 · 1 h 30 minFissa",
+        "15:30–16:15 · Romano Francesca · Igiene · Prossimo",
+        "Libero 16:15–19:00 · 2 h 45 minFissa",
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("un clic apre i dettagli: telefono del genitore, allergie e scheda", async () => {
     vi.spyOn(api, "listAppointments").mockResolvedValue(
       (await api.listAppointments(todayIso())).map((a) => (a.patientId === "p4" ? { ...a, allergies: "Lattice" } : a)),
     );
@@ -54,7 +77,7 @@ describe("Agenda", () => {
     expect(await screen.findByText("Fornitore spostato alle 14:45.")).toBeTruthy();
 
     await user.click(chosen().getByRole("button", { name: "Elimina" }));
-    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Elimina" }));
+    await user.click(chosen().getByRole("button", { name: "Elimina" })); // la conferma
     await waitFor(() => expect(screen.queryByRole("button", { name: /Fornitore/ })).toBeNull());
     expect((await api.listAppointments(todayIso())).some((a) => a.id === x.id)).toBe(false);
   });
@@ -62,7 +85,7 @@ describe("Agenda", () => {
   it("uno spazio libero apre il modulo con quell'ora; senza scheda basta un nome", async () => {
     const user = await open();
     await user.click(screen.getByRole("button", { name: "Giorno dopo" }));
-    await user.click(await screen.findByRole("button", { name: /^14:00–19:00/ }));
+    await user.click(await screen.findByRole("button", { name: /^Libero 14:00–19:00/ }));
     const dialog = screen.getByRole("dialog");
     expect((within(dialog).getByLabelText("Ora") as HTMLInputElement).value).toBe("14:00");
     await user.click(within(dialog).getByRole("button", { name: "Fissa appuntamento" }));
@@ -71,14 +94,15 @@ describe("Agenda", () => {
     await user.click(within(dialog).getByLabelText("Senza scheda"));
     await user.type(within(dialog).getByLabelText("Nome o impegno"), "Anna, tel. 333");
     await user.click(within(dialog).getByRole("button", { name: "Fissa appuntamento" }));
-    await event(/14:00–14:30 · Anna/);
-    expect(await screen.findByRole("button", { name: /^14:30–19:00/ })).toBeTruthy();
+    const anna = await event(/14:00–14:30 · Anna/);
+    expect(await screen.findByRole("button", { name: /^Libero 14:30–19:00/ })).toBeTruthy();
+    await user.click(anna);
     // domani non si può dire che è venuta o che è mancata
     const states = within(chosen().getByRole("group", { name: "Stato" }));
     expect((states.getAllByRole("button") as HTMLButtonElement[]).filter((b) => b.disabled).map((b) => b.textContent)).toEqual(["Completato", "Assente"]);
     await user.click(states.getByRole("button", { name: "Annullato" }));
     await event(/Anna, tel. 333 · Annullato/);
-    expect(screen.getByRole("button", { name: /^14:00–19:00/ })).toBeTruthy(); // lo spazio è tornato libero
+    expect(screen.getByRole("button", { name: /^Libero 14:00–19:00/ })).toBeTruthy(); // lo spazio è tornato libero
   });
 
   it("settimana: si fissa da una casella con una durata a scelta, si sposta e si apre il giorno", async () => {
@@ -113,7 +137,7 @@ describe("Agenda", () => {
     await user.click(screen.getByRole("button", { name: "Annulla" }));
 
     await user.click(screen.getByRole("button", { name: `Apri ${formatDay(tuesday)}` }));
-    await waitFor(() => expect(chosen().getByRole("heading", { name: "Corso" })).toBeTruthy());
+    await waitFor(() => expect(half("Pomeriggio").getByRole("button", { name: /15:30–17:10 · Corso/ })).toBeTruthy());
     expect(screen.getByRole("button", { name: "Giorno" }).getAttribute("aria-pressed")).toBe("true");
   });
 

@@ -4689,59 +4689,118 @@ input.recovery-input {
   color: var(--inchiostro-tenue);
 }
 
-/* giorno: il calendario e, accanto, l'appuntamento scelto */
-.agenda-split {
+/* giorno: mattina e pomeriggio, con gli spazi liberi in mezzo agli appuntamenti */
+.day {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 21rem;
-  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 1.5rem;
   align-items: start;
 }
 
-.agenda-side {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-}
-
-.agenda-side .panel {
-  margin: 0;
-  padding: 1.1rem 1.25rem;
-}
-
-.agenda-side .panel > h2 {
-  margin-bottom: 0.5rem;
+.day-half h2 {
+  margin: 0 0 0.75rem;
   font-size: 1.15rem;
 }
 
-.agenda-side .panel > p {
+.day-half ul {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
   margin: 0;
-}
-
-.agenda-free {
-  margin: 0 -0.5rem;
   padding: 0;
   list-style: none;
 }
 
-.agenda-free button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+.day-soft {
+  font-weight: 400;
+  color: var(--inchiostro-tenue);
+}
+
+.day-card,
+.day-free {
   width: 100%;
-  min-height: 44px;
-  padding: 0.3rem 0.5rem;
-  border: 0;
   border-radius: var(--raggio-piccolo);
-  background: none;
-  font-variant-numeric: tabular-nums;
+  text-align: left;
   cursor: pointer;
 }
 
-.agenda-free button:hover {
+.day-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--linea);
+  background: var(--superficie);
+}
+
+.day-card:hover {
+  border-color: var(--sala);
+}
+
+.day-card.next {
+  border-color: var(--sala);
+  box-shadow: 0 0 0 1px var(--sala);
+}
+
+.day-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.day-time {
+  margin-right: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.day-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75rem;
+}
+
+.day-name {
+  font-size: 1.2rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.day-time,
+.day-reason {
+  color: var(--inchiostro-tenue);
+}
+
+.day-card:is(.annullato, .assente) {
+  border-style: dashed;
+  background: none;
+}
+
+.day-card:is(.annullato, .assente) .day-name {
+  font-weight: 400;
+  text-decoration: line-through;
+  color: var(--inchiostro-tenue);
+}
+
+.day-free {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 44px;
+  padding: 0.3rem 1rem;
+  border: 1px dashed var(--linea);
+  background: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.day-free:hover {
+  border-color: var(--sala);
   background: var(--sala-velo);
 }
 
-.agenda-free-add {
+.day-add {
   font-weight: 700;
   color: var(--sala);
 }
@@ -4833,6 +4892,16 @@ input.recovery-input {
   color: var(--status-safe-text);
 }
 
+.status-tag.next {
+  background: var(--sala-velo);
+  color: var(--sala);
+}
+
+.status-tag.clash {
+  background: var(--status-warn-bg);
+  color: var(--status-warn-text);
+}
+
 .status-tag.allergy {
   background: var(--status-danger-bg);
   color: var(--status-danger-text);
@@ -4897,7 +4966,7 @@ input.recovery-input {
   color: var(--sala);
 }
 
-/* giorno e settimana: alto quanto serve, scorre la pagina e i giorni restano in cima */
+/* settimana: alta quanto serve, scorre la pagina e i giorni restano in cima */
 .cal {
   --ora: 5.25rem;
   border: 1px solid var(--linea);
@@ -5080,40 +5149,6 @@ input.recovery-input {
   pointer-events: none;
 }
 
-/* un giorno solo: c'è posto per scrivere tutto su una riga */
-.cal.single .cal-event {
-  flex-direction: row;
-  align-items: baseline;
-  gap: 0 0.75rem;
-  padding: 0.5rem 0.75rem;
-  font-size: 1rem;
-}
-
-.cal.single .cal-event-name,
-.cal.single .cal-event-reason {
-  flex: 0 1 auto;
-}
-
-.cal.single .cal-event.short {
-  padding-block: 0;
-  font-size: 0.9rem;
-}
-
-.cal.single .cal-event.short .cal-event-reason {
-  display: block;
-}
-
-.cal.single .cal-event-time {
-  order: -1;
-  font-variant-numeric: tabular-nums;
-}
-
-.cal-event.selected {
-  z-index: 1;
-  border-color: var(--sala);
-  box-shadow: 0 0 0 1px var(--sala);
-}
-
 .appointment-panel {
   width: min(94vw, 28rem);
 }
@@ -5263,8 +5298,7 @@ input.recovery-input {
 }
 
 @media (max-width: 860px) {
-  .today-body,
-  .agenda-split {
+  .today-body {
     grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -6,7 +6,7 @@ import { CopyValue } from "./CopyValue";
 const STATUSES = Object.keys(STATUS_LABELS) as AppointmentStatus[];
 const SHIFTS = [15, 30];
 
-/** Tutto su un appuntamento e cosa farne: accanto al giorno, o nella finestra della settimana. */
+/** Tutto su un appuntamento e cosa farne. */
 export function AppointmentDetails(props: {
   a: Appointment;
   /** Gli altri del giorno, per dire se si sovrappone. */

@@ -19,22 +19,19 @@ function freeAt(list: Appointment[], slot: number): { startMin: number; duration
 }
 
 /**
- * Un giorno o una settimana a colonne, con l'altezza proporzionale alla durata. Le caselle vuote
- * si cliccano per fissare; da tastiera ci sono gli spazi liberi accanto al giorno.
+ * La settimana a colonne, con l'altezza proporzionale alla durata. Le caselle vuote si cliccano
+ * per fissare; da tastiera ci sono gli spazi liberi del giorno.
  */
 export function AgendaGrid(props: {
   days: string[];
   list: Appointment[];
   hours: OpeningHours;
   today: string;
-  /** Appuntamento mostrato accanto. */
-  selected?: string;
   onDay: (day: string) => void;
   onOpen: (a: Appointment) => void;
   onFree: (day: string, startMin: number, durationMin: number) => void;
 }) {
   const { hours, days } = props;
-  const single = days.length === 1;
   const now = useNowMin();
   const { start, end } = weekSpan(props.list, hours);
   const slots = Array.from({ length: (end - start) / SLOT }, (_, i) => start + i * SLOT);
@@ -44,10 +41,10 @@ export function AgendaGrid(props: {
   });
 
   return (
-    <div className={`cal${single ? " single" : ""}`} role="group" aria-label={single ? "Giorno" : "Settimana"}>
+    <div className="cal" role="group" aria-label="Settimana">
       <div className="cal-grid" style={{ "--giorni": days.length } as CSSProperties}>
-        {!single && <div className="cal-corner" />}
-        {!single && days.map((d) => (
+        <div className="cal-corner" />
+        {days.map((d) => (
           <button
             key={d}
             type="button"
@@ -92,8 +89,7 @@ export function AgendaGrid(props: {
                   <button
                     key={a.id}
                     type="button"
-                    className={`cal-event ${a.status}${a.durationMin < SLOT ? " short" : ""}${a.id === props.selected ? " selected" : ""}`}
-                    aria-current={a.id === props.selected || undefined}
+                    className={`cal-event ${a.status}${a.durationMin < SLOT ? " short" : ""}`}
                     style={{ ...at(a.startMin, a.durationMin), left: `${(lane / lanes) * 100}%`, width: `${100 / lanes}%` }}
                     title={text}
                     aria-label={`${formatDay(d)}, ${text}`}
@@ -102,9 +98,7 @@ export function AgendaGrid(props: {
                     <span className="cal-event-name">{a.name}</span>
                     <span className="cal-event-time">{a.durationMin < SLOT ? formatTime(a.startMin) : time}</span>
                     {/* sotto i tre quarti d'ora la terza riga non ci sta */}
-                    {a.reason && (single || a.durationMin >= 45) && <span className="cal-event-reason">{a.reason}</span>}
-                    {single && a.allergies && <span className="status-tag allergy">Allergie</span>}
-                    {single && a.status !== "fissato" && <span className={`status-tag ${a.status}`}>{STATUS_LABELS[a.status]}</span>}
+                    {a.reason && a.durationMin >= 45 && <span className="cal-event-reason">{a.reason}</span>}
                   </button>
                 );
               })}

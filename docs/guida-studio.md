@@ -61,7 +61,7 @@ dei pazienti va su internet.
   rete dello studio in Windows deve risultare **privata** (Impostazioni → Rete e Internet).
 - **Visite**: nel Diario clinico, "Registra una visita". Se indichi la data del richiamo, il
   paziente comparirà tra i richiami nella pagina iniziale.
-- **Agenda**: nel menu in alto, a **Giorno** o a **Settimana** (le colonne dal lunedì alla domenica;
+- **Agenda**: nel menu in alto, a **Giorno** (mattina e pomeriggio) o a **Settimana** (le colonne dal lunedì alla domenica;
   cliccando il nome di un giorno si apre quello). Clicca uno spazio libero, o "Nuovo appuntamento",
   e scegli il paziente; per chi non ha ancora la scheda, o per un impegno, usa "Senza scheda". Dalla
   scheda di un paziente c'è "Fissa appuntamento".

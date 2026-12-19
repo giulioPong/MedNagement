@@ -7,17 +7,19 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 ## Prossima versione
 
 **Nuove funzioni**
-- **Agenda**, prima voce del menu in alto: un calendario a colonne, a **Giorno** o a **Settimana**, con
-  l'altezza secondo la durata. Il programma ricorda l'ultima vista usata.
-  - Un clic su uno spazio vuoto fissa un appuntamento a quell'ora. Un clic su un appuntamento mostra
-    allergie, telefono, stato, "Apri scheda" e i pulsanti per anticiparlo o posticiparlo di 15 o 30
-    minuti. Nel Giorno tutto questo sta accanto al calendario, con l'elenco degli spazi liberi.
+- **Agenda**, prima voce del menu in alto. Il programma ricorda l'ultima vista usata.
+  - **Giorno**: mattina e pomeriggio affiancati, con gli appuntamenti in ordine e, in mezzo, gli spazi
+    liberi da cliccare per fissare. Il prossimo è in evidenza.
+  - **Settimana**: un calendario a colonne, con l'altezza secondo la durata. Si clicca uno spazio vuoto
+    per fissare a quell'ora.
+  - Un clic su un appuntamento mostra allergie, telefono, stato, "Apri scheda" e i pulsanti per
+    anticiparlo o posticiparlo di 15 o 30 minuti.
   - Per un paziente con scheda o senza ("Mario, tel. 333…", "Fornitore"). "Fissa appuntamento" c'è anche
     nella scheda del paziente.
   - Durata a scelta dall'elenco o personalizzata, in minuti.
   - Quattro stati: Fissato, Completato, Annullato, Assente. Annullati e assenti restano in vista,
     sbiaditi, e il loro spazio torna libero.
-  - Se due appuntamenti si sovrappongono lo dice e li mette affiancati, senza bloccare.
+  - Se due appuntamenti si sovrappongono lo segnala, senza bloccare.
 - **Richiami e agenda insieme**: chi ha un appuntamento fissato non compare tra i richiami da fare. Se
   viene annullato, il paziente non si presenta o il giorno passa senza esito, ci torna da solo.
 - **"La giornata"** nella pagina iniziale: chi è il prossimo e tra quanto, con le sue allergie, a che

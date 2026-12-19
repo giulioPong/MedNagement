@@ -147,6 +147,6 @@ test("agenda: dalla scheda all'appuntamento, fino alla pagina iniziale", async (
   await expect(today.getByRole("button", { name: /De Luca/ })).toBeVisible();
   await today.getByRole("button", { name: "Apri agenda" }).click();
   await page.getByRole("button", { name: /15:30–16:00 · De Luca/ }).click();
-  await expect(page.getByRole("region", { name: "Appuntamento scelto" })).toContainText("Si sovrappone a 15:30 Romano");
+  await expect(page.getByRole("dialog")).toContainText("Si sovrappone a 15:30 Romano");
   expect(box.unexpected).toEqual([]);
 });
