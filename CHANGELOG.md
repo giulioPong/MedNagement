@@ -31,7 +31,7 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 - **Appuntamenti dal telefono**: nella sezione "Agenda" si fissa il prossimo appuntamento del paziente
   aperto sul computer, vedendo gli orari già occupati di quel giorno.
 - **Scheda del paziente più leggibile**: prossimo appuntamento, ultima visita, numero di visite, denti
-  da trattare e allergie sono riquadri ben visibili sotto il nome, non più piccole scritte grigie.
+  da trattare e allergie si leggono meglio sotto il nome, con il valore in evidenza.
 - **Calendario in tutti i campi data**: cliccando il campo si apre il mese, con gli elenchi di mese e
   anno per le date lontane. Si può sempre scrivere la data a mano.
 

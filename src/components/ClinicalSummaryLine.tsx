@@ -50,7 +50,7 @@ export function lastVisitOf(notes: PatientNote[]): Pick<ClinicalSummary, "lastVi
 interface Item {
   key: string;
   cls: string;
-  /** Nella scheda sta sopra il valore; nell'elenco, dove c'è poco posto, davanti. */
+  /** Davanti al valore. */
   label: string;
   value: string;
   /** Testo per l'elenco, se "etichetta valore" non suona bene. */
@@ -60,7 +60,7 @@ interface Item {
 /**
  * Colpo d'occhio sul caso clinico: visite registrate fino a oggi, denti da trattare, ultima
  * visita, richiamo o appuntamento. Nell'elenco (`list`) piccole etichette su una riga; nella scheda
- * (`record`) riquadri da leggere subito, prima le allergie e poi il prossimo appuntamento.
+ * (`record`) etichetta e valore, prima le allergie e poi il prossimo appuntamento.
  */
 export function ClinicalSummaryLine({ summary: s, variant }: { summary: ClinicalSummary; variant: "list" | "record" }) {
   const agendaOn = useAgendaOn();
@@ -76,7 +76,7 @@ export function ClinicalSummaryLine({ summary: s, variant }: { summary: Clinical
     // con un appuntamento fissato il richiamo è già a posto (stessa regola di Rust)
     const { day, startMin } = s.nextAppointment;
     const when = `${short(day)}, ${formatTime(startMin)}`;
-    next = { key: "p", cls: "cs-next", label: "Prossimo appuntamento", value: `${formatShortDay(day)} ${when}`, short: `Appuntamento ${when}` };
+    next = { key: "p", cls: "cs-next", label: "Appuntamento", value: `${formatShortDay(day)} ${when}`, short: `Appuntamento ${when}` };
   } else if (s.nextVisit) {
     const late = s.nextVisit < todayIso();
     next = { key: "r", cls: late ? "cs-recall late" : "cs-recall", label: late ? "Richiamo scaduto" : "Richiamo", value: short(s.nextVisit) };
