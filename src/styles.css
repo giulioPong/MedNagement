@@ -658,7 +658,7 @@ input.search {
   text-align: right;
 }
 
-/* riassunto clinico: piccole etichette sotto il nome (elenco) o sotto età e codice fiscale (scheda) */
+/* riassunto clinico: piccole etichette sotto il nome, nell'elenco */
 .clinical-summary {
   display: flex;
   flex-wrap: wrap;
@@ -671,16 +671,63 @@ input.search {
   margin-top: -0.35rem;
 }
 
-.patient-head .clinical-summary {
-  margin-top: 0.75rem;
-  gap: 0.5rem;
+/* nella scheda: riquadri con l'etichetta piccola e il valore che risalta */
+.record-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin: 1rem 0 0;
 }
 
-/* nella scheda le etichette sono il colpo d'occhio: più grandi che nell'elenco */
-.patient-head .cs-item {
-  max-width: 36rem;
-  padding: 0.3rem 0.85rem;
+.record-summary .cs-item {
+  max-width: 30rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: var(--raggio-piccolo);
+  background: var(--superficie);
   font-size: 1rem;
+  white-space: normal;
+}
+
+.record-summary dt {
+  font-size: 0.9rem;
+  font-weight: 400;
+  color: var(--inchiostro-tenue);
+}
+
+.record-summary dd {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  color: var(--inchiostro);
+}
+
+.record-summary .cs-next {
+  border-color: var(--sala);
+  background: var(--sala-velo);
+}
+
+.record-summary .cs-allergy {
+  background: var(--allarme-velo);
+}
+
+.record-summary .cs-treat,
+.record-summary .late {
+  border-color: transparent;
+  background: var(--avviso-velo);
+}
+
+.record-summary .cs-next :is(dt, dd) {
+  color: var(--sala);
+}
+
+.record-summary .cs-allergy :is(dt, dd) {
+  color: var(--allarme);
+}
+
+.record-summary :is(.cs-treat, .late) :is(dt, dd) {
+  color: var(--avviso);
 }
 
 .cs-item {
@@ -4680,6 +4727,14 @@ input.recovery-input {
   padding-inline: 0;
   font-size: 1.5rem;
   line-height: 1;
+}
+
+.agenda-hours {
+  margin-top: 1.5rem;
+}
+
+.agenda-hours h3 {
+  margin: 0;
 }
 
 .agenda-count,

@@ -50,7 +50,9 @@ dei pazienti va su internet.
   - in **Nota**: scrivere (o dettare) una nota di seduta, che va nel diario clinico con la data, il
     motivo e il richiamo se lo indichi;
   - in **Scheda**: correggere nome, cellulare, email e indirizzo e compilare l'anamnesi con il
-    paziente davanti. Data di nascita, codice fiscale e tutore si cambiano dal computer.
+    paziente davanti. Data di nascita, codice fiscale e tutore si cambiano dal computer;
+  - in **Agenda**: fissare un appuntamento per il paziente aperto sul computer. Scelto il giorno vedi gli
+    orari già occupati (solo gli orari, non di chi sono). Per spostarlo o annullarlo si usa il computer.
 
   La dettatura della tastiera, su molti telefoni, passa dai server di Apple o Google: per i dati
   delicati è meglio scrivere.
@@ -72,7 +74,10 @@ dei pazienti va su internet.
   - Se il paziente disdice scegli **Annullato**, se non viene **Assente**: lo spazio torna libero e, se
     aveva un richiamo, ricompare tra quelli da fare. **Elimina** cancella del tutto: usalo per gli errori
     e per i nomi senza scheda che non servono più.
-  - Gli spazi liberi seguono l'orario in **Impostazioni → Orario per l'agenda**.
+  - Gli spazi liberi seguono l'orario in **Impostazioni → Agenda**.
+  - Se non ti serve, in **Impostazioni → Agenda** scegli "Disattivata": sparisce da tutto il programma e dal
+    telefono, senza cancellare niente. Chi ha già un appuntamento fissato resta fuori dai richiami fino a
+    quel giorno.
   - L'agenda sta solo su questo computer: se in studio ne usate un'altra, tenetene una sola.
 - **Stampa**: nella scheda, "Stampa", per la scheda del paziente, il consenso informato o
   l'informativa privacy già compilati. Per un PDF scegli la stampante "Microsoft Print to PDF".

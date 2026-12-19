@@ -14,6 +14,7 @@ import { DateField } from "../components/DateField";
 import { ErrorCallout } from "../components/ErrorCallout";
 import { todayIso } from "../dates";
 import { plural } from "../format";
+import { usePhoneUpdates } from "../session/PhoneContext";
 
 type AgendaView = "day" | "week";
 const VIEW_KEY = "agenda-view";
@@ -93,6 +94,7 @@ export function AgendaScreen({ onOpenPatient }: { onOpenPatient: (id: string) =>
   const [draft, setDraft] = useState<AppointmentDraft | null>(null);
   const [deleting, setDeleting] = useState<Appointment | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const phoneUpdates = usePhoneUpdates();
   const today = todayIso();
   const days = view === "week" ? weekOf(day) : [day];
   const range = days.join(" ");
@@ -115,7 +117,7 @@ export function AgendaScreen({ onOpenPatient }: { onOpenPatient: (id: string) =>
     return () => {
       current = false;
     };
-  }, [range, attempt]);
+  }, [range, attempt, phoneUpdates]);
 
   function goTo(next: string, as: AgendaView = view) {
     setDay(next);

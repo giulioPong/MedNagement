@@ -4,12 +4,14 @@ import { api } from "../api/commands";
 import type { Appointment, OpeningHours } from "../api/types";
 import { todayIso } from "../dates";
 import { plural } from "../format";
+import { usePhoneUpdates } from "../session/PhoneContext";
 import { useNowMin } from "../useNowMin";
 
 /** "La giornata" nella pagina iniziale: chi tocca adesso, a che punto si è e tutti gli impegni di oggi. */
 export function TodayCard(props: { onAgenda: () => void; onOpenPatient?: (id: string) => void }) {
   const [data, setData] = useState<{ today: Appointment[]; tomorrow: Appointment[]; hours: OpeningHours } | null>(null);
   const now = useNowMin();
+  const phoneUpdates = usePhoneUpdates();
   const list = useRef<HTMLOListElement>(null);
 
   useEffect(() => {
@@ -22,7 +24,7 @@ export function TodayCard(props: { onAgenda: () => void; onOpenPatient?: (id: st
     return () => {
       current = false;
     };
-  }, []);
+  }, [phoneUpdates]);
 
   // con molti impegni l'elenco parte dal prossimo, con quello prima ancora in vista
   useEffect(() => {

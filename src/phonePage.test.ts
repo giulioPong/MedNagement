@@ -23,6 +23,7 @@ let open: Target;
 let down: boolean;
 let sent: { path: string; patient: string; request?: { op: string } }[];
 let confirmAnswer: boolean;
+let agenda: boolean;
 let listeners: Parameters<typeof document.addEventListener>[];
 
 function reply(json: unknown): Response {
@@ -40,11 +41,11 @@ async function computer(path: string, init: { body: Uint8Array; headers: Record<
     return phone === access ? new Response("{}") : new Response("Collegamento non valido", { status: 403 });
   }
   if (init.headers["X-Accesso"] !== phone) return new Response("Collegamento non valido", { status: 403 });
-  if (path === "/paziente") return reply({ patient: open });
+  if (path === "/paziente") return reply({ patient: open, agenda });
   if (path === "/scheda") {
     const { patientId, request } = JSON.parse(new TextDecoder().decode(plain));
     sent.push({ path, patient: patientId, request });
-    return reply(CARD);
+    return reply(request.op === "day" ? { busy: [[540, 570], [600, 660]] } : CARD);
   }
   const idLength = plain[1];
   sent.push({ path, patient: new TextDecoder().decode(plain.subarray(2, 2 + idLength)) });
@@ -76,6 +77,7 @@ beforeEach(async () => {
   down = false;
   sent = [];
   confirmAnswer = true;
+  agenda = true;
   vi.stubGlobal("fetch", vi.fn(computer));
   vi.stubGlobal("nacl", nacl);
   // in jsdom TextEncoder dà l'Uint8Array di Node, che tweetnacl non riconosce
@@ -249,5 +251,45 @@ describe("pagina del telefono", () => {
     await tick();
     expect(sent).toEqual([{ path: "/file", patient: "p1" }]);
     expect($("log").textContent).toMatch(/referto\.txt \(Rossi Mario\): salvato/);
+  });
+
+  it("fissa un appuntamento: mostra gli orari occupati e avvisa se si sovrappone", async () => {
+    vi.setSystemTime(new Date(2026, 11, 19, 10));
+    $("tab-agenda").click();
+    const set = (id: string, value: string, event: string) => {
+      $<HTMLInputElement>(id).value = value;
+      $(id).dispatchEvent(new Event(event));
+    };
+    $("ag-send").click();
+    expect($("status").textContent).toBe("Scegli il giorno e l'ora.");
+    set("ag-day", "2026-12-21", "change");
+    await tick(10);
+    expect($("ag-busy").textContent).toBe("Già occupato: 09:00–09:30, 10:00–11:00.");
+    set("ag-time", "09:40", "input");
+    expect($("ag-clash").hidden).toBe(false); // 09:40–10:10
+    set("ag-duration", "15", "change");
+    expect($("ag-clash").hidden).toBe(true);
+
+    // il computer passa a un'altra scheda: questo resta a Rossi
+    open = BIANCHI;
+    await tick();
+    expect($("who").textContent).toBe("Rossi Mario");
+    $<HTMLInputElement>("ag-reason").value = "Igiene";
+    $("ag-send").click();
+    await tick(10);
+    expect(sent.at(-1)).toEqual({
+      path: "/scheda", patient: "p1",
+      request: { op: "appointment", day: "2026-12-21", startMin: 580, durationMin: 15, reason: "Igiene" },
+    });
+    expect($("log").textContent).toMatch(/21\/12\/2026, ore 09:40 \(Rossi Mario\): fissato/);
+    expect($("who").textContent).toBe("Bianchi Anna");
+    expect($<HTMLInputElement>("ag-day").value).toBe("");
+  });
+
+  it("agenda disattivata sul computer: la sezione sparisce anche a telefono collegato", async () => {
+    $("tab-agenda").click();
+    agenda = false;
+    await tick();
+    expect([$("tab-agenda").hidden, $("agenda").hidden, $("files").hidden]).toEqual([true, true, false]);
   });
 });

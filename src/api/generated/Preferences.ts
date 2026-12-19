@@ -36,6 +36,11 @@ animations: boolean,
  */
 autoHideBar: boolean, 
 /**
+ * Agenda in uso (di serie sì). Se no, non compare da nessuna parte, telefono compreso; gli
+ * appuntamenti già scritti restano nell'archivio.
+ */
+agenda: boolean, 
+/**
  * Orario dello studio per l'agenda.
  */
 openingHours: OpeningHours, };

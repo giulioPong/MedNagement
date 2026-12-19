@@ -103,7 +103,7 @@ impl AppCore {
         Ok(self.with_db(|db| db.list_appointments(day))?.into_iter().map(Into::into).collect())
     }
 
-    fn check_appointment(f: &AppointmentFields) -> Res<()> {
+    pub(super) fn check_appointment(f: &AppointmentFields) -> Res<()> {
         check_len(f.label, crate::db::MAX_APPOINTMENT_LABEL_CHARS)?;
         check_len(f.reason, crate::db::MAX_REASON_CHARS)
     }

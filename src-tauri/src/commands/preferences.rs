@@ -97,13 +97,16 @@ pub struct Preferences {
     /// Barra in alto a scomparsa (di serie sì): sparisce scorrendo e torna con il mouse in cima.
     /// Se no, resta sempre visibile.
     pub auto_hide_bar: bool,
+    /// Agenda in uso (di serie sì). Se no, non compare da nessuna parte, telefono compreso; gli
+    /// appuntamenti già scritti restano nell'archivio.
+    pub agenda: bool,
     /// Orario dello studio per l'agenda.
     pub opening_hours: OpeningHours,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
-        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal, check_updates_on_start: true, theme: Theme::Light, studio_name: String::new(), patient_tab: PatientTab::Overview, lock_on_session_events: true, animations: true, auto_hide_bar: true, opening_hours: OpeningHours::default() }
+        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal, check_updates_on_start: true, theme: Theme::Light, studio_name: String::new(), patient_tab: PatientTab::Overview, lock_on_session_events: true, animations: true, auto_hide_bar: true, agenda: true, opening_hours: OpeningHours::default() }
     }
 }
 
@@ -175,6 +178,7 @@ impl AppCore {
             .map_err(|_| CommandError::new(ErrorCode::IoError, "Non è stato possibile salvare le preferenze."))?;
         self.keystore.set_idle_timeout(p.idle_timeout());
         self.lock_on_session.store(p.lock_on_session_events, Ordering::SeqCst);
+        self.phone.set_agenda(p.agenda); // un telefono già collegato la mostra o la nasconde subito
         Ok(p)
     }
 }

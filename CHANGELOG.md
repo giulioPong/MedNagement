@@ -25,7 +25,13 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 - **"La giornata"** nella pagina iniziale: chi è il prossimo e tra quanto, con le sue allergie, a che
   punto si è, gli impegni di oggi e quanti ce ne sono domani. Avvisa se un appuntamento passato è rimasto
   senza esito.
-- **Orario per l'agenda** nelle Impostazioni: apertura, chiusura e pausa.
+- **Agenda nelle Impostazioni**: orario dello studio (apertura, chiusura e pausa) e la scelta di
+  **disattivarla**. Chi non la usa non la vede più nel menu, nella pagina iniziale, nelle schede e sul
+  telefono. Gli appuntamenti già scritti restano e tornano riattivandola.
+- **Appuntamenti dal telefono**: nella sezione "Agenda" si fissa il prossimo appuntamento del paziente
+  aperto sul computer, vedendo gli orari già occupati di quel giorno.
+- **Scheda del paziente più leggibile**: prossimo appuntamento, ultima visita, numero di visite, denti
+  da trattare e allergie sono riquadri ben visibili sotto il nome, non più piccole scritte grigie.
 - **Calendario in tutti i campi data**: cliccando il campo si apre il mese, con gli elenchi di mese e
   anno per le date lontane. Si può sempre scrivere la data a mano.
 

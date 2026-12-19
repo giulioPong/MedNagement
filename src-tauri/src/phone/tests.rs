@@ -366,14 +366,16 @@ fn il_telefono_segue_la_scheda_aperta() {
         assert!(!r.text().contains("Rossi"), "in chiaro sulla rete");
         open_reply(&key, &r.body)
     };
-    assert_eq!(ask(), r#"{"patient":{"id":"paziente-1","name":"Rossi Mario"}}"#);
+    assert_eq!(ask(), r#"{"agenda":false,"patient":{"id":"paziente-1","name":"Rossi Mario"}}"#);
     t.bridge.set_target(target("paziente-2", "Bianchi Anna"));
-    assert_eq!(ask(), r#"{"patient":{"id":"paziente-2","name":"Bianchi Anna"}}"#);
+    assert_eq!(ask(), r#"{"agenda":false,"patient":{"id":"paziente-2","name":"Bianchi Anna"}}"#);
     t.bridge.rename_target(PAT, "Altro Nome"); // non è quella aperta
     t.bridge.rename_target("paziente-2", "Bianchi Anna Maria");
-    assert_eq!(ask(), r#"{"patient":{"id":"paziente-2","name":"Bianchi Anna Maria"}}"#);
+    assert_eq!(ask(), r#"{"agenda":false,"patient":{"id":"paziente-2","name":"Bianchi Anna Maria"}}"#);
     t.bridge.set_target(None);
-    assert_eq!(ask(), r#"{"patient":null}"#);
+    assert_eq!(ask(), r#"{"agenda":false,"patient":null}"#);
+    t.bridge.set_agenda(true);
+    assert_eq!(ask(), r#"{"agenda":true,"patient":null}"#);
     // si può finire nelle schede aperte durante il collegamento, non in altre
     assert!(t.bridge.was_opened(PAT) && t.bridge.was_opened("paziente-2"));
     assert!(!t.bridge.was_opened("paziente-3"));

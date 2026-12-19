@@ -16,7 +16,7 @@ import { TrashScreen } from "./screens/TrashScreen";
 import { PhoneProvider, usePhone } from "./session/PhoneContext";
 import { SessionProvider, useSession } from "./session/SessionContext";
 import { NO_FILTERS } from "./filters";
-import { useStudioName } from "./preferences";
+import { useAgendaOn, useStudioName } from "./preferences";
 import { confirmDiscard } from "./unsaved";
 
 // "stats" è la pagina iniziale (si apre dopo lo sblocco, e dal logo); "home" è la ricerca
@@ -63,6 +63,7 @@ function PhoneLinkControl() {
 function UnlockedApp() {
   const { lock, pendingRecoveryKey, confirmRecoveryKey } = useSession();
   const studioName = useStudioName();
+  const agendaOn = useAgendaOn();
   const [view, setView] = useState<View>({ kind: "stats" });
   const [query, setQuery] = useState(""); // resta tornando dalla scheda alla ricerca
   const [filters, setFilters] = useState(NO_FILTERS); // come la ricerca; spenti a ogni sblocco
@@ -155,7 +156,7 @@ function UnlockedApp() {
           }}
           onNew={() => navigate({ kind: "new" })}
           onOpenPatient={openPatient}
-          onAgenda={() => navigate({ kind: "agenda" })}
+          onAgenda={agendaOn ? () => navigate({ kind: "agenda" }) : undefined}
         />
       );
       break;
@@ -197,7 +198,7 @@ function UnlockedApp() {
             {studioName && <span className="brand-studio">{studioName}</span>}
           </button>
           <nav aria-label="Sezioni">
-            {SECTIONS.map((s) => (
+            {SECTIONS.filter((s) => agendaOn || s.id !== "agenda").map((s) => (
               <button
                 key={s.id}
                 type="button"

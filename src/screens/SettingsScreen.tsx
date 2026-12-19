@@ -7,7 +7,7 @@ import { DateField } from "../components/DateField";
 import { todayIso } from "../dates";
 import { useSession } from "../session/SessionContext";
 import { ExportLogsBlock, QuarantineBlock, SystemInfoBlock, VerifyArchiveBlock } from "./settings/AdvancedBlocks";
-import { HoursBlock } from "./settings/HoursBlock";
+import { AgendaBlock } from "./settings/AgendaBlock";
 import { PreferencesBlock, StudioBlock } from "./settings/SecurityBlocks";
 import { AuditStatusBlock, BackupStatusBlock } from "./settings/StatusBlocks";
 import { UninstallBlock } from "./settings/UninstallBlock";
@@ -245,7 +245,7 @@ function ImportBlock({ onImport }: { onImport: () => void }) {
 const SECTIONS: { id: string; label: string }[] = [
   { id: "backup-title", label: "Backup" },
   { id: "studio-title", label: "Studio" },
-  { id: "hours-title", label: "Orario per l'agenda" },
+  { id: "agenda-title", label: "Agenda" },
   { id: "pw-title", label: "Password" },
   { id: "rk-title", label: "Chiave di recupero" },
   { id: "prefs-title", label: "Blocco e aspetto" },
@@ -293,7 +293,7 @@ export function SettingsScreen({ onOpenPatient, onImport }: { onOpenPatient: (id
         <div className="settings-body">
           <BackupStatusBlock />
           <StudioBlock />
-          <HoursBlock />
+          <AgendaBlock />
           <ChangePassword />
           <RecoveryKey />
           <PreferencesBlock />

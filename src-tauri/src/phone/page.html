@@ -240,14 +240,14 @@
       }
       /* Safari su iPhone disegna le date a modo suo: larghezza minima propria (escono dallo
          schermo), testo centrato e, senza l'aspetto di sistema, casella vuota più bassa */
-      input[type="date"].field {
+      input:is([type="date"], [type="time"]).field {
         -webkit-appearance: none;
         appearance: none;
         min-width: 0;
         max-width: 100%;
         min-height: calc(1.45em + 1.6rem + 4px);
       }
-      input[type="date"].field::-webkit-date-and-time-value {
+      input:is([type="date"], [type="time"]).field::-webkit-date-and-time-value {
         margin: 0;
         text-align: left;
       }
@@ -348,6 +348,7 @@
           <button type="button" role="tab" id="tab-files" aria-controls="files" aria-selected="true">Foto e file</button>
           <button type="button" role="tab" id="tab-note" aria-controls="note" aria-selected="false">Nota</button>
           <button type="button" role="tab" id="tab-card" aria-controls="card" aria-selected="false">Scheda</button>
+          <button type="button" role="tab" id="tab-agenda" aria-controls="agenda" aria-selected="false" hidden>Agenda</button>
         </div>
 
         <section id="files" role="tabpanel" aria-labelledby="tab-files">
@@ -437,6 +438,28 @@
             <textarea class="field" id="a-notes" rows="4" maxlength="10000"></textarea>
             <button type="button" class="button primary" id="anamnesis-send">Salva l'anamnesi</button>
           </div>
+        </section>
+
+        <section id="agenda" class="form" role="tabpanel" aria-labelledby="tab-agenda" hidden>
+          <h2>Nuovo appuntamento</h2>
+          <label for="ag-day">Giorno</label>
+          <input class="field" id="ag-day" type="date" />
+          <p class="hint" id="ag-busy" aria-live="polite" hidden></p>
+          <label for="ag-time">Ora</label>
+          <input class="field" id="ag-time" type="time" />
+          <label for="ag-duration">Durata</label>
+          <select class="field" id="ag-duration">
+            <option value="15">15 minuti</option>
+            <option value="30" selected>30 minuti</option>
+            <option value="45">45 minuti</option>
+            <option value="60">1 ora</option>
+            <option value="90">1 ora e mezza</option>
+            <option value="120">2 ore</option>
+          </select>
+          <p class="banner" id="ag-clash" role="status" hidden>A quest'ora c'è già un altro appuntamento. Puoi fissarlo lo stesso.</p>
+          <label for="ag-reason">Motivo <span class="optional">(facoltativo)</span></label>
+          <input class="field" id="ag-reason" type="text" maxlength="200" autocomplete="off" />
+          <button type="button" class="button primary" id="ag-send">Fissa appuntamento</button>
         </section>
 
       </div>

@@ -64,14 +64,20 @@ export async function savePatientTab(tab: PatientTab) {
   }
 }
 
-/** Nome dello studio dalle preferenze ("" se non impostato), aggiornato quando cambia. */
-export function useStudioName(): string {
-  const [name, setName] = useState(current?.studioName ?? "");
+/** Un valore preso dalle preferenze, aggiornato quando cambiano. */
+function usePreference<T extends string | boolean>(read: (p: Preferences | null) => T): T {
+  const [value, setValue] = useState(() => read(current));
   useEffect(() => {
-    const update = () => setName(current?.studioName ?? "");
+    const update = () => setValue(read(current));
     update();
     window.addEventListener(CHANGED, update);
     return () => window.removeEventListener(CHANGED, update);
   }, []);
-  return name;
+  return value;
 }
+
+/** Nome dello studio ("" se non impostato). */
+export const useStudioName = () => usePreference((p) => p?.studioName ?? "");
+
+/** Agenda in uso: se no, non se ne mostra traccia in nessuna schermata. */
+export const useAgendaOn = () => usePreference((p) => p?.agenda ?? true);

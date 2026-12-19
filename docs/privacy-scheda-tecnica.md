@@ -98,12 +98,13 @@ Informazioni**.
   firma non corrisponde, vengono scartati.
 - **Dal telefono** (facoltativo): solo dopo aver premuto "Collega telefono", il programma
   accetta da un telefono sulla **rete locale** dello studio, senza internet, foto, documenti
-  fotografati e altri file, note di seduta per il diario clinico e correzioni a nome, recapiti e
-  anamnesi. Tutto viaggia cifrato, va solo nelle schede aperte sul computer durante il collegamento
+  fotografati e altri file, note di seduta per il diario clinico, correzioni a nome, recapiti e
+  anamnesi e appuntamenti nuovi. Tutto viaggia cifrato, va solo nelle schede aperte sul computer durante il collegamento
   ed è annotato nel registro degli accessi come arrivato dal telefono. Il collegamento resta attivo
   finché non lo si chiude dal computer o dal telefono, o finché l'archivio non si blocca. Il telefono
   riceve il nome del paziente della scheda aperta in quel momento e, solo se si apre la sezione per
-  correggerli, i suoi recapiti e la sua anamnesi; non vede altri dati né elenchi. Le copie rimaste sul
+  correggerli, i suoi recapiti e la sua anamnesi; per fissare un appuntamento, gli orari occupati del giorno
+  scelto, senza nomi; non vede altri dati né elenchi. Le copie rimaste sul
   telefono (galleria, scansioni, file scaricati, cronologia del browser) vanno cancellate. La
   **dettatura vocale** delle tastiere spesso passa da servizi di Apple o Google: per i dati
   sanitari è meglio scrivere, o usare la dettatura solo dove avviene sul telefono.

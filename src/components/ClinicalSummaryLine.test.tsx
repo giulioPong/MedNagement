@@ -1,9 +1,10 @@
-// Riga del colpo d'occhio: nella scheda, sotto il nome, le allergie e poi il numero di visite;
-// nell'elenco dei pazienti solo il numero di visite.
+// Colpo d'occhio sul paziente: riquadri nella scheda, etichette su una riga nell'elenco.
 
 import { render } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { api } from "../api/commands";
 import type { ClinicalSummary } from "../api/types";
+import { preferencesChanged } from "../preferences";
 import { ClinicalSummaryLine } from "./ClinicalSummaryLine";
 
 const base: ClinicalSummary = {
@@ -16,22 +17,33 @@ const base: ClinicalSummary = {
 };
 
 const texts = () => Array.from(document.querySelectorAll(".cs-item")).map((e) => e.textContent);
+/** Riquadri della scheda: "etichetta=valore". */
+const tiles = () => Array.from(document.querySelectorAll(".cs-item")).map((e) => Array.from(e.children, (x) => x.textContent).join("="));
+const booked = { ...base, visits: 2, nextAppointment: { day: "2026-12-21", startMin: 570 } };
 
 describe("ClinicalSummaryLine", () => {
-  it("nella scheda mostra le visite registrate, dopo le allergie", () => {
-    render(<ClinicalSummaryLine summary={{ ...base, allergies: "Penicillina", visits: 7 }} variant="record" />);
-    expect(texts()).toEqual(["Allergie: Penicillina", "7 visite"]);
+  afterEach(async () => preferencesChanged({ ...(await api.getPreferences()), agenda: true }));
+
+  it("nella scheda: allergie, prossimo appuntamento, ultima visita, numero di visite e denti", () => {
+    const s = { ...booked, allergies: "Penicillina", lastVisitDate: "2026-03-02", lastVisitReason: "Igiene", toTreat: [36] };
+    render(<ClinicalSummaryLine summary={s} variant="record" />);
+    expect(tiles()).toEqual([
+      "Allergie=Penicillina", "Prossimo appuntamento=lun 21 dic 2026, 09:30", "Ultima visita=2 mar 2026 · Igiene", "Visite=2", "Da trattare=36",
+    ]);
   });
 
-  it("usa il singolare e dice quando non ce ne sono", () => {
-    const { rerender } = render(<ClinicalSummaryLine summary={{ ...base, visits: 1 }} variant="record" />);
+  it("con l'agenda disattivata l'appuntamento non si vede", async () => {
+    preferencesChanged({ ...(await api.getPreferences()), agenda: false });
+    render(<ClinicalSummaryLine summary={booked} variant="record" />);
+    expect(tiles()).toEqual(["Visite=2"]);
+  });
+
+  it("nell'elenco le visite con il singolare giusto, senza allergie", () => {
+    const { rerender } = render(<ClinicalSummaryLine summary={{ ...base, allergies: "Penicillina", visits: 1 }} variant="list" />);
     expect(texts()).toEqual(["1 visita"]);
-    rerender(<ClinicalSummaryLine summary={base} variant="record" />);
+    rerender(<ClinicalSummaryLine summary={base} variant="list" />);
     expect(texts()).toEqual(["Nessuna visita"]);
-  });
-
-  it("nell'elenco non mostra le allergie ma le visite", () => {
-    render(<ClinicalSummaryLine summary={{ ...base, allergies: "Penicillina", visits: 3 }} variant="list" />);
-    expect(texts()).toEqual(["3 visite"]);
+    rerender(<ClinicalSummaryLine summary={booked} variant="list" />);
+    expect(texts()).toEqual(["2 visite", "Appuntamento 21 dic 2026, 09:30"]);
   });
 });

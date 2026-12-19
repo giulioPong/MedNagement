@@ -15,7 +15,7 @@ import { useFileDrop } from "../components/useFileDrop";
 import { ClinicalSummaryLine, toTreatOf } from "../components/ClinicalSummaryLine";
 import { todayIso } from "../dates";
 import { formatAge } from "../format";
-import { savedPatientTab, savePatientTab, useStudioName } from "../preferences";
+import { savedPatientTab, savePatientTab, useAgendaOn, useStudioName } from "../preferences";
 import { PrintMenu } from "../components/PrintMenu";
 import { confirmDiscard, hasUnsavedChanges } from "../unsaved";
 import { usePhone, usePhoneArrivals } from "../session/PhoneContext";
@@ -44,6 +44,7 @@ export function PatientScreen(props: {
   onEdit: (p: Patient) => void;
 }) {
   const studio = useStudioName();
+  const agendaOn = useAgendaOn();
   const p = usePatientActions(props.id, { studio, onDeleted: props.onBack });
   const { patient, docs, feedback, setFeedback, isPending } = p;
   const [filter, setFilter] = useState<DocFilter>("Tutti");
@@ -162,9 +163,11 @@ export function PatientScreen(props: {
         </div>
         {!patient.inTrash && (
           <div className="patient-actions">
-            <button type="button" className="button" onClick={() => setAppointment(true)}>
-              Fissa appuntamento
-            </button>
+            {agendaOn && (
+              <button type="button" className="button" onClick={() => setAppointment(true)}>
+                Fissa appuntamento
+              </button>
+            )}
             <button type="button" className="button" onClick={() => props.onEdit(patient)}>
               Modifica dati
             </button>

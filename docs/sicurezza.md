@@ -68,12 +68,12 @@ della sua scheda; quelli senza scheda non hanno un identificativo a cui riferirs
   aggiornamento con firma non valida viene scartato.
 - **Log diagnostici** con soli nomi dei comandi, codici d'errore e durate.
 
-### Dal telefono: foto, file, note, dati e anamnesi
+### Dal telefono: foto, file, note, dati, anamnesi e appuntamenti
 
 L'unica porta aperta sulla rete locale, e solo su richiesta: "Collega telefono", in
 alto (`src-tauri/src/phone/`). Il telefono è nelle mani del dentista: serve a scattare
-foto, inviare file, scrivere una nota di seduta e correggere nome, recapiti e anamnesi con il
-paziente davanti.
+foto, inviare file, scrivere una nota di seduta, correggere nome, recapiti e anamnesi con il
+paziente davanti e fissargli un appuntamento.
 
 - **Acceso solo mentre serve**: il server ascolta sull'indirizzo della rete dello studio (mai su
   VPN o indirizzi pubblici), su una porta scelta dal sistema, e si spegne con
@@ -93,11 +93,13 @@ paziente davanti.
   JPEG (controllato dal contenuto); gli altri file entrano come sono, fino a 50 MB, come quelli
   importati dal computer: il programma li mostra o li esporta, non li apre mai con altri programmi.
 - **Cosa vede il telefono**: il nome del paziente della scheda aperta e, solo aprendo la sezione
-  "Scheda", nome, recapiti e anamnesi di quel paziente, per correggerli. Mai elenchi, documenti,
+  "Scheda", nome, recapiti e anamnesi di quel paziente, per correggerli. Nella sezione
+  "Agenda", gli orari occupati del giorno scelto: solo inizio e fine, mai di chi sono né il motivo. Mai elenchi, documenti,
   diario, odontogramma o schede non aperte sul computer. Data di nascita, codice fiscale e tutore si cambiano solo dal
   computer: il telefono non li riceve e non li può toccare.
 - **Cosa scrive il telefono**: una nota nel diario clinico (data, motivo, testo, richiamo), nome e
-  recapiti, l'anamnesi. Con gli stessi controlli dei moduli del computer; le richieste con campi in
+  recapiti, l'anamnesi, un appuntamento nuovo per quel paziente (non può spostare né eliminare quelli che
+  ci sono). Con l'agenda disattivata nelle Impostazioni il computer rifiuta queste richieste. Con gli stessi controlli dei moduli del computer; le richieste con campi in
   più o tipi sconosciuti vengono rifiutate.
 - **Registro degli accessi**: ogni scrittura dal telefono e l'apertura della sezione "Scheda" sono
   registrate come quelle fatte al computer, con in più `from_phone=1`.
