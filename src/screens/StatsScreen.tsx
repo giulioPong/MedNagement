@@ -208,7 +208,7 @@ function SpaceCard({ s }: { s: StatsReport }) {
 
 /**
  * Pagina iniziale del programma: saluto, azioni più usate, il colpo d'occhio sul mese, i
- * richiami da fare e l'andamento degli ultimi 12 mesi. Solo conteggi, calcolati in locale:
+ * richiami da fare, la giornata e l'andamento degli ultimi 12 mesi. Tutto calcolato in locale:
  * nulla esce dallo studio.
  */
 export function StatsScreen(props: { onSearch?: () => void; onNew?: () => void; onOpenPatient?: (id: string) => void; onAgenda?: () => void }) {
