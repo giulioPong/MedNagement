@@ -1174,7 +1174,9 @@ input.search {
   color: var(--inchiostro-tenue);
 }
 
+/* sempre sotto il nome: di fianco finirebbero solo nelle schede con poche informazioni */
 .patient-actions {
+  flex-basis: 100%;
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
