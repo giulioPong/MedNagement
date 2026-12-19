@@ -4,7 +4,7 @@ import { formatAge } from "../format";
 import { CopyValue } from "./CopyValue";
 
 const STATUSES = Object.keys(STATUS_LABELS) as AppointmentStatus[];
-const SHIFTS = [15, 30];
+const SHIFTS = [-30, -15, 15, 30];
 
 /** Tutto su un appuntamento e cosa farne. */
 export function AppointmentDetails(props: {
@@ -74,33 +74,33 @@ export function AppointmentDetails(props: {
         </div>
       </div>
 
-      {a.status === "fissato" &&
-        [-1, 1].map((sign) => {
-          const label = sign < 0 ? "Anticipa di" : "Posticipa di";
-          return (
-            <div key={sign} className="appt-group" role="group" aria-label={label}>
-              <span className="appt-label" aria-hidden="true">
-                {label}
-              </span>
-              <div className="appt-options">
-                {SHIFTS.map((m) => {
-                  const start = a.startMin + sign * m;
-                  return (
-                    <button
-                      key={m}
-                      type="button"
-                      className="button small"
-                      disabled={props.busy || start < 0 || start + a.durationMin > 24 * 60}
-                      onClick={() => props.onShift(sign * m)}
-                    >
-                      {m} min
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })}
+      {a.status === "fissato" && (
+        <div className="appt-group" role="group" aria-label="Sposta">
+          <span className="appt-label" aria-hidden="true">
+            Sposta (min)
+          </span>
+          <div className="appt-options shifts">
+            {SHIFTS.map((m) => {
+              const start = a.startMin + m;
+              const label = `${m < 0 ? "Anticipa" : "Posticipa"} di ${Math.abs(m)} minuti`;
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  className="button small"
+                  aria-label={label}
+                  title={label}
+                  disabled={props.busy || start < 0 || start + a.durationMin > 24 * 60}
+                  onClick={() => props.onShift(m)}
+                >
+                  {m < 0 ? "−" : "+"}
+                  {Math.abs(m)}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <div className="appt-foot">
         <button type="button" className="button small" onClick={props.onEdit} disabled={props.busy}>

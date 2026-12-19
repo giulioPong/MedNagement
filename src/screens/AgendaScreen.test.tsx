@@ -70,10 +70,10 @@ describe("Agenda", () => {
     const user = userEvent.setup();
     render(<AgendaScreen onOpenPatient={() => {}} />);
     await user.click(await event(/15:00–15:30 · Fornitore/));
-    await user.click(within(chosen().getByRole("group", { name: "Posticipa di" })).getByRole("button", { name: "15 min" }));
+    await user.click(chosen().getByRole("button", { name: "Posticipa di 15 minuti" }));
     expect(await screen.findByText("Fornitore spostato alle 15:15. Ora si sovrappone a 15:30 Romano Francesca.")).toBeTruthy();
     expect(chosen().getByText("Si sovrappone a 15:30 Romano Francesca")).toBeTruthy();
-    await user.click(within(chosen().getByRole("group", { name: "Anticipa di" })).getByRole("button", { name: "30 min" }));
+    await user.click(chosen().getByRole("button", { name: "Anticipa di 30 minuti" }));
     expect(await screen.findByText("Fornitore spostato alle 14:45.")).toBeTruthy();
 
     await user.click(chosen().getByRole("button", { name: "Elimina" }));
@@ -128,7 +128,7 @@ describe("Agenda", () => {
     await user.click(await screen.findByRole("button", { name: `${formatDay(tuesday)}, 15:00–16:40 · Corso` }));
     const panel = screen.getByRole("dialog");
     expect(document.activeElement?.textContent).toBe("Chiudi");
-    await user.click(within(within(panel).getByRole("group", { name: "Posticipa di" })).getByRole("button", { name: "30 min" }));
+    await user.click(within(panel).getByRole("button", { name: "Posticipa di 30 minuti" }));
     expect(await within(panel).findByText(/15:30–17:10/)).toBeTruthy();
 
     // modificandolo si ritrova la durata scritta a mano

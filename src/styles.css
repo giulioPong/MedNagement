@@ -4846,6 +4846,10 @@ input.recovery-input {
   gap: 0.4rem;
 }
 
+.appt-options.shifts {
+  grid-template-columns: repeat(4, 1fr);
+}
+
 .appt-options .button {
   padding-inline: 0.4rem;
 }
