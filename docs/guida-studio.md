@@ -67,7 +67,7 @@ dei pazienti va su internet.
   scheda di un paziente c'è "Fissa appuntamento".
   - Se la durata che serve non è nell'elenco, scegli "Personalizzata" e scrivi i minuti.
   - Cliccando un appuntamento vedi allergie e telefono, e puoi aprire la scheda, modificarlo o
-    eliminarlo. A destra si cambia lo stato e lo si sposta di 15 o 30 minuti (solo lui, non gli altri).
+    eliminarlo. A destra si cambia lo stato e lo si anticipa o posticipa di 15 o 30 minuti (solo lui, non gli altri).
   - Se il paziente disdice scegli **Annullato**, se non viene **Assente**: lo spazio torna libero e, se
     aveva un richiamo, ricompare tra quelli da fare. **Elimina** cancella del tutto: usalo per gli errori
     e per i nomi senza scheda che non servono più.

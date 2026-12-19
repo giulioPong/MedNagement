@@ -47,6 +47,8 @@ describe("Agenda", () => {
     await user.click(await screen.findByRole("button", { name: "Sposta Fornitore di 15 minuti più tardi" }));
     expect(await screen.findByText("Fornitore spostato alle 15:15. Ora si sovrappone a 15:30 Romano Francesca.")).toBeTruthy();
     expect(within(row(/Romano/)).getByText(/Si sovrappone a 15:15 Fornitore/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Sposta Fornitore di 30 minuti prima" }));
+    expect(await screen.findByText("Fornitore spostato alle 14:45.")).toBeTruthy();
 
     await user.click(within(row(/Fornitore/)).getByRole("button", { expanded: false }));
     await user.click(screen.getByRole("button", { name: "Elimina" }));
@@ -99,7 +101,7 @@ describe("Agenda", () => {
     await user.click(await screen.findByRole("button", { name: `${formatDay(tuesday)}, 15:00–16:40 · Corso` }));
     const panel = screen.getByRole("dialog");
     expect(document.activeElement?.textContent).toBe("Chiudi");
-    await user.click(within(panel).getByRole("button", { name: /^Sposta Corso di 30/ }));
+    await user.click(within(panel).getByRole("button", { name: "Sposta Corso di 30 minuti più tardi" }));
     expect(await within(panel).findByText("15:30")).toBeTruthy();
 
     // modificandolo si ritrova la durata scritta a mano

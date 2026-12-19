@@ -15,6 +15,8 @@ import { ErrorCallout } from "../components/ErrorCallout";
 import { todayIso } from "../dates";
 import { formatAge, plural } from "../format";
 
+/** Spostamenti rapidi, in minuti. */
+const SHIFTS = [-30, -15, 15, 30];
 const STATUSES = Object.keys(STATUS_LABELS) as AppointmentStatus[];
 
 type AgendaView = "day" | "week";
@@ -43,7 +45,7 @@ function AppointmentPanel(props: { day: string; error: string | null; onClose: (
   useEffect(() => {
     const d = ref.current;
     if (d && !d.open) d.showModal();
-    closeRef.current?.focus(); // non su "+15 min", che un Invio distratto premerebbe
+    closeRef.current?.focus(); // non su uno spostamento, che un Invio distratto premerebbe
     return () => d?.close();
   }, []);
   return (
@@ -113,19 +115,28 @@ function Row(props: {
         )}
         <div className="agenda-actions">
           {a.status === "fissato" &&
-            [15, 30].map((m) => (
-              <button
-                key={m}
-                type="button"
-                className="button small"
-                aria-label={`Sposta ${a.name} di ${m} minuti più tardi`}
-                title={`Sposta di ${m} minuti più tardi`}
-                disabled={props.busy}
-                onClick={() => props.onShift(m)}
-              >
-                +{m} min
-              </button>
-            ))}
+            SHIFTS.map((m) => {
+              const how = `di ${Math.abs(m)} minuti ${m < 0 ? "prima" : "più tardi"}`;
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  className="button small agenda-shift"
+                  aria-label={`Sposta ${a.name} ${how}`}
+                  title={`Sposta ${how}`}
+                  disabled={props.busy || a.startMin + m < 0 || a.startMin + m + a.durationMin > 24 * 60}
+                  onClick={() => props.onShift(m)}
+                >
+                  {m < 0 ? "−" : "+"}
+                  {Math.abs(m)}
+                </button>
+              );
+            })}
+          {a.status === "fissato" && (
+            <span className="agenda-reason" aria-hidden="true">
+              min
+            </span>
+          )}
           <select
             className="agenda-status"
             aria-label={`Stato dell'appuntamento di ${a.name}`}

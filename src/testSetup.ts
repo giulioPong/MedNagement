@@ -51,3 +51,8 @@ URL.revokeObjectURL = () => {};
 if (!Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = () => {};
 }
+
+// jsdom nasconde `[popover]` ma non sa aprirlo
+HTMLElement.prototype.showPopover ??= function (this: HTMLElement) {
+  this.style.display = "block";
+};

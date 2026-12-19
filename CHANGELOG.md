@@ -17,12 +17,14 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
     nella scheda del paziente.
   - Quattro stati: Fissato, Completato, Annullato, Assente. Annullati e assenti restano in vista,
     sbiaditi, e il loro spazio torna libero.
-  - +15 e +30 minuti spostano solo quell'appuntamento. Se due si sovrappongono lo dice, senza bloccare.
+  - −30, −15, +15 e +30 minuti anticipano o posticipano solo quell'appuntamento. Se due si sovrappongono lo dice, senza bloccare.
   - Cliccando un appuntamento: allergie, telefono e "Apri scheda".
 - **Richiami e agenda insieme**: chi ha un appuntamento fissato non compare tra i richiami da fare. Se
   viene annullato, il paziente non si presenta o il giorno passa senza esito, ci torna da solo.
 - **Riga "Oggi"** nella pagina iniziale: quanti appuntamenti e il prossimo.
 - **Orario per l'agenda** nelle Impostazioni: apertura, chiusura e pausa.
+- **Calendario in tutti i campi data**: cliccando il campo si apre il mese, con gli elenchi di mese e
+  anno per le date lontane. Si può sempre scrivere la data a mano.
 
 **Correzioni**
 - Cambiare il nome dello studio e subito dopo testo, sfondo o blocco automatico non rimette più il nome
