@@ -5090,7 +5090,7 @@ input.recovery-input {
   border-bottom-color: var(--riga);
 }
 
-.cal-slot:nth-last-of-type(1 of .cal-slot) {
+.cal-slot:nth-last-child(1 of .cal-slot) {
   border-bottom-color: transparent;
 }
 
