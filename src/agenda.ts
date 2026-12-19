@@ -21,6 +21,11 @@ export function formatTime(min: number): string {
   return `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
 }
 
+/** `09:30–10:15`. */
+export function formatRange(a: { startMin: number; durationMin: number }): string {
+  return `${formatTime(a.startMin)}–${formatTime(a.startMin + a.durationMin)}`;
+}
+
 /** `90` → `1 h 30 min`. */
 export function formatDuration(min: number): string {
   const h = Math.floor(min / 60);
@@ -75,21 +80,6 @@ export function freeSlots(list: Appointment[], h: OpeningHours, from = 0): { sta
     if (close - cursor >= MIN_FREE) out.push({ start: cursor, end: close });
   }
   return out;
-}
-
-export type DayRow =
-  | { kind: "appointment"; start: number; appointment: Appointment }
-  | { kind: "free"; start: number; end: number }
-  | { kind: "break"; start: number; end: number };
-
-/** Righe della giornata in ordine di orario: appuntamenti, spazi liberi e pausa. */
-export function dayRows(list: Appointment[], h: OpeningHours, from: number): DayRow[] {
-  const rows: DayRow[] = [
-    ...list.map((appointment): DayRow => ({ kind: "appointment", start: appointment.startMin, appointment })),
-    ...freeSlots(list, h, from).map((s): DayRow => ({ kind: "free", ...s })),
-  ];
-  if (h.breakStart !== null && h.breakEnd !== null) rows.push({ kind: "break", start: h.breakStart, end: h.breakEnd });
-  return rows.sort((a, b) => a.start - b.start); // stabile: a parità prima gli appuntamenti
 }
 
 /** Da che ora proporre spazi liberi: tutto il giorno se è futuro, dal prossimo quarto d'ora se è oggi. */

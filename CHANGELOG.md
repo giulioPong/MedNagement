@@ -7,21 +7,22 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 ## Prossima versione
 
 **Nuove funzioni**
-- **Agenda**, prima voce del menu in alto. Vista **Giorno**: solo gli appuntamenti in ordine di orario e, tra
-  l'uno e l'altro, gli spazi liberi. Un clic su uno spazio libero fissa lì un appuntamento.
-  - Vista **Settimana**: un calendario a colonne, dal lunedì alla domenica, con l'altezza secondo la
-    durata. Un clic su una casella vuota fissa, su un appuntamento lo apre, sul giorno passa alla vista
-    Giorno. Il programma ricorda l'ultima vista usata.
-  - Durata a scelta dall'elenco o personalizzata, in minuti.
+- **Agenda**, prima voce del menu in alto: un calendario a colonne, a **Giorno** o a **Settimana**, con
+  l'altezza secondo la durata. Il programma ricorda l'ultima vista usata.
+  - Un clic su uno spazio vuoto fissa un appuntamento a quell'ora. Un clic su un appuntamento mostra
+    allergie, telefono, stato, "Apri scheda" e i pulsanti per anticiparlo o posticiparlo di 15 o 30
+    minuti. Nel Giorno tutto questo sta accanto al calendario, con l'elenco degli spazi liberi.
   - Per un paziente con scheda o senza ("Mario, tel. 333…", "Fornitore"). "Fissa appuntamento" c'è anche
     nella scheda del paziente.
+  - Durata a scelta dall'elenco o personalizzata, in minuti.
   - Quattro stati: Fissato, Completato, Annullato, Assente. Annullati e assenti restano in vista,
     sbiaditi, e il loro spazio torna libero.
-  - −30, −15, +15 e +30 minuti anticipano o posticipano solo quell'appuntamento. Se due si sovrappongono lo dice, senza bloccare.
-  - Cliccando un appuntamento: allergie, telefono e "Apri scheda".
+  - Se due appuntamenti si sovrappongono lo dice e li mette affiancati, senza bloccare.
 - **Richiami e agenda insieme**: chi ha un appuntamento fissato non compare tra i richiami da fare. Se
   viene annullato, il paziente non si presenta o il giorno passa senza esito, ci torna da solo.
-- **Riga "Oggi"** nella pagina iniziale: quanti appuntamenti e il prossimo.
+- **"La giornata"** nella pagina iniziale: chi è il prossimo e tra quanto, con le sue allergie, a che
+  punto si è, gli impegni di oggi e quanti ce ne sono domani. Avvisa se un appuntamento passato è rimasto
+  senza esito.
 - **Orario per l'agenda** nelle Impostazioni: apertura, chiusura e pausa.
 - **Calendario in tutti i campi data**: cliccando il campo si apre il mese, con gli elenchi di mese e
   anno per le date lontane. Si può sempre scrivere la data a mano.

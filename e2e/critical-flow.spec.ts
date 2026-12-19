@@ -141,8 +141,12 @@ test("agenda: dalla scheda all'appuntamento, fino alla pagina iniziale", async (
   await expect(page.locator(".cs-item", { hasText: "Appuntamento" })).toBeVisible();
 
   await page.getByRole("button", { name: /^MedNagement/ }).click();
-  await expect(page.getByRole("button", { name: /^De Luca/ })).toHaveCount(0);
-  await page.getByRole("button", { name: /^Oggi: 4 appuntamenti/ }).click();
-  await expect(page.locator(".agenda-row", { has: page.locator(".agenda-name", { hasText: "De Luca" }) })).toContainText("Si sovrappone a 15:30 Romano");
+  await expect(page.locator(".recall", { hasText: "De Luca" })).toHaveCount(0);
+  const today = page.getByRole("region", { name: "La giornata" });
+  await expect(today.getByText("4 appuntamenti")).toBeVisible();
+  await expect(today.getByRole("button", { name: /De Luca/ })).toBeVisible();
+  await today.getByRole("button", { name: "Apri agenda" }).click();
+  await page.getByRole("button", { name: /15:30–16:00 · De Luca/ }).click();
+  await expect(page.getByRole("region", { name: "Appuntamento scelto" })).toContainText("Si sovrappone a 15:30 Romano");
   expect(box.unexpected).toEqual([]);
 });

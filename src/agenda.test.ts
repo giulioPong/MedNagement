@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, dayRows, formatDuration, formatTime, formatWeek, freeFrom, freeSlots, isOpen, layoutDay, overlapsOf, parseTime, weekOf, weekSpan } from "./agenda";
+import { addDays, formatDuration, formatTime, formatWeek, freeFrom, freeSlots, isOpen, layoutDay, overlapsOf, parseTime, weekOf, weekSpan } from "./agenda";
 import type { Appointment, AppointmentStatus } from "./api/types";
 
 const HOURS = { open: 540, close: 1140, breakStart: 780, breakEnd: 840 };
@@ -31,10 +31,6 @@ describe("agenda", () => {
     expect(freeFrom("2026-12-21", "2026-12-21", now)).toBe(615);
     expect(freeFrom("2026-12-22", "2026-12-21", now)).toBe(0);
     expect(slots([], freeFrom("2026-12-20", "2026-12-21", now))).toEqual([]);
-  });
-
-  it("righe in ordine, a parità prima l'appuntamento annullato e poi il suo spazio", () => {
-    expect(dayRows([appt(540, 240, "annullato")], HOURS, 0).map((r) => r.kind)).toEqual(["appointment", "free", "break", "free"]);
   });
 
   it("sovrapposizioni: chi confina non conta, sé stesso nemmeno", () => {

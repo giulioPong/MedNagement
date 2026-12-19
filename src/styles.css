@@ -2126,7 +2126,7 @@ dialog.import-running[open] {
 /* ───── pagina iniziale (statistiche) ───── */
 
 .content:has(.dashboard),
-.content:has(.agenda-wide) {
+.content:has(.agenda) {
   width: min(100%, 78rem);
 }
 
@@ -4652,176 +4652,92 @@ input.recovery-input {
 .agenda-nav {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 0.6rem;
+  align-items: center;
+  gap: 0.5rem;
   margin-bottom: 1.25rem;
 }
 
+/* il campo dice già che è una data: l'etichetta resta per i lettori di schermo */
 .agenda-nav .field {
-  width: 10rem;
-  margin: 0 0 0 auto;
+  width: 11rem;
+  margin: 0;
+}
+
+.agenda-nav .field > label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
 }
 
 .agenda-nav .date-text {
   min-height: 48px;
 }
 
-.agenda-count {
-  margin: 0 0 0.6rem;
-  color: var(--inchiostro-tenue);
+.agenda-step {
+  width: 48px;
+  padding-inline: 0;
+  font-size: 1.5rem;
+  line-height: 1;
 }
 
-.agenda-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.agenda-row {
-  border: 1px solid var(--linea);
-  border-left: 5px solid var(--sala);
-  border-radius: var(--raggio-piccolo);
-  background: var(--superficie);
-}
-
-.agenda-row.completato {
-  border-left-color: var(--status-safe-text);
-}
-
-/* annullati e assenti restano leggibili ma in secondo piano: il loro spazio è libero */
-.agenda-row.annullato,
-.agenda-row.assente {
-  border-left-color: var(--linea);
-  border-style: dashed;
-  background: none;
-}
-
-.agenda-row.annullato .agenda-main,
-.agenda-row.assente .agenda-main {
-  color: var(--inchiostro-tenue);
-}
-
-.agenda-row.annullato .agenda-name,
-.agenda-row.assente .agenda-name {
-  text-decoration: line-through;
-}
-
-.agenda-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 0.75rem;
-  padding-right: 0.75rem;
-}
-
-.agenda-main {
-  display: flex;
-  flex: 1 1 22rem;
-  align-items: baseline;
-  gap: 1rem;
-  min-width: 0;
-  min-height: 60px;
-  padding: 0.7rem 1rem;
-  border: 0;
-  background: none;
-  text-align: left;
-  cursor: pointer;
-}
-
-.agenda-main:hover .agenda-name {
-  color: var(--sala);
-}
-
-.agenda-time {
-  flex: none;
-  width: 9.5rem;
-  font-size: 1.1rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.agenda-duration {
-  font-size: 0.95rem;
+.agenda-count,
+.appt-soft,
+.today-soft {
   font-weight: 400;
   color: var(--inchiostro-tenue);
 }
 
-.agenda-who {
+/* giorno: il calendario e, accanto, l'appuntamento scelto */
+.agenda-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 21rem;
+  gap: 1rem;
+  align-items: start;
+}
+
+.agenda-side {
   display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 0.75rem;
-  min-width: 0;
-  overflow-wrap: anywhere;
+  flex-direction: column;
+  gap: 1rem;
 }
 
-.agenda-name {
-  font-size: 1.1rem;
-  font-weight: 700;
+.agenda-side .panel {
+  margin: 0;
+  padding: 1.1rem 1.25rem;
 }
 
-.agenda-reason {
-  color: var(--inchiostro-tenue);
+.agenda-side .panel > h2 {
+  margin-bottom: 0.5rem;
+  font-size: 1.15rem;
 }
 
-.agenda-clash {
-  flex-basis: 100%;
-  font-size: 0.95rem;
-  font-weight: 700;
-  color: var(--avviso);
-}
-
-.agenda-actions {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  margin-left: auto;
-  padding-block: 0.5rem;
-}
-
-.agenda-shift {
-  min-width: 3rem;
-  padding-inline: 0.4rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.agenda-status {
-  width: 10rem;
-  min-height: 40px;
-  padding-block: 0.3rem;
-}
-
-.agenda-details {
-  padding: 0.75rem 1rem 1rem;
-  border-top: 1px solid var(--linea);
-}
-
-.agenda-facts {
-  margin: 0 0 0.75rem;
+.agenda-side .panel > p {
+  margin: 0;
 }
 
 .agenda-free {
+  margin: 0 -0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.agenda-free button {
   display: flex;
   align-items: center;
   justify-content: space-between;
   width: 100%;
   min-height: 44px;
-  padding: 0.3rem 1rem;
-  border: 1px dashed var(--linea);
+  padding: 0.3rem 0.5rem;
+  border: 0;
   border-radius: var(--raggio-piccolo);
   background: none;
-  color: var(--inchiostro-tenue);
-  text-align: left;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
 
-.agenda-free:hover {
-  border-color: var(--sala);
+.agenda-free button:hover {
   background: var(--sala-velo);
 }
 
@@ -4830,10 +4746,96 @@ input.recovery-input {
   color: var(--sala);
 }
 
-.agenda-break {
-  padding: 0.2rem 1rem;
+.appt > p {
+  margin: 0 0 0.75rem;
+}
+
+.appt .appt-time {
+  margin-bottom: 0.2rem;
+  font-size: 1.1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.appt .appt-name {
+  margin-bottom: 0.2rem;
+  font-size: 1.4rem;
+  overflow-wrap: anywhere;
+}
+
+.appt .appt-reason {
+  font-size: 1.1rem;
+}
+
+.appt-group {
+  display: grid;
+  grid-template-columns: 6.5rem 1fr;
+  gap: 0.5rem;
+  align-items: start;
+  margin-top: 1rem;
+}
+
+.appt-label {
+  padding-top: 0.5rem;
   font-size: 0.95rem;
   color: var(--inchiostro-tenue);
+}
+
+.appt-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+}
+
+.appt-options .button {
+  padding-inline: 0.4rem;
+}
+
+.appt-status[aria-pressed="true"] {
+  border-color: var(--sala);
+  background: var(--sala-velo);
+  color: var(--sala);
+}
+
+.appt-status.completato[aria-pressed="true"] {
+  border-color: var(--status-safe-text);
+  background: var(--status-safe-bg);
+  color: var(--status-safe-text);
+}
+
+.appt-status.annullato[aria-pressed="true"],
+.appt-status.assente[aria-pressed="true"] {
+  border-color: var(--inchiostro-tenue);
+  background: var(--carta);
+  color: var(--inchiostro);
+}
+
+.appt-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--linea);
+}
+
+.status-tag {
+  flex: none;
+  padding: 0 0.5rem;
+  border-radius: 999px;
+  background: var(--carta);
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--inchiostro-tenue);
+}
+
+.status-tag.completato {
+  background: var(--status-safe-bg);
+  color: var(--status-safe-text);
+}
+
+.status-tag.allergy {
+  background: var(--status-danger-bg);
+  color: var(--status-danger-text);
 }
 
 .appointment-when {
@@ -4895,23 +4897,23 @@ input.recovery-input {
   color: var(--sala);
 }
 
-/* settimana: scorre dentro il suo riquadro, così i giorni restano in vista */
-.week {
-  --ora: 4.5rem;
-  max-height: max(26rem, calc(100vh - 6rem));
+/* giorno e settimana: scorre dentro il suo riquadro, così i giorni restano in vista */
+.cal {
+  --ora: 5.25rem;
+  max-height: max(26rem, calc(100vh - 25rem)); /* sta tutta sotto l'intestazione, senza scorrere la pagina */
   overflow: auto;
   border: 1px solid var(--linea);
   border-radius: var(--raggio-piccolo);
   background: var(--superficie);
 }
 
-.week-grid {
+.cal-grid {
   display: grid;
-  grid-template-columns: 3.75rem repeat(7, minmax(5.5rem, 1fr));
+  grid-template-columns: 3.75rem repeat(var(--giorni), minmax(5.5rem, 1fr));
 }
 
-.week-corner,
-.week-day {
+.cal-corner,
+.cal-day {
   position: sticky;
   top: 0;
   z-index: 3;
@@ -4920,12 +4922,12 @@ input.recovery-input {
   background: var(--superficie);
 }
 
-.week-corner {
+.cal-corner {
   left: 0;
   z-index: 4;
 }
 
-.week-day {
+.cal-day {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -4935,13 +4937,13 @@ input.recovery-input {
   cursor: pointer;
 }
 
-.week-day-name {
+.cal-day-name {
   font-size: 0.95rem;
   color: var(--inchiostro-tenue);
   text-transform: capitalize;
 }
 
-.week-day-number {
+.cal-day-number {
   min-width: 2.2rem;
   border-radius: 999px;
   font-size: 1.25rem;
@@ -4949,23 +4951,23 @@ input.recovery-input {
   line-height: 2.2rem;
 }
 
-.week-day:hover .week-day-number {
+.cal-day:hover .cal-day-number {
   background: var(--sala-velo);
 }
 
-.week-day.today .week-day-number {
+.cal-day.today .cal-day-number {
   background: var(--accent-solid);
   color: #fff;
 }
 
-.week-hours {
+.cal-hours {
   position: sticky;
   left: 0;
   z-index: 2;
   background: var(--superficie);
 }
 
-.week-hours span {
+.cal-hours span {
   position: absolute;
   right: 0.5rem;
   transform: translateY(-50%);
@@ -4974,12 +4976,16 @@ input.recovery-input {
   color: var(--inchiostro-tenue);
 }
 
-.week-column {
+.cal-hours .first {
+  transform: translateY(0.2rem);
+}
+
+.cal-column {
   position: relative;
   border-left: 1px solid var(--linea);
 }
 
-.week-slot {
+.cal-slot {
   display: block;
   width: 100%;
   height: calc(var(--ora) / 2);
@@ -4990,24 +4996,24 @@ input.recovery-input {
   cursor: pointer;
 }
 
-.week-slot:nth-of-type(even) {
+.cal-slot:nth-of-type(even) {
   border-bottom-color: var(--linea);
 }
 
-.week-slot.closed {
+.cal-slot.closed {
   background: var(--carta);
 }
 
-.week-slot:hover {
+.cal-slot:hover {
   background: var(--sala-velo);
 }
 
-.week-event {
+.cal-event {
   position: absolute;
   display: flex;
   flex-direction: column;
   min-height: calc(var(--ora) / 4);
-  padding: 0.1rem 0.35rem;
+  padding: 0.25rem 0.35rem;
   overflow: hidden;
   border: 1px solid var(--superficie);
   border-left: 4px solid var(--sala);
@@ -5019,7 +5025,7 @@ input.recovery-input {
   cursor: pointer;
 }
 
-.week-event > span {
+.cal-event > span {
   flex: none;
   max-width: 100%;
   overflow: hidden;
@@ -5027,50 +5033,50 @@ input.recovery-input {
   white-space: nowrap;
 }
 
-.week-event:hover,
-.week-event:focus-visible {
+.cal-event:hover,
+.cal-event:focus-visible {
   z-index: 1;
   border-color: var(--sala);
 }
 
-.week-event.short {
+.cal-event.short {
   flex-direction: row;
   gap: 0.35rem;
   padding-block: 0;
   font-size: 0.8rem;
 }
 
-.week-event.short .week-event-name {
+.cal-event.short .cal-event-name {
   flex: 0 1 auto;
 }
 
-.week-event.short .week-event-reason {
+.cal-event.short .cal-event-reason {
   display: none; /* resta nel suggerimento e nella finestra */
 }
 
-.week-event-name {
+.cal-event-name {
   font-weight: 700;
 }
 
-.week-event.completato {
+.cal-event.completato {
   border-left-color: var(--status-safe-text);
   background: linear-gradient(var(--status-safe-bg), var(--status-safe-bg)) var(--superficie);
 }
 
-.week-event.annullato,
-.week-event.assente {
+.cal-event.annullato,
+.cal-event.assente {
   border: 1px dashed var(--linea);
   border-left-width: 4px;
   background: var(--superficie);
   color: var(--inchiostro-tenue);
 }
 
-.week-event.annullato .week-event-name,
-.week-event.assente .week-event-name {
+.cal-event.annullato .cal-event-name,
+.cal-event.assente .cal-event-name {
   text-decoration: line-through;
 }
 
-.week-now {
+.cal-now {
   position: absolute;
   inset-inline: 0;
   z-index: 2;
@@ -5079,36 +5085,191 @@ input.recovery-input {
   pointer-events: none;
 }
 
-.appointment-panel {
-  width: min(94vw, 46rem);
+/* un giorno solo: c'è posto per scrivere tutto su una riga */
+.cal.single .cal-event {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 0 0.75rem;
+  padding: 0.5rem 0.75rem;
+  font-size: 1rem;
 }
 
-.appointment-panel h2::first-letter {
+.cal.single .cal-event-name,
+.cal.single .cal-event-reason {
+  flex: 0 1 auto;
+}
+
+.cal.single .cal-event.short {
+  padding-block: 0;
+  font-size: 0.9rem;
+}
+
+.cal.single .cal-event.short .cal-event-reason {
+  display: block;
+}
+
+.cal.single .cal-event-time {
+  order: -1;
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-event.selected {
+  z-index: 1;
+  border-color: var(--sala);
+  box-shadow: 0 0 0 1px var(--sala);
+}
+
+.appointment-panel {
+  width: min(94vw, 28rem);
+}
+
+.appointment-panel-day {
+  margin: 0 0 0.5rem;
+  color: var(--inchiostro-tenue);
+}
+
+.appointment-panel-day::first-letter {
   text-transform: uppercase;
 }
 
-.appointment-panel div.agenda-main {
-  cursor: default;
+/* "La giornata" nella pagina iniziale */
+.today-card {
+  margin-bottom: 1rem;
 }
 
-.appointment-panel div.agenda-main .agenda-name {
-  color: inherit;
+.today-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
 }
 
-/* riga "Oggi" della pagina iniziale */
-.today-line {
-  display: block;
+.today-head h2,
+.today-head p {
+  margin: 0;
+}
+
+.today-head .button {
+  margin-left: auto;
+}
+
+.today-count {
+  color: var(--inchiostro-tenue);
+}
+
+.today-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 2rem;
+  margin-top: 1rem;
+}
+
+.today-now p {
+  margin: 0 0 0.4rem;
+}
+
+.today-now .today-when {
+  font-weight: 700;
+  color: var(--sala);
+}
+
+.today-now .today-next {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.today-now .callout {
+  margin: 0.75rem 0;
+}
+
+.today-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.today-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.9rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.today-facts li {
+  padding: 0.15rem 0.7rem;
+  border-radius: 999px;
+  background: var(--carta);
+  font-size: 0.95rem;
+}
+
+.today-list {
+  position: relative;
+  max-height: 17rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.today-list li {
+  border-bottom: 1px solid var(--linea);
+}
+
+.today-list li:last-child {
+  border-bottom: 0;
+}
+
+.today-list li > * {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
   width: 100%;
-  margin: -0.5rem 0 1.25rem;
-  padding: 0.6rem 1rem;
-  border: 1px solid var(--linea);
-  border-left: 5px solid var(--sala);
-  border-radius: var(--raggio-piccolo);
-  background: var(--superficie);
+  min-height: 44px;
+  padding: 0.3rem 0.75rem;
+  border: 0;
+  border-left: 4px solid transparent;
+  background: none;
   text-align: left;
+}
+
+.today-list button {
   cursor: pointer;
 }
 
-.today-line:hover {
+.today-list button:hover {
   background: var(--sala-velo);
+}
+
+.today-list .next > * {
+  border-left-color: var(--sala);
+}
+
+.today-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.today-list .annullato .today-name,
+.today-list .assente .today-name {
+  font-weight: 400;
+  text-decoration: line-through;
+  color: var(--inchiostro-tenue);
+}
+
+.today-tomorrow {
+  max-width: none;
+  margin: 0.9rem 0 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--linea);
+}
+
+@media (max-width: 860px) {
+  .today-body,
+  .agenda-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

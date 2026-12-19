@@ -3,7 +3,7 @@ import { errorMessage } from "../api/client";
 import { api } from "../api/commands";
 import type { MonthCount, StatsReport } from "../api/types";
 import { Recalls } from "../components/Recalls";
-import { TodayLine } from "../components/TodayLine";
+import { TodayCard } from "../components/TodayCard";
 import { formatBytes, plural } from "../format";
 import { useStudioName } from "../preferences";
 
@@ -282,7 +282,7 @@ export function StatsScreen(props: { onSearch?: () => void; onNew?: () => void; 
   return (
     <section className="dashboard">
       {header}
-      {props.onAgenda && <TodayLine onOpen={props.onAgenda} />}
+      {props.onAgenda && <TodayCard onAgenda={props.onAgenda} onOpenPatient={props.onOpenPatient} />}
 
       <h2 className="visually-hidden">In breve</h2>
       <ul className="figures">
