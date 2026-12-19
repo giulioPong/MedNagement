@@ -3,6 +3,7 @@ import { errorMessage } from "../api/client";
 import { api } from "../api/commands";
 import type { MonthCount, StatsReport } from "../api/types";
 import { Recalls } from "../components/Recalls";
+import { TodayCard } from "../components/TodayCard";
 import { formatBytes, plural } from "../format";
 import { useStudioName } from "../preferences";
 
@@ -207,10 +208,10 @@ function SpaceCard({ s }: { s: StatsReport }) {
 
 /**
  * Pagina iniziale del programma: saluto, azioni più usate, il colpo d'occhio sul mese, i
- * richiami da fare e l'andamento degli ultimi 12 mesi. Solo conteggi, calcolati in locale:
+ * richiami da fare, la giornata e l'andamento degli ultimi 12 mesi. Tutto calcolato in locale:
  * nulla esce dallo studio.
  */
-export function StatsScreen(props: { onSearch?: () => void; onNew?: () => void; onOpenPatient?: (id: string) => void }) {
+export function StatsScreen(props: { onSearch?: () => void; onNew?: () => void; onOpenPatient?: (id: string) => void; onAgenda?: () => void }) {
   const [stats, setStats] = useState<StatsReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const studioName = useStudioName();
@@ -281,6 +282,7 @@ export function StatsScreen(props: { onSearch?: () => void; onNew?: () => void; 
   return (
     <section className="dashboard">
       {header}
+      {props.onAgenda && <TodayCard onAgenda={props.onAgenda} onOpenPatient={props.onOpenPatient} />}
 
       <h2 className="visually-hidden">In breve</h2>
       <ul className="figures">

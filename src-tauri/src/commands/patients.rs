@@ -1,7 +1,7 @@
 //! Comandi sui pazienti: ricerca, schede, cestino. Usano la connessione di sessione.
 
 use super::*;
-use crate::db::PatientFilters;
+use crate::db::{AppointmentFields, PatientFilters};
 
 impl AppCore {
     pub fn search_patients(&self, query: &str, limit: u32) -> Res<Vec<PatientHitDto>> {
@@ -95,6 +95,35 @@ impl AppCore {
                 reason: r.reason,
             })
             .collect())
+    }
+
+    // ───── agenda ─────
+
+    pub fn list_appointments(&self, day: &str) -> Res<Vec<AppointmentDto>> {
+        Ok(self.with_db(|db| db.list_appointments(day))?.into_iter().map(Into::into).collect())
+    }
+
+    fn check_appointment(f: &AppointmentFields) -> Res<()> {
+        check_len(f.label, crate::db::MAX_APPOINTMENT_LABEL_CHARS)?;
+        check_len(f.reason, crate::db::MAX_REASON_CHARS)
+    }
+
+    pub fn add_appointment(&self, f: &AppointmentFields) -> Res<AppointmentDto> {
+        Self::check_appointment(f)?;
+        Ok(self.with_db(|db| db.add_appointment(f))?.into())
+    }
+
+    pub fn update_appointment(&self, id: &str, f: &AppointmentFields) -> Res<AppointmentDto> {
+        Self::check_appointment(f)?;
+        Ok(self.with_db(|db| db.update_appointment(id, f))?.into())
+    }
+
+    pub fn set_appointment_status(&self, id: &str, status: &str) -> Res<AppointmentDto> {
+        Ok(self.with_db(|db| db.set_appointment_status(id, status))?.into())
+    }
+
+    pub fn delete_appointment(&self, id: &str) -> Res<()> {
+        self.with_db(|db| db.delete_appointment(id))
     }
 
     // ───── anamnesi ─────

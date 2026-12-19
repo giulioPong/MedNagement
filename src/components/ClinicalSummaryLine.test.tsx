@@ -11,7 +11,7 @@ const base: ClinicalSummary = {
   toTreat: [],
   lastVisitDate: null,
   lastVisitReason: null,
-  nextVisit: null,
+  nextVisit: null, nextAppointment: null,
   visits: 0,
 };
 

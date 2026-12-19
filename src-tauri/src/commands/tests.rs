@@ -1219,6 +1219,7 @@ fn preferenze_validate_e_applicate_subito() {
         lock_on_session_events: false,
         animations: false,
         auto_hide_bar: false,
+        opening_hours: OpeningHours { open: 8 * 60, close: 13 * 60, break_start: None, break_end: None },
     };
     assert_eq!(code(c.set_preferences(p.clone())), ErrorCode::Locked);
     c.setup_vault(PW).unwrap();
@@ -1228,6 +1229,15 @@ fn preferenze_validate_e_applicate_subito() {
     // solo le scelte offerte
     let bad = Preferences { idle_timeout_minutes: 7, ..Preferences::default() };
     assert_eq!(code(c.set_preferences(bad)), ErrorCode::InvalidInput);
+    // orario dello studio: chiusura dopo l'apertura, pausa in mezzo e completa
+    let hours = |open, close, break_start, break_end| OpeningHours { open, close, break_start, break_end };
+    for bad in [hours(600, 600, None, None), hours(540, 1500, None, None), hours(540, 1140, Some(780), None), hours(540, 1140, Some(1100), Some(1200))] {
+        let p = Preferences { opening_hours: bad, ..Preferences::default() };
+        assert_eq!(code(c.set_preferences(p)), ErrorCode::InvalidInput, "{bad:?}");
+    }
+    fs::write(dir.join(PREFERENCES_FILE), r#"{"theme": "dark", "openingHours": {"open": 900, "close": 100, "breakStart": null, "breakEnd": null}}"#).unwrap();
+    assert_eq!(c.get_preferences().opening_hours, OpeningHours::default());
+    assert_eq!(c.get_preferences().theme, Theme::Dark, "un orario sbagliato non azzera il resto");
     // un file modificato a mano non disattiva il blocco
     fs::write(dir.join(PREFERENCES_FILE), r#"{"idleTimeoutMinutes": 100000, "fontScale": "large"}"#).unwrap();
     assert_eq!(c.get_preferences().idle_timeout_minutes, 30);
@@ -1270,7 +1280,7 @@ fn stato_di_backup_registro_e_sistema() {
     assert!(again.checked_at_ms >= a.checked_at_ms);
 
     let info = c.system_info().unwrap();
-    assert_eq!(info.schema_version, 12);
+    assert_eq!(info.schema_version, 13);
     assert_eq!(info.app_version, env!("CARGO_PKG_VERSION"));
     fs::remove_dir_all(dir).ok();
 }

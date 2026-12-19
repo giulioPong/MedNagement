@@ -4,6 +4,39 @@ Le stesse note, più brevi, accompagnano ogni release su GitHub e l'avviso di ag
 nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 [release su GitHub](https://github.com/giulioPong/MedNagement/releases).
 
+## Prossima versione
+
+**Nuove funzioni**
+- **Agenda**, prima voce del menu in alto. Il programma ricorda l'ultima vista usata.
+  - **Giorno**: mattina e pomeriggio affiancati, con gli appuntamenti in ordine e, in mezzo, gli spazi
+    liberi da cliccare per fissare. Il prossimo è in evidenza.
+  - **Settimana**: un calendario a colonne, con l'altezza secondo la durata. Si clicca uno spazio vuoto
+    per fissare a quell'ora.
+  - Un clic su un appuntamento mostra allergie, telefono, stato, "Apri scheda" e i pulsanti per
+    anticiparlo o posticiparlo di 15 o 30 minuti.
+  - Per un paziente con scheda o senza ("Mario, tel. 333…", "Fornitore"). "Fissa appuntamento" c'è anche
+    nella scheda del paziente.
+  - Durata a scelta dall'elenco o personalizzata, in minuti.
+  - Quattro stati: Fissato, Completato, Annullato, Assente. Annullati e assenti restano in vista,
+    sbiaditi, e il loro spazio torna libero.
+  - Se due appuntamenti si sovrappongono lo segnala, senza bloccare.
+- **Richiami e agenda insieme**: chi ha un appuntamento fissato non compare tra i richiami da fare. Se
+  viene annullato, il paziente non si presenta o il giorno passa senza esito, ci torna da solo.
+- **"La giornata"** nella pagina iniziale: chi è il prossimo e tra quanto, con le sue allergie, a che
+  punto si è, gli impegni di oggi e quanti ce ne sono domani. Avvisa se un appuntamento passato è rimasto
+  senza esito.
+- **Orario per l'agenda** nelle Impostazioni: apertura, chiusura e pausa.
+- **Calendario in tutti i campi data**: cliccando il campo si apre il mese, con gli elenchi di mese e
+  anno per le date lontane. Si può sempre scrivere la data a mano.
+
+**Correzioni**
+- Cambiare il nome dello studio e subito dopo testo, sfondo o blocco automatico non rimette più il nome
+  di prima.
+
+**Dati**
+- Lo ZIP del paziente contiene anche i suoi appuntamenti.
+- Il database si aggiorna da solo alla prima apertura, dopo averne salvato una copia cifrata.
+
 ## 0.8.0
 
 **Nuove funzioni**

@@ -4,6 +4,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { PhoneButton, PhoneDialog } from "./components/PhoneDialog";
 import { RecoveryKeyDialog } from "./components/RecoveryKeyDialog";
 import { AuditBanner, Notices } from "./components/Notices";
+import { AgendaScreen } from "./screens/AgendaScreen";
 import { Home } from "./screens/Home";
 import { ImportWizard } from "./screens/ImportWizard";
 import { LockScreen } from "./screens/LockScreen";
@@ -25,13 +26,15 @@ type View =
   | { kind: "patient"; id: string }
   | { kind: "new" }
   | { kind: "edit"; patient: Patient }
+  | { kind: "agenda" }
   | { kind: "trash" }
   | { kind: "stats" }
   | { kind: "import" }
   | { kind: "settings" };
 
-type Section = "patients" | "trash" | "settings";
+type Section = "patients" | "agenda" | "trash" | "settings";
 const SECTIONS: { id: Section; label: string }[] = [
+  { id: "agenda", label: "Agenda" },
   { id: "patients", label: "Pazienti" },
   { id: "trash", label: "Cestino" },
   { id: "settings", label: "Impostazioni" },
@@ -42,7 +45,7 @@ function sectionOf(v: View): Section | null {
   if (v.kind === "stats") return null;
   // l'importazione si apre dalle Impostazioni: resta evidenziata quella sezione
   if (v.kind === "import") return "settings";
-  return v.kind === "trash" || v.kind === "settings" ? v.kind : "patients";
+  return v.kind === "agenda" || v.kind === "trash" || v.kind === "settings" ? v.kind : "patients";
 }
 
 /** Pulsante del telefono e, quando serve, la sua finestra. */
@@ -137,6 +140,9 @@ function UnlockedApp() {
         />
       );
       break;
+    case "agenda":
+      content = <AgendaScreen onOpenPatient={openPatient} />;
+      break;
     case "trash":
       content = <TrashScreen onOpenPatient={openPatient} />;
       break;
@@ -149,6 +155,7 @@ function UnlockedApp() {
           }}
           onNew={() => navigate({ kind: "new" })}
           onOpenPatient={openPatient}
+          onAgenda={() => navigate({ kind: "agenda" })}
         />
       );
       break;

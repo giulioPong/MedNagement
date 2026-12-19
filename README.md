@@ -67,11 +67,12 @@ In uno studio dentistico le radiografie finiscono spesso in cartelle sparse, i c
 | 📅 **Visite e richiami** | Il diario clinico raccoglie le visite: data, motivo, note, documenti collegati (si aprono con un clic) e data del richiamo. La pagina iniziale mostra i richiami scaduti da poco o in arrivo entro un mese. |
 | 📱 **Dal telefono** | Si inquadra un codice QR una volta e il telefono, sul Wi-Fi dello studio, segue la scheda aperta sul computer: si scattano foto (anche più di fila), si fotografano documenti, si carica qualsiasi file, si scrive o si detta una nota di seduta e si correggono recapiti e anamnesi con il paziente davanti. Tutto arriva subito nella scheda giusta, anche se intanto sul computer se ne apre un'altra. Nessuna app e nessun internet: i dati sono cifrati sul telefono con una chiave che sta nel QR. Il collegamento dura finché non ci si disconnette, dal computer o dal telefono, o l'archivio si blocca. |
 | 🩻 **Documenti** | Trascina file o intere cartelle nella scheda. Categorie colorate: Panoramica, Endorale, Scan 3D, Foto, Consenso, Preventivo, Certificato, Referto, Documenti cartacei, Altro. Ordinamento per data, nome, categoria o dimensione. |
-| 📊 **Pagina iniziale** | Si apre dopo lo sblocco e cliccando il logo: ricerca e nuovo paziente a portata di clic, pazienti e documenti in archivio, visite e schede nuove degli ultimi 12 mesi, richiami da fare e spazio occupato dall'archivio rispetto allo spazio libero sul disco del backup. Solo conteggi: nessun nome, niente nel registro degli accessi. |
+| 🗓️ **Agenda** | Il giorno diviso in mattina e pomeriggio, con gli spazi liberi da cliccare, o la settimana in un calendario a colonne. Per pazienti con o senza scheda. Chi ha un appuntamento esce dai richiami e ci torna da solo se lo annulla o non si presenta. Nessuna sincronizzazione con calendari esterni e nessun messaggio ai pazienti. |
+| 📊 **Pagina iniziale** | Si apre dopo lo sblocco e cliccando il logo: ricerca e nuovo paziente a portata di clic, pazienti e documenti in archivio, visite e schede nuove degli ultimi 12 mesi, richiami da fare, gli appuntamenti di oggi con il prossimo in evidenza e spazio occupato dall'archivio rispetto allo spazio libero sul disco del backup. I nomi compaiono solo nella giornata e nei richiami; i numeri sono conteggi, e aprirla non scrive nulla nel registro degli accessi. |
 | 🔍 **Anteprima** | Visualizzatore a tutto schermo, a fondo scuro come un negatoscopio: zoom, negativo, luminosità, contrasto. JPEG, PNG, WebP, GIF, BMP, PDF e anche **TIFF e DICOM**, convertiti al volo in memoria (finestra DICOM, MONOCHROME1, TIFF a 16 bit). |
 | 📦 **Importazione dello storico** | Importazione guidata di un archivio esistente organizzato in cartelle, con anteprima prima di scrivere e senza doppioni se la si ripete. |
 | 🗑️ **Cestino** | Tutto si ripristina in qualsiasi momento. Di serie nulla si elimina da solo (la documentazione clinica va conservata per anni) e l'eliminazione definitiva chiede conferma e password. Nelle Impostazioni si può attivare lo svuotamento automatico (dopo 30 giorni – 1 anno) e togliere la password, confermando con la password stessa. |
-| 📤 **Esportazione** | ZIP di un paziente con la scheda completa (anagrafica, anamnesi, diario clinico, in testo e JSON) e tutti i documenti, per le richieste di accesso e portabilità dei dati (GDPR, artt. 15 e 20). La finestra propone la cartella Download e avvisa se quella scelta è sincronizzata con OneDrive, Dropbox o Google Drive. |
+| 📤 **Esportazione** | ZIP di un paziente con la scheda completa (anagrafica, anamnesi, diario clinico e appuntamenti, in testo e JSON) e tutti i documenti, per le richieste di accesso e portabilità dei dati (GDPR, artt. 15 e 20). La finestra propone la cartella Download e avvisa se quella scelta è sincronizzata con OneDrive, Dropbox o Google Drive. |
 | 📋 **Registro degli accessi** | Ogni apertura, modifica ed esportazione è registrata ed esportabile in CSV per Excel. Il registro contiene solo identificativi, mai nomi. |
 | 🔄 **Aggiornamenti** | Controllo dopo lo sblocco, installazione solo su clic. Ogni aggiornamento è firmato: se la firma non corrisponde viene scartato. |
 
@@ -144,7 +145,7 @@ gestionale.db             database SQLCipher
 gestionale.db.pre-vN      copia cifrata fatta prima di ogni aggiornamento dello schema
 backup-staging\           snapshot cifrato del database, al blocco e ogni 30 minuti
 backup-last.json          esito dell'ultimo backup notturno, mostrato in Impostazioni
-preferences.json          preferenze dell'interfaccia (blocco automatico, testo)
+preferences.json          preferenze dell'interfaccia (blocco automatico, testo, orario dello studio)
 logs\                     log diagnostici, un file al giorno, 30 giorni
 ```
 

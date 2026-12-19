@@ -129,12 +129,18 @@ fn set_links(c: &Connection, note_id: &str, patient_id: &str, ids: &[String]) ->
 }
 
 /// Il richiamo dell'annotazione `n` vale ancora: dopo non ce n'è uno più recente, né una visita
-/// a partire da 30 giorni prima della data. Una regola sola per pagina iniziale, statistiche,
+/// (o un appuntamento completato) a partire da 30 giorni prima della data, e il paziente non ha
+/// già un appuntamento fissato da oggi in poi. Se quell'appuntamento viene annullato, il paziente
+/// manca o il giorno passa senza esito, il richiamo torna da solo. Una regola sola per pagina iniziale, statistiche,
 /// riassunto clinico e filtri.
 pub(super) const RECALL_STILL_DUE: &str = "n.next_visit_date IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM patient_notes l WHERE l.patient_id = n.patient_id AND l.id <> n.id
                     AND (l.visit_date > n.visit_date OR (l.visit_date = n.visit_date AND l.created_at > n.created_at))
-                    AND (l.next_visit_date IS NOT NULL OR l.visit_date >= date(n.next_visit_date, '-30 days')))";
+                    AND (l.next_visit_date IS NOT NULL OR l.visit_date >= date(n.next_visit_date, '-30 days')))
+    AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.patient_id = n.patient_id
+                    AND ((a.status = 'fissato' AND a.day >= date('now','localtime'))
+                         OR (a.status = 'completato' AND a.day > n.visit_date
+                             AND a.day >= date(n.next_visit_date, '-30 days'))))";
 
 /// `FROM ... WHERE` dei richiami da fare (alias `n` annotazione, `p` paziente): la regola
 /// è una sola per l'elenco della pagina iniziale e per il conteggio delle statistiche.

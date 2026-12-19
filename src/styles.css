@@ -1449,6 +1449,10 @@ button.tag-button:hover {
   .topbar .button { font-size: 0.85rem; padding-inline: 0.4rem; }
   .topbar .bar-icon { display: none; }
 }
+@media (max-width: 960px) {
+  .topbar nav { gap: 0; }
+  .topbar .nav-link { padding-inline: 0.25rem; }
+}
 
 .bar-icon {
   flex: none;
@@ -2121,7 +2125,8 @@ dialog.import-running[open] {
 
 /* ───── pagina iniziale (statistiche) ───── */
 
-.content:has(.dashboard) {
+.content:has(.dashboard),
+.content:has(.agenda) {
   width: min(100%, 78rem);
 }
 
@@ -2842,8 +2847,128 @@ details.advanced > summary::-webkit-details-marker {
   width: 14rem;
 }
 
+.date-box {
+  position: relative;
+  max-width: 14rem;
+}
+
+.date-open {
+  position: absolute;
+  inset: 2px 2px 2px auto;
+  display: grid;
+  place-items: center;
+  width: 2.6rem;
+  border: 0;
+  background: none;
+  color: var(--inchiostro-tenue);
+  cursor: pointer;
+}
+
+.date-open:hover {
+  color: var(--sala);
+}
+
+.date-open svg {
+  width: 1.25rem;
+  height: 1.25rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+
+.calendar {
+  position: fixed;
+  inset: auto;
+  width: 20rem;
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--linea);
+  border-radius: var(--raggio);
+  background: var(--superficie);
+  color: var(--inchiostro);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.25);
+}
+
+.calendar-head {
+  display: grid;
+  grid-template-columns: 2.5rem 1.4fr 1fr 2.5rem;
+  gap: 0.25rem;
+  margin-bottom: 0.5rem;
+}
+
+.calendar-head select {
+  min-width: 0;
+  min-height: 40px;
+  padding: 0.2rem 1.6rem 0.2rem 0.5rem;
+  background-position: right 0.4rem center;
+}
+
+.calendar-step {
+  border: 0;
+  border-radius: var(--raggio-piccolo);
+  background: none;
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.calendar-weekday {
+  padding-block: 0.2rem;
+  font-size: 0.85rem;
+  text-align: center;
+  color: var(--inchiostro-tenue);
+}
+
+.calendar-day {
+  height: 2.4rem;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: var(--raggio-piccolo);
+  background: none;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.calendar-day.other {
+  color: var(--inchiostro-tenue);
+}
+
+.calendar-day.today {
+  border-color: var(--sala);
+  font-weight: 700;
+}
+
+.calendar-day:hover:not(:disabled),
+.calendar-step:hover:not(:disabled) {
+  background: var(--sala-velo);
+}
+
+.calendar-day[aria-pressed="true"] {
+  background: var(--accent-solid);
+  color: #fff;
+}
+
+.calendar-day:disabled,
+.calendar-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.calendar-today {
+  display: block;
+  margin: 0.4rem auto 0;
+}
+
 input.date-text {
   max-width: 14rem;
+  padding-right: 2.6rem;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em;
 }
@@ -4498,4 +4623,757 @@ input.recovery-input {
 }
 :root[data-animations="off"] .topbar {
   transition: none !important;
+}
+
+/* ───── agenda ───── */
+
+.agenda-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+
+.agenda-head h1 {
+  margin-bottom: 0.2rem;
+}
+
+.agenda-day {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.agenda-day::first-letter {
+  text-transform: uppercase;
+}
+
+.agenda-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1.25rem;
+}
+
+/* il campo dice già che è una data: l'etichetta resta per i lettori di schermo */
+.agenda-nav .field {
+  width: 11rem;
+  margin: 0;
+}
+
+.agenda-nav .field > label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+}
+
+.agenda-nav .date-text {
+  min-height: 48px;
+}
+
+.agenda-step {
+  width: 48px;
+  padding-inline: 0;
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.agenda-count,
+.appt-soft,
+.today-soft {
+  font-weight: 400;
+  color: var(--inchiostro-tenue);
+}
+
+/* giorno: mattina e pomeriggio, con gli spazi liberi in mezzo agli appuntamenti */
+.day {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.day-half h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.15rem;
+}
+
+.day-half ul {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.day-soft {
+  font-weight: 400;
+  color: var(--inchiostro-tenue);
+}
+
+.day-card,
+.day-free {
+  width: 100%;
+  border-radius: var(--raggio-piccolo);
+  text-align: left;
+  cursor: pointer;
+}
+
+.day-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--linea);
+  background: var(--superficie);
+}
+
+.day-card:hover {
+  border-color: var(--sala);
+}
+
+.day-card.next {
+  border-color: var(--sala);
+  box-shadow: 0 0 0 1px var(--sala);
+}
+
+.day-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.day-time {
+  margin-right: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.day-who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 0.75rem;
+}
+
+.day-name {
+  font-size: 1.2rem;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.day-time,
+.day-reason {
+  color: var(--inchiostro-tenue);
+}
+
+.day-card:is(.annullato, .assente) {
+  border-style: dashed;
+  background: none;
+}
+
+.day-card:is(.annullato, .assente) .day-name {
+  font-weight: 400;
+  text-decoration: line-through;
+  color: var(--inchiostro-tenue);
+}
+
+.day-free {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 44px;
+  padding: 0.3rem 1rem;
+  border: 1px dashed var(--linea);
+  background: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.day-free:hover {
+  border-color: var(--sala);
+  background: var(--sala-velo);
+}
+
+.day-add {
+  font-weight: 700;
+  color: var(--sala);
+}
+
+.appt > p {
+  margin: 0 0 0.75rem;
+}
+
+.appt .appt-time {
+  margin-bottom: 0.2rem;
+  font-size: 1.1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.appt .appt-name {
+  margin-bottom: 0.2rem;
+  font-size: 1.4rem;
+  overflow-wrap: anywhere;
+}
+
+.appt .appt-reason {
+  font-size: 1.1rem;
+}
+
+.appt-group {
+  display: grid;
+  grid-template-columns: 6.5rem 1fr;
+  gap: 0.5rem;
+  align-items: start;
+  margin-top: 1rem;
+}
+
+.appt-label {
+  padding-top: 0.5rem;
+  font-size: 0.95rem;
+  color: var(--inchiostro-tenue);
+}
+
+.appt-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.4rem;
+}
+
+.appt-options.shifts {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.appt-options .button {
+  padding-inline: 0.4rem;
+}
+
+.appt-status[aria-pressed="true"] {
+  border-color: var(--sala);
+  background: var(--sala-velo);
+  color: var(--sala);
+}
+
+.appt-status.completato[aria-pressed="true"] {
+  border-color: var(--status-safe-text);
+  background: var(--status-safe-bg);
+  color: var(--status-safe-text);
+}
+
+.appt-status.annullato[aria-pressed="true"],
+.appt-status.assente[aria-pressed="true"] {
+  border-color: var(--inchiostro-tenue);
+  background: var(--carta);
+  color: var(--inchiostro);
+}
+
+.appt-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 1rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--linea);
+}
+
+.status-tag {
+  flex: none;
+  padding: 0 0.5rem;
+  border-radius: 999px;
+  background: var(--carta);
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--inchiostro-tenue);
+}
+
+.status-tag.completato {
+  background: var(--status-safe-bg);
+  color: var(--status-safe-text);
+}
+
+.status-tag.next {
+  background: var(--sala-velo);
+  color: var(--sala);
+}
+
+.status-tag.clash {
+  background: var(--status-warn-bg);
+  color: var(--status-warn-text);
+}
+
+.status-tag.allergy {
+  background: var(--status-danger-bg);
+  color: var(--status-danger-text);
+}
+
+.appointment-when {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1.2fr;
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.time-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+}
+
+.check-line {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0;
+}
+
+@media (max-width: 560px) {
+  .appointment-when {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.duration-custom {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+  font-size: 0.95rem;
+}
+
+.duration-custom input {
+  flex: 0 1 4.5rem;
+  min-width: 3.5rem;
+}
+
+.agenda-views {
+  display: flex;
+}
+
+.agenda-views .button:first-child {
+  border-radius: var(--raggio-piccolo) 0 0 var(--raggio-piccolo);
+}
+
+.agenda-views .button:last-child {
+  margin-left: -2px;
+  border-radius: 0 var(--raggio-piccolo) var(--raggio-piccolo) 0;
+}
+
+.agenda-views .button[aria-pressed="true"] {
+  z-index: 1;
+  border-color: var(--sala);
+  background: var(--sala-velo);
+  color: var(--sala);
+}
+
+/* settimana: alta quanto serve, scorre la pagina e i giorni restano in cima */
+.cal {
+  --ora: 5.75rem;
+  --riga: color-mix(in srgb, var(--linea) 55%, transparent); /* la griglia sta dietro, gli appuntamenti davanti */
+  border: 1px solid var(--linea);
+  border-radius: 12px;
+  background: var(--superficie);
+}
+
+.cal-grid {
+  display: grid;
+  grid-template-columns: 3.75rem repeat(var(--giorni), minmax(0, 1fr));
+}
+
+.cal-corner,
+.cal-day {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  border: 0;
+  border-bottom: 1px solid var(--linea);
+  background: var(--superficie);
+}
+
+/* lo sfondo dell'intestazione non deve coprire gli angoli tondi del calendario */
+.cal-corner {
+  border-top-left-radius: 11px;
+}
+
+.cal-day:last-of-type {
+  border-top-right-radius: 11px;
+}
+
+/* con la barra in alto fissa, i giorni si fermano sotto di lei */
+:root[data-topbar="fixed"] :is(.cal-corner, .cal-day) {
+  top: 3.95rem;
+}
+
+.cal-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  padding: 0.6rem 0.25rem 0.5rem;
+  cursor: pointer;
+}
+
+.cal-day-name {
+  font-size: 0.95rem;
+  color: var(--inchiostro-tenue);
+  text-transform: capitalize;
+}
+
+.cal-day-number {
+  min-width: 2.2rem;
+  border-radius: 999px;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 2.2rem;
+}
+
+.cal-day:hover .cal-day-number {
+  background: var(--sala-velo);
+}
+
+.cal-day.past .cal-day-number {
+  font-weight: 400;
+  color: var(--inchiostro-tenue);
+}
+
+.cal-day.today .cal-day-name {
+  font-weight: 700;
+  color: var(--sala);
+}
+
+.cal-day.today .cal-day-number {
+  background: var(--accent-solid);
+  color: #fff;
+}
+
+.cal-hours {
+  position: relative;
+}
+
+.cal-hours span {
+  position: absolute;
+  right: 0.5rem;
+  transform: translateY(-50%);
+  font-size: 0.85rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--inchiostro-tenue);
+}
+
+.cal-hours .first {
+  transform: translateY(0.2rem);
+}
+
+.cal-column {
+  position: relative;
+  border-left: 1px solid var(--riga);
+}
+
+.cal-column.today {
+  background: color-mix(in srgb, var(--sala) 4%, transparent);
+}
+
+.cal-slot {
+  display: block;
+  width: 100%;
+  height: calc(var(--ora) / 2);
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  background: none;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--sala);
+  cursor: pointer;
+}
+
+.cal-slot:nth-of-type(even) {
+  border-bottom-color: var(--riga);
+}
+
+.cal-slot:nth-last-child(1 of .cal-slot) {
+  border-bottom-color: transparent;
+}
+
+/* studio chiuso o in pausa */
+.cal-slot.closed {
+  background: repeating-linear-gradient(-45deg, var(--riga) 0 1px, transparent 1px 8px);
+}
+
+.cal-slot:hover {
+  background: var(--sala-velo);
+}
+
+.cal-slot:hover::after {
+  content: "+ " attr(data-start);
+}
+
+.cal-event {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  min-height: calc(var(--ora) / 4 - 3px);
+  padding: 0.25rem 0.4rem 0.25rem 0.75rem;
+  overflow: hidden;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: linear-gradient(var(--sala-velo), var(--sala-velo)) var(--superficie);
+  font-size: 0.85rem;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* la barretta che dice lo stato */
+.cal-event::before {
+  content: "";
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  width: 4px;
+  border-radius: 2px;
+  background: var(--sala);
+}
+
+.cal-event > span {
+  flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cal-event:hover,
+.cal-event:focus-visible {
+  z-index: 1;
+  border-color: var(--sala);
+}
+
+.cal-event.short {
+  flex-direction: row;
+  gap: 0.35rem;
+  padding-block: 0;
+  font-size: 0.8rem;
+}
+
+.cal-event.short .cal-event-name {
+  flex: 0 1 auto;
+}
+
+.cal-event.short .cal-event-reason {
+  display: none; /* resta nel suggerimento e nella finestra */
+}
+
+.cal-event-name {
+  font-weight: 700;
+}
+
+.cal-event-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-event-time,
+.cal-event-reason {
+  color: var(--inchiostro-tenue);
+}
+
+.cal-event.completato::before {
+  background: var(--status-safe-text);
+}
+
+.cal-event.completato {
+  background: linear-gradient(var(--status-safe-bg), var(--status-safe-bg)) var(--superficie);
+}
+
+.cal-event.annullato,
+.cal-event.assente {
+  border: 1px dashed var(--linea);
+  background: var(--superficie);
+  color: var(--inchiostro-tenue);
+}
+
+.cal-event.annullato::before,
+.cal-event.assente::before {
+  background: var(--linea);
+}
+
+.cal-event.annullato .cal-event-name,
+.cal-event.assente .cal-event-name {
+  text-decoration: line-through;
+}
+
+.cal-now {
+  position: absolute;
+  inset-inline: 0;
+  z-index: 2;
+  height: 2px;
+  background: var(--allarme);
+  pointer-events: none;
+}
+
+.cal-now::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: -5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: inherit;
+}
+
+.appointment-panel {
+  width: min(94vw, 28rem);
+}
+
+.appointment-panel-day {
+  margin: 0 0 0.5rem;
+  color: var(--inchiostro-tenue);
+}
+
+.appointment-panel-day::first-letter {
+  text-transform: uppercase;
+}
+
+/* "La giornata" nella pagina iniziale */
+.today-card {
+  margin-bottom: 1rem;
+}
+
+.today-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+}
+
+.today-head h2,
+.today-head p {
+  margin: 0;
+}
+
+.today-head .button {
+  margin-left: auto;
+}
+
+.today-count {
+  color: var(--inchiostro-tenue);
+}
+
+.today-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  gap: 2rem;
+  margin-top: 1rem;
+}
+
+.today-now p {
+  margin: 0 0 0.4rem;
+}
+
+.today-now .today-when {
+  font-weight: 700;
+  color: var(--sala);
+}
+
+.today-now .today-next {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.today-now .callout {
+  margin: 0.75rem 0;
+}
+
+.today-time {
+  font-variant-numeric: tabular-nums;
+}
+
+.today-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.9rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.today-facts li {
+  padding: 0.15rem 0.7rem;
+  border-radius: 999px;
+  background: var(--carta);
+  font-size: 0.95rem;
+}
+
+.today-list {
+  position: relative;
+  max-height: 17rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.today-list li {
+  border-bottom: 1px solid var(--linea);
+}
+
+.today-list li:last-child {
+  border-bottom: 0;
+}
+
+.today-list li > * {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.3rem 0.75rem;
+  border: 0;
+  border-left: 4px solid transparent;
+  background: none;
+  text-align: left;
+}
+
+.today-list button {
+  cursor: pointer;
+}
+
+.today-list button:hover {
+  background: var(--sala-velo);
+}
+
+.today-list .next > * {
+  border-left-color: var(--sala);
+}
+
+.today-name {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.today-list .annullato .today-name,
+.today-list .assente .today-name {
+  font-weight: 400;
+  text-decoration: line-through;
+  color: var(--inchiostro-tenue);
+}
+
+.today-tomorrow {
+  max-width: none;
+  margin: 0.9rem 0 0;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--linea);
+}
+
+@media (max-width: 860px) {
+  .today-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

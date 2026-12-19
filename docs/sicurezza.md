@@ -53,7 +53,8 @@ blocco_0 | blocco_1 | ... | blocco_ultimo     (ognuno: ciphertext + tag GCM da 1
 Tabella a sola aggiunta nel database cifrato. Ogni riga è legata alla precedente da un HMAC-SHA256
 con una chiave dedicata, e un checkpoint esterno al database ricorda l'ultimo anello: modifiche,
 cancellazioni e troncamenti vengono rilevati e segnalati all'apertura. Il registro contiene solo
-identificativi, mai nomi o dati clinici.
+identificativi, mai nomi o dati clinici. Gli appuntamenti di un paziente vi compaiono come modifiche
+della sua scheda; quelli senza scheda non hanno un identificativo a cui riferirsi e non vi compaiono.
 
 ## Superficie d'attacco
 

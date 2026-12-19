@@ -45,6 +45,36 @@ pub enum PatientTab {
     Documents,
 }
 
+/// Orario dello studio, in minuti dalla mezzanotte: serve all'agenda per dire quanto tempo è
+/// libero. Uguale per tutti i giorni.
+#[derive(ts_rs::TS, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct OpeningHours {
+    pub open: u16,
+    pub close: u16,
+    /// Pausa, se c'è: inizio e fine insieme.
+    pub break_start: Option<u16>,
+    pub break_end: Option<u16>,
+}
+
+impl Default for OpeningHours {
+    fn default() -> Self {
+        Self { open: 9 * 60, close: 19 * 60, break_start: Some(13 * 60), break_end: Some(14 * 60) }
+    }
+}
+
+impl OpeningHours {
+    fn is_valid(&self) -> bool {
+        let break_ok = match (self.break_start, self.break_end) {
+            (None, None) => true,
+            (Some(a), Some(b)) => self.open < a && a < b && b < self.close,
+            _ => false,
+        };
+        self.open < self.close && self.close <= 24 * 60 && break_ok
+    }
+}
+
 #[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[ts(export)]
 #[serde(rename_all = "camelCase", default)]
@@ -67,11 +97,13 @@ pub struct Preferences {
     /// Barra in alto a scomparsa (di serie sì): sparisce scorrendo e torna con il mouse in cima.
     /// Se no, resta sempre visibile.
     pub auto_hide_bar: bool,
+    /// Orario dello studio per l'agenda.
+    pub opening_hours: OpeningHours,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
-        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal, check_updates_on_start: true, theme: Theme::Light, studio_name: String::new(), patient_tab: PatientTab::Overview, lock_on_session_events: true, animations: true, auto_hide_bar: true }
+        Self { idle_timeout_minutes: DEFAULT_IDLE_MINUTES, font_scale: FontScale::Normal, check_updates_on_start: true, theme: Theme::Light, studio_name: String::new(), patient_tab: PatientTab::Overview, lock_on_session_events: true, animations: true, auto_hide_bar: true, opening_hours: OpeningHours::default() }
     }
 }
 
@@ -85,6 +117,9 @@ impl Preferences {
         p.studio_name = clean_studio_name(&p.studio_name);
         if p.idle_timeout_minutes != 0 {
             p.idle_timeout_minutes = p.idle_timeout_minutes.clamp(IDLE_MIN, IDLE_MAX);
+        }
+        if !p.opening_hours.is_valid() {
+            p.opening_hours = OpeningHours::default();
         }
         p
     }
@@ -130,6 +165,9 @@ impl AppCore {
         }
         if p.studio_name.trim().chars().count() > MAX_STUDIO_NAME_CHARS {
             return Err(CommandError::invalid("Il nome dello studio è troppo lungo (massimo 80 caratteri)."));
+        }
+        if !p.opening_hours.is_valid() {
+            return Err(CommandError::invalid("Orario non valido: la chiusura dev'essere dopo l'apertura e la pausa compresa tra le due."));
         }
         let p = Preferences { studio_name: clean_studio_name(&p.studio_name), ..p };
         let json = serde_json::to_vec_pretty(&p).map_err(|_| CommandError::new(ErrorCode::Internal, "Preferenze non salvate."))?;

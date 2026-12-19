@@ -335,8 +335,17 @@ impl Db {
             )?
             .query_row(params![id], |r| r.get(0))
             .optional()?;
+        let next_appointment: Option<(String, u16)> = self
+            .conn
+            .prepare_cached(
+                "SELECT day, start_min FROM appointments
+                 WHERE patient_id = ?1 AND status = 'fissato' AND day >= date('now','localtime')
+                 ORDER BY day, start_min LIMIT 1",
+            )?
+            .query_row(params![id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
         let visits: i64 = self.conn.query_row("SELECT count(*) FROM patient_notes WHERE patient_id = ?1", params![id], |r| r.get(0))?;
-        Ok(ClinicalSummary { allergies, to_treat, last_visit, next_visit, visits: visits as u32 })
+        Ok(ClinicalSummary { allergies, to_treat, last_visit, next_visit, next_appointment, visits: visits as u32 })
     }
 
     /// Legge un paziente (anche se nel cestino: `deleted_at` lo dice). Non scrive l'audit:
