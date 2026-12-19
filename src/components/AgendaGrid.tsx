@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useRef } from "react";
+import type { CSSProperties } from "react";
 import { DEFAULT_DURATION, formatDay, formatRange, formatShortDay, formatTime, isBusy, isOpen, layoutDay, STATUS_LABELS, weekSpan } from "../agenda";
 import type { Appointment, OpeningHours } from "../api/types";
 import { useNowMin } from "../useNowMin";
@@ -35,7 +35,6 @@ export function AgendaGrid(props: {
 }) {
   const { hours, days } = props;
   const single = days.length === 1;
-  const box = useRef<HTMLDivElement>(null);
   const now = useNowMin();
   const { start, end } = weekSpan(props.list, hours);
   const slots = Array.from({ length: (end - start) / SLOT }, (_, i) => start + i * SLOT);
@@ -44,14 +43,8 @@ export function AgendaGrid(props: {
     ...(height !== undefined && { height: `calc(var(--ora) * ${height / 60})` }),
   });
 
-  // oggi si parte da adesso, con un'ora di margine sopra
-  useEffect(() => {
-    const b = box.current;
-    if (b && days.includes(props.today)) b.scrollTop = ((now - 60 - start) / (end - start)) * b.scrollHeight;
-  }, [days.join(" ")]);
-
   return (
-    <div className={`cal${single ? " single" : ""}`} ref={box} role="group" aria-label={single ? "Giorno" : "Settimana"}>
+    <div className={`cal${single ? " single" : ""}`} role="group" aria-label={single ? "Giorno" : "Settimana"}>
       <div className="cal-grid" style={{ "--giorni": days.length } as CSSProperties}>
         {!single && <div className="cal-corner" />}
         {!single && days.map((d) => (

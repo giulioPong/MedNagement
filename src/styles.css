@@ -4897,11 +4897,9 @@ input.recovery-input {
   color: var(--sala);
 }
 
-/* giorno e settimana: scorre dentro il suo riquadro, così i giorni restano in vista */
+/* giorno e settimana: alto quanto serve, scorre la pagina e i giorni restano in cima */
 .cal {
   --ora: 5.25rem;
-  max-height: max(26rem, calc(100vh - 25rem)); /* sta tutta sotto l'intestazione, senza scorrere la pagina */
-  overflow: auto;
   border: 1px solid var(--linea);
   border-radius: var(--raggio-piccolo);
   background: var(--superficie);
@@ -4909,7 +4907,7 @@ input.recovery-input {
 
 .cal-grid {
   display: grid;
-  grid-template-columns: 3.75rem repeat(var(--giorni), minmax(5.5rem, 1fr));
+  grid-template-columns: 3.75rem repeat(var(--giorni), minmax(0, 1fr));
 }
 
 .cal-corner,
@@ -4922,9 +4920,9 @@ input.recovery-input {
   background: var(--superficie);
 }
 
-.cal-corner {
-  left: 0;
-  z-index: 4;
+/* con la barra in alto fissa, i giorni si fermano sotto di lei */
+:root[data-topbar="fixed"] :is(.cal-corner, .cal-day) {
+  top: 3.95rem;
 }
 
 .cal-day {
@@ -4961,10 +4959,7 @@ input.recovery-input {
 }
 
 .cal-hours {
-  position: sticky;
-  left: 0;
-  z-index: 2;
-  background: var(--superficie);
+  position: relative;
 }
 
 .cal-hours span {
