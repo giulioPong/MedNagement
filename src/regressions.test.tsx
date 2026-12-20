@@ -181,13 +181,13 @@ describe("tab Documenti e visualizzatore", () => {
     const user = await openArchive();
     await openPatient(user, /^Rossi Mario/);
     await user.click(screen.getByRole("tab", { name: /Documenti/ }));
-    const filters = await screen.findByRole("radiogroup", { name: "Categoria" });
-    expect(within(filters).getByRole("radio", { name: /Tutti/ }).textContent).toContain("6");
-    expect(within(filters).queryByRole("radio", { name: /Altro/ })).toBeNull();
+    const filters = await screen.findByRole("group", { name: "Mostra la categoria" });
+    expect(within(filters).getByRole("button", { name: /Tutti/, pressed: true }).textContent).toContain("6");
+    expect(within(filters).queryByRole("button", { name: /Altro/ })).toBeNull();
 
     const [first] = screen.getAllByRole("button", { name: /^Categoria di / });
     await user.click(first);
     await user.click(screen.getByRole("menuitemradio", { name: "Altro" }));
-    await waitFor(() => expect(within(filters).getByRole("radio", { name: /Altro/ })).toBeTruthy());
+    await waitFor(() => expect(within(filters).getByRole("button", { name: /Altro/, pressed: false })).toBeTruthy());
   });
 });

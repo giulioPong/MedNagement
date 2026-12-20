@@ -135,15 +135,15 @@ export function DocumentsTab(props: {
       ) : (
         <>
           <div className="docs-tools">
-            <div className="filters" role="radiogroup" aria-label="Categoria">
+            {/* pulsanti che si accendono (non radio): si passa dall'uno all'altro con Tab */}
+            <div className="filters" role="group" aria-label="Mostra la categoria">
               {(["Tutti", ...CATEGORY_TAGS] as const)
                 .filter((t) => t === "Tutti" || counts.has(t))
                 .map((t) => (
                   <button
                     key={t}
                     type="button"
-                    role="radio"
-                    aria-checked={filter === t}
+                    aria-pressed={filter === t}
                     className={filter === t ? "chip on" : "chip"}
                     onClick={() => onFilterChange(t)}
                   >
