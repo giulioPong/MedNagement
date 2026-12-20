@@ -3259,23 +3259,28 @@ input.recovery-input {
   body[data-print="recovery"] .recovery-print * {
     visibility: visible;
   }
+  /* il resto non occupa nemmeno spazio, altrimenti seguono pagine bianche */
+  body[data-print="recovery"] :not(:has(.recovery-print), .recovery-print, .recovery-print *) {
+    display: none;
+  }
   .recovery-dialog::backdrop {
     background: none;
   }
+  /* alta quanto il foglio e senza ritaglio: la chiave finiva fuori e non si stampava */
   .recovery-dialog {
     position: absolute;
     inset: 0;
     width: 100%;
     max-width: none;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
     box-shadow: none;
     background: #fff;
     color: #000;
   }
   .recovery-print {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
     color: #000;
   }
   .recovery-print .callout {
