@@ -8,6 +8,7 @@ import { AllergyNote } from "./AllergyNote";
 import { PatientIdentity } from "./PatientIdentity";
 import { DownloadIcon, ToothIcon } from "./DocTag";
 import { TeethField } from "./TeethField";
+import { confirmDiscardDraft, useUnsavedChanges } from "../unsaved";
 
 // Tipi che la WebView sa mostrare così come sono.
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp"]);
@@ -61,6 +62,9 @@ function useDocumentUrl(doc: DocumentInfo, enabled: boolean) {
 }
 
 const ZOOM_STEPS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
+/** Spostamento dell'immagine ingrandita con le frecce (con Maiusc, più lungo). */
+const PAN_STEP = 60;
+const PAN_KEYS: Record<string, [number, number]> = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
 
 function ImageView({ url, name }: { url: string; name: string }) {
   const [zoom, setZoom] = useState<number | "fit">("fit");
@@ -108,14 +112,22 @@ function ImageView({ url, name }: { url: string; name: string }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).tagName === "INPUT") return;
-      if (e.key === "+" || e.key === "=") step(1);
+      const pan = PAN_KEYS[e.key];
+      if (pan && zoom !== "fit") {
+        // ingrandita, le frecce spostano l'immagine invece di cambiare documento
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const d = e.shiftKey ? PAN_STEP * 4 : PAN_STEP;
+        setOffset((o) => ({ x: o.x + pan[0] * d, y: o.y + pan[1] * d }));
+      } else if (e.key === "+" || e.key === "=") step(1);
       else if (e.key === "-") step(-1);
       else if (e.key === "0") reset();
       else if (e.key === "i" || e.key === "I") setInvert((v) => !v);
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [step, reset]);
+    // in cattura: arriva prima del tasto che cambia documento
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [step, reset, zoom]);
 
   function onWheel(e: WheelEvent) {
     step(e.deltaY < 0 ? 1 : -1);
@@ -233,6 +245,16 @@ export function DocumentViewer(props: {
   const [note, setNote] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  /** Denti scritti e non salvati: cambiare documento o chiudere li perderebbe, quindi si chiede. */
+  const teethDirty = teethOpen && (teeth === null || teeth.join(",") !== doc.teeth.join(","));
+  useUnsavedChanges(teethDirty);
+  const leave = useCallback(
+    (then: () => void) => void confirmDiscardDraft(teethDirty).then((ok) => ok && then()),
+    [teethDirty],
+  );
+  const go = useCallback((i: number) => leave(() => onIndex(i)), [leave, onIndex]);
+  const close = useCallback(() => leave(onClose), [leave, onClose]);
+
   // documento successivo: via il pannello dei denti e l'esito dell'ultimo salvataggio
   useEffect(() => {
     setTeethOpen(false);
@@ -277,12 +299,12 @@ export function DocumentViewer(props: {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (/^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement).tagName)) return;
-      if (e.key === "ArrowLeft" && index > 0) onIndex(index - 1);
-      else if (e.key === "ArrowRight" && index < count - 1) onIndex(index + 1);
+      if (e.key === "ArrowLeft" && index > 0) go(index - 1);
+      else if (e.key === "ArrowRight" && index < count - 1) go(index + 1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose, onIndex, index, count]);
+  }, [go, index, count]);
 
   let body;
   if (tooBig) {
@@ -324,7 +346,7 @@ export function DocumentViewer(props: {
       aria-label={`Documento ${doc.originalFilename}`}
       onCancel={(e) => {
         e.preventDefault(); // Esc: chiusura gestita da React, che smonta e revoca l'URL
-        onClose();
+        close();
       }}
     >
       <div className="viewer-patient">
@@ -367,7 +389,7 @@ export function DocumentViewer(props: {
               <DownloadIcon />
             </button>
           )}
-          <button ref={closeRef} type="button" className="button dark" onClick={onClose}>
+          <button ref={closeRef} type="button" className="button dark" onClick={close}>
             Chiudi
           </button>
         </div>
@@ -395,12 +417,12 @@ export function DocumentViewer(props: {
       <div className="viewer-body">
         {body}
         {index > 0 && (
-          <button type="button" className="viewer-arrow prev" onClick={() => onIndex(index - 1)} aria-label="Documento precedente" title="Precedente (←)">
+          <button type="button" className="viewer-arrow prev" onClick={() => go(index - 1)} aria-label="Documento precedente" title="Precedente (←)">
             <Chevron dir="left" />
           </button>
         )}
         {index < count - 1 && (
-          <button type="button" className="viewer-arrow next" onClick={() => onIndex(index + 1)} aria-label="Documento successivo" title="Successivo (→)">
+          <button type="button" className="viewer-arrow next" onClick={() => go(index + 1)} aria-label="Documento successivo" title="Successivo (→)">
             <Chevron dir="right" />
           </button>
         )}
