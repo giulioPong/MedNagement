@@ -71,6 +71,12 @@
   var lost = [];
   var endBad = true;
 
+  /** Foto scattate mentre il collegamento finiva: non si tengono, ma si dice che non sono partite. */
+  function lateFiles(n) {
+    lost.push({ op: "pending", text: n === 1 ? "1 file scelto" : n + " file scelti", unknown: false });
+    showLost();
+  }
+
   function draftsLeft() {
     var out = [];
     var add = function (op, text, written) {
@@ -682,13 +688,15 @@
       picking = false;
       var files = Array.prototype.slice.call(input.files || []);
       input.value = "";
-      if (files.length > 0) ask(files, source[1], input.hasAttribute("capture"));
+      if (files.length > 0 && ended) lateFiles(files.length);
+      else if (files.length > 0) ask(files, source[1], input.hasAttribute("capture"));
     });
   });
   $("more").addEventListener("change", function () {
     var files = Array.prototype.slice.call($("more").files || []);
     $("more").value = "";
-    if (files.length > 0 && pending) addPending(files);
+    if (files.length > 0 && ended) lateFiles(files.length);
+    else if (files.length > 0 && pending) addPending(files);
   });
 
   // ───── nota di seduta, dati e anamnesi ─────

@@ -651,6 +651,44 @@ describe("pagina del telefono", () => {
     expect(revealed()).toBe(true);
   });
 
+  it("ritorno dalla fotocamera: la foto resta, per la sua scheda, senza abbinarsi di nuovo", async () => {
+    const pairings = asked("/abbina");
+    $("file").click();
+    screen(false); // la fotocamera copre la pagina
+    open = BIANCHI; // intanto sul computer si apre un'altra scheda
+    await tick(90_000);
+    screen(true);
+    pick("file", new File(["dati"], "referto.txt")); // arriva prima della risposta del computer
+    expect(revealed()).toBe(false);
+    await tick(10);
+    expect([revealed(), $("confirm").hidden, $("who").textContent]).toEqual([true, false, "Rossi Mario"]);
+    // una seconda foto insieme alla prima, e stavolta la risposta arriva prima della foto
+    $("more").click();
+    screen(false);
+    await tick(5000);
+    screen(true);
+    await tick(10);
+    pick("more", new File(["altri"], "altro.txt"));
+    $("send").click();
+    await tick();
+    expect(sent.map((s) => s.patient)).toEqual(["p1", "p1"]);
+    expect(asked("/abbina")).toBe(pairings);
+    expect($("who").textContent).toBe("Bianchi Anna");
+  });
+
+  it("archivio bloccato con la fotocamera aperta: si dice che la foto non è partita", async () => {
+    $("file").click();
+    screen(false);
+    end(423, "Il computer ha bloccato l'archivio.");
+    await tick(10);
+    screen(true);
+    pick("file", new File(["dati"], "referto.txt"));
+    await tick(10);
+    expect($("status").textContent).toBe("Non inviato: 1 file scelto.");
+    expect([$("work").hidden, $("thumbs").childElementCount, sent.length]).toEqual([true, 0, 0]);
+    expect(leftovers()).not.toMatch(/Rossi|referto/);
+  });
+
   it("pagina ripresa dalla memoria del browser: coperta finché il computer risponde", async () => {
     window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
     expect(revealed()).toBe(false);
