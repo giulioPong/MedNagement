@@ -30,6 +30,11 @@
 //! 7. Dal telefono si può anche chiudere il collegamento, e volendo bloccare l'archivio
 //!    (`Server::finish`): stesso accesso, stessa chiave.
 //!
+//! 8. La pagina tiene aperta una richiesta (`Server::wait_for_end`) a cui si risponde solo quando il
+//!    collegamento finisce: così il telefono toglie subito i dati dallo schermo al blocco
+//!    dell'archivio, senza tenere aperta la porta per dirglielo. A schermo spento la pagina copre i
+//!    dati, e li mostra solo dopo una nuova risposta; a schermo acceso, dopo un minuto senza.
+//!
 //! # Cosa protegge e cosa no
 //! Chi ascolta il Wi-Fi vede solo dati cifrati e non può inviare file (non ha la chiave:
 //! l'invio non si decifra e conta come tentativo fallito), né rimandare quelle viste (nonce già
@@ -319,6 +324,7 @@ impl PhoneBridge {
             failures: 0,
             seen_nonces: HashSet::new(),
             done: VecDeque::new(),
+            waiting: None,
         };
         std::thread::Builder::new().name("telefono".into()).spawn(move || server.run())?;
         *guard(&self.current) = Some(Running { session, stop, state });
@@ -428,6 +434,8 @@ enum Outcome {
     Ok,
     /// Credenziali o dati cifrati non validi.
     Failure,
+    /// Richiesta cifrata già ricevuta: rifiutata, e contata come `Failure`.
+    Replay,
     /// L'archivio non accetta più file.
     Locked,
     /// Il telefono ha chiuso il collegamento.
@@ -477,6 +485,8 @@ struct Server {
     failures: u32,
     seen_nonces: HashSet<[u8; NONCE_LEN]>,
     done: VecDeque<Done>,
+    /// La richiesta tenuta aperta dal telefono abbinato.
+    waiting: Option<TcpStream>,
 }
 
 impl Server {
@@ -497,7 +507,7 @@ impl Server {
                     Outcome::Ok => {}
                     Outcome::Locked => break End::Locked,
                     Outcome::End(why) => break why,
-                    Outcome::Failure => {
+                    Outcome::Failure | Outcome::Replay => {
                         self.failures += 1;
                         if self.failures >= MAX_FAILURES {
                             break End::TooManyFailures;
@@ -518,14 +528,23 @@ impl Server {
             }
         };
         tracing::info!(reason = ?end, received = guard(&self.state).received, "collegamento con il telefono chiuso");
+        if let Some(mut stream) = self.waiting.take() {
+            let (status, message) = match end {
+                End::Locked | End::PhoneLocked => (423, "Il computer ha bloccato l'archivio."),
+                _ => (403, "Il collegamento è stato chiuso dal computer."),
+            };
+            // pochi byte, che il sistema accetta subito: il blocco non aspetta il telefono
+            let _ = stream.set_write_timeout(Some(POLL));
+            self.reply(&mut stream, status, message, Outcome::Ok);
+        }
+        drop(self.listener); // porta chiusa prima di dire al PC che è finito
+        drop(self.secrets);
         let snap = {
             let mut s = guard(&self.state);
             s.ended = Some(end);
             s.online = false;
             s.clone()
         };
-        drop(self.listener); // porta chiusa prima di avvisare il PC
-        drop(self.secrets);
         (self.hooks.on_change)(snap);
     }
 
@@ -569,6 +588,7 @@ impl Server {
             ("GET", "/app.js") => self.script(&mut stream, APP_JS),
             ("GET", "/nacl.js") => self.script(&mut stream, NACL_JS),
             ("POST", "/paziente") => self.follow(&mut stream, &mut head, deadline),
+            ("POST", "/attesa") => self.wait_for_end(stream, &mut head, deadline),
             ("POST", "/file") => self.upload(&mut stream, &mut head, deadline),
             ("POST", "/scheda") => self.record(&mut stream, &mut head, deadline),
             ("POST", "/fine") => self.finish(&mut stream, &mut head, deadline),
@@ -661,7 +681,7 @@ impl Server {
         let nonce: [u8; NONCE_LEN] = nonce.try_into().expect("lunghezza controllata");
         if self.seen_nonces.contains(&nonce) {
             // la stessa richiesta cifrata rimandata: qualcuno che ripete il traffico
-            return Err(self.reply(stream, 409, "Richiesta già ricevuta.", Outcome::Failure));
+            return Err(self.reply(stream, 409, "Richiesta già ricevuta.", Outcome::Replay));
         }
         let cipher = XSalsa20Poly1305::new(Key::from_slice(&self.secrets.key[..]));
         let Ok(plain) = cipher.decrypt(Nonce::from_slice(&nonce), sealed).map(Zeroizing::new) else {
@@ -699,6 +719,18 @@ impl Server {
             self.done.pop_front();
         }
         self.done.push_back(Done { id, digest, reply });
+    }
+
+    /// Richiesta che resta aperta fino alla fine del collegamento (risponde `run`). Una sola: se il
+    /// telefono la rifà, quella di prima si chiude. Se la rete cade mentre è aperta il browser può
+    /// rimandarla identica da solo: si rifiuta, ma non conta come tentativo, altrimenti un Wi-Fi
+    /// instabile chiuderebbe il collegamento.
+    fn wait_for_end(&mut self, mut stream: TcpStream, head: &mut http::Head, deadline: Instant) -> Outcome {
+        if let Err(outcome) = self.open_sealed(&mut stream, head, deadline, NONCE_LEN + TAG_LEN + 1) {
+            return if matches!(outcome, Outcome::Replay) { Outcome::Ok } else { outcome };
+        }
+        self.waiting = Some(stream);
+        Outcome::Ok
     }
 
     /// `secretbox(numero dell'invio (16 byte) || tipo || lunghezza della scheda || scheda || lunghezza del nome || nome UTF-8 ||

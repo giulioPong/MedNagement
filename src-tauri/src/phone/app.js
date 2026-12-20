@@ -43,35 +43,116 @@
     statusLine.className = bad ? "bad" : "";
   }
 
-  /** Fine del collegamento: niente più invii da questa pagina. */
-  function disable(text, bad) {
+  /**
+   * Fine del collegamento: niente più invii, e nessun dato del paziente resta in questa pagina
+   * (né a schermo né nei campi nascosti). Rimane solo quante cose non sono arrivate.
+   */
+  function disable(text, bad, locked) {
+    if (ended) return;
     ended = true;
-    Array.prototype.forEach.call(document.querySelectorAll(".button"), function (b) {
-      b.classList.add("off");
-    });
+    remember(null);
+    if (patient) lost = draftsLeft();
+    wipe();
     Array.prototype.forEach.call(document.querySelectorAll("button, input, textarea, select"), function (el) {
-      if (!el.closest(".tabs")) el.disabled = true;
+      el.disabled = true;
     });
-    confirmBox.hidden = true;
-    // niente sparisce in silenzio: ogni file non partito lo dice
-    (queue || []).forEach(function (item) {
-      notSent(item, "il collegamento è finito");
+    $("offline").hidden = true;
+    $("end").hidden = true;
+    $("covered").hidden = true;
+    $("waiting").hidden = false;
+    $("waiting-title").textContent = locked ? "Archivio bloccato" : "Collegamento chiuso";
+    $("waiting-text").textContent = text;
+    statusLine.hidden = false;
+    endBad = bad !== false;
+    showLost();
+  }
+
+  /** Cosa è rimasto a metà, senza nomi: "1 nota", "2 file"... */
+  var lost = [];
+  var endBad = true;
+
+  /** Foto scattate mentre il collegamento finiva: non si tengono, ma si dice che non sono partite. */
+  function lateFiles(n) {
+    lost.push({ op: "pending", text: n === 1 ? "1 file scelto" : n + " file scelti", unknown: false });
+    showLost();
+  }
+
+  function draftsLeft() {
+    var out = [];
+    var add = function (op, text, written) {
+      // `before`: un invio precedente era già rimasto senza risposta
+      if (uncertain[op]) out.push({ op: op, text: text, unknown: true, before: !!uncertain[op].row });
+      else if (written) out.push({ op: op, text: text, unknown: false });
+    };
+    add("note", "una nota", filled(["note-reason", "note-body", "note-next"]));
+    add("contacts", "le modifiche ai dati", cardLoaded && !unchanged(CONTACTS, values(CONTACTS)));
+    add("anamnesis", "le modifiche all'anamnesi", cardLoaded && !unchanged(ANAMNESIS, values(ANAMNESIS)));
+    add("appointment", "un appuntamento", filled(AGENDA_FIELDS));
+    if (pending) out.push({ op: "pending", text: pending.files.length === 1 ? "1 file scelto" : pending.files.length + " file scelti", unknown: false });
+    return out;
+  }
+
+  /** Alla fine: cosa non è stato inviato e cosa non si sa. Un invio in corso può ancora chiarirsi. */
+  function showLost() {
+    var files = function (state) {
+      var n = items.filter(function (i) {
+        return i.state === state;
+      }).length;
+      return n === 0 ? [] : [n === 1 ? "1 file" : n + " file"];
+    };
+    var drafts = function (unknown) {
+      return lost
+        .filter(function (l) {
+          return l.unknown === unknown;
+        })
+        .map(function (l) {
+          return l.text;
+        });
+    };
+    var no = files("waiting").concat(files("failed"), drafts(false));
+    var maybe = files("sending").concat(files("unknown"), drafts(true));
+    var parts = [];
+    if (no.length > 0) parts.push("Non inviato: " + no.join(", ") + ".");
+    if (maybe.length > 0) parts.push("Esito sconosciuto, controlla nella scheda sul computer: " + maybe.join(", ") + ".");
+    setStatus(parts.join(" "), endBad || parts.length > 0);
+  }
+
+  /** Toglie dalla pagina tutto quello che riguarda un paziente. */
+  function wipe() {
+    if (pending) closeAsk();
+    $("work").hidden = true;
+    Array.prototype.forEach.call(document.querySelectorAll("#work input, #work textarea"), function (el) {
+      el.value = "";
     });
-    if (pending) {
-      var left = pending.files.length;
-      var row = addRow("File scelti");
-      row.className = "bad";
-      row.textContent = (left === 1 ? "1 file scelto" : left + " file scelti") + " e non confermato: non inviato.";
-    }
-    Array.prototype.forEach.call(document.querySelectorAll("#log .retry"), function (b) {
-      b.remove();
+    ["who", "who-birth", "who-allergies", "other-text", "other-go", "ag-busy", "contacts-conflict", "anamnesis-conflict", "confirm-what", "ext", "log"].forEach(
+      function (id) {
+        $(id).textContent = "";
+      },
+    );
+    setStatus("", false);
+    items.forEach(function (i) {
+      i.file = i.name = i.label = i.patient = null;
     });
     queue = [];
-    remember(null);
-    $("offline").hidden = true;
-    $("other").hidden = true;
-    if (!patient) $("waiting").hidden = true;
-    setStatus(text, bad !== false);
+    uncertain = {};
+    patient = remote = saved = taken = null;
+    cardLoaded = false;
+  }
+
+  /** Dopo tanto senza risposte non si sa più se l'archivio è aperto: si coprono i dati, senza perderli. */
+  var COVER_AFTER = 60000;
+  var lastContact = Date.now();
+  var covered = false;
+  /** Cambia ogni volta che la pagina si nasconde o ricompare: le risposte chieste prima non valgono più. */
+  var epoch = 0;
+
+  function cover(on) {
+    if (ended) return;
+    covered = on;
+    $("work").hidden = on || !patient;
+    log.hidden = on; // anche qui ci sono nomi
+    statusLine.hidden = on;
+    $("covered").hidden = !on || !(patient || log.firstChild);
   }
 
   /** Il computer non risponde: si continua a provare, quello che è scritto qui resta. */
@@ -129,6 +210,12 @@
   })();
   var key = fromHex(link.k || "", 32);
   var queue = [];
+  /** Tutti i file di questa pagina, con `state`: waiting, sending, saved, failed, unknown. */
+  var items = [];
+  /** File in attesa di conferma: `{ files: [{ file, url }], kind, camera }`. */
+  var pending = null;
+  /** Invii senza risposta, `{ id, text, row }` per tipo: forse salvati, forse no. */
+  var uncertain = {};
   var busy = false;
   var ended = false;
   /** Scheda mostrata qui, `{ id, name }`: gli invii vanno a questa. */
@@ -150,13 +237,20 @@
     return p.name + (b ? " · " + b : "");
   }
 
+  /** Chiesto, e non ne ha: diverso da un campo vuoto (come `src/allergies.ts`). */
+  var NO_ALLERGIES = "Nessuna allergia nota";
+  function noAllergies(text) {
+    return text.trim().replace(/\s+/g, " ").replace(/\.$/, "").toLowerCase() === NO_ALLERGIES.toLowerCase();
+  }
+
   /** Chi è e a cosa è allergico: sempre in alto, in ogni sezione. */
   function showWho() {
     $("who").textContent = patient.name;
     $("who-birth").textContent = birth(patient.birthDate);
     var allergies = (patient.allergies || "").trim();
-    $("who-allergies").textContent = allergies ? "Allergie: " + allergies : "Allergie non indicate";
-    $("who-allergies").className = allergies ? "some" : "";
+    var none = noAllergies(allergies);
+    $("who-allergies").textContent = none ? NO_ALLERGIES : allergies ? "Allergie: " + allergies : "Allergie non indicate";
+    $("who-allergies").className = allergies && !none ? "some" : "";
   }
 
   /** Dati più nuovi per la stessa scheda. L'oggetto resta lo stesso: lo usano gli invii in corso. */
@@ -172,7 +266,10 @@
   }
 
   if (!key || !window.nacl || !window.fetch) {
-    disable("Apri questa pagina inquadrando il codice mostrato sul computer.");
+    ended = true;
+    $("end").hidden = true;
+    $("waiting-title").textContent = "Telefono non collegato";
+    $("waiting-text").textContent = "Apri questa pagina inquadrando il codice mostrato sul computer.";
     return;
   }
   // prima di usarlo si conserva: se la risposta si perde o il browser si chiude, vale ancora
@@ -227,12 +324,13 @@
     }
   }
 
-  async function post(path, body) {
+  async function post(path, body, signal) {
     var res = await fetch(path, {
       method: "POST",
       body: body,
       credentials: "same-origin",
       cache: "no-store",
+      signal: signal,
       headers: { "Content-Type": "application/octet-stream", "X-Accesso": link.a },
     });
     // il browser l'ha rimandata da solo e la prima era arrivata: com'è andata non si sa
@@ -335,9 +433,6 @@
   }
 
   // ───── scelta del nome, con più scatti di fila ─────
-
-  /** File in attesa di conferma: `{ files: [{ file, url }], kind, camera }`. */
-  var pending = null;
 
   function ask(files, kind, camera) {
     pending = { files: [], kind: kind, camera: camera };
@@ -492,12 +587,9 @@
     row.textContent = label + ": in attesa…";
     item.label = label;
     item.row = row;
+    item.state = "waiting";
+    items.push(item);
     queue.push(item);
-  }
-
-  function notSent(item, why) {
-    item.row.className = "bad";
-    item.row.textContent = item.label + ": non inviato, " + why + ".";
   }
 
   async function sendOne(item) {
@@ -509,14 +601,14 @@
     try {
       data = await prepare(item);
     } catch (e) {
+      item.state = "failed";
+      if (ended) return;
       row.className = "bad";
       row.textContent = label + ": " + e.message;
       return;
     }
-    if (ended) {
-      notSent(item, "il collegamento è finito");
-      return;
-    }
+    if (ended) return; // resta "in attesa": lo conta `showLost`
+    item.state = "sending";
     row.textContent = label + ": invio…";
     var res;
     var answer;
@@ -527,13 +619,16 @@
       else message = await res.text();
     } catch (e) {
       // può essere arrivato lo stesso: si è persa solo la risposta
+      item.state = "unknown";
+      if (ended) return;
       row.className = "bad";
       row.textContent = label + ": esito sconosciuto, il computer non ha risposto. Riprovando non si salva due volte.";
       setOffline(true);
-      if (ended) row.textContent = label + ": esito sconosciuto. Controlla nella scheda sul computer.";
-      else retryButton(row, item);
+      retryButton(row, item);
       return;
     }
+    item.state = res.ok ? "saved" : "failed";
+    if (ended) return;
     if (res.ok) {
       row.className = "ok";
       row.textContent = label + ": salvato in " + answer.category + ".";
@@ -542,7 +637,7 @@
     }
     row.className = "bad";
     row.textContent = label + ": " + message;
-    if (res.status === 403 || res.status === 423) disable(message);
+    if (res.status === 403 || res.status === 423) disable(message, true, res.status === 423);
     else if (res.status === 500) retryButton(row, item);
   }
 
@@ -555,6 +650,7 @@
     b.addEventListener("click", function () {
       row.textContent = item.label + ": in attesa…";
       row.className = "";
+      item.state = "waiting";
       queue.push(item);
       pump();
     });
@@ -566,6 +662,7 @@
     busy = true;
     while (queue.length > 0 && !ended) await sendOne(queue.shift());
     busy = false;
+    if (ended) showLost();
   }
 
   /** Fotocamera o scelta file aperta: la scheda non cambia finché non si torna qui. */
@@ -591,13 +688,15 @@
       picking = false;
       var files = Array.prototype.slice.call(input.files || []);
       input.value = "";
-      if (files.length > 0) ask(files, source[1], input.hasAttribute("capture"));
+      if (files.length > 0 && ended) lateFiles(files.length);
+      else if (files.length > 0) ask(files, source[1], input.hasAttribute("capture"));
     });
   });
   $("more").addEventListener("change", function () {
     var files = Array.prototype.slice.call($("more").files || []);
     $("more").value = "";
-    if (files.length > 0 && pending) addPending(files);
+    if (files.length > 0 && ended) lateFiles(files.length);
+    else if (files.length > 0 && pending) addPending(files);
   });
 
   // ───── nota di seduta, dati e anamnesi ─────
@@ -621,9 +720,6 @@
     anamnesis: { fields: ["a-allergies", "a-conditions", "a-medications", "a-notes"], label: "Anamnesi" },
     appointment: { fields: ["ag-day", "ag-time", "ag-duration", "ag-reason"], label: "Appuntamento" },
   };
-  /** Invii senza risposta, `{ id, text, row }` per tipo: forse salvati, forse no. */
-  var uncertain = {};
-
   /** Mentre si salva i campi si leggono e basta: quello scritto dopo l'invio andrebbe perso. */
   function holdFields(op, on) {
     if (!WRITES[op]) return;
@@ -640,6 +736,7 @@
   }
 
   function lostReply(op) {
+    if (ended) return; // già contato tra gli esiti sconosciuti
     setOffline(true);
     if (!WRITES[op]) {
       setStatus("Il computer non risponde: riprova.", true);
@@ -669,7 +766,7 @@
       var res = await post("/scheda", seal(new TextEncoder().encode(JSON.stringify({ outcomeOf: last.id }))));
       if (!res.ok) {
         var message = await res.text();
-        if (res.status === 403 || res.status === 423) disable(message);
+        if (res.status === 403 || res.status === 423) disable(message, true, res.status === 423);
         else setStatus(message, true);
         return null;
       }
@@ -720,9 +817,20 @@
         lostReply(op);
         return null;
       }
+      if (ended) {
+        // il collegamento è finito mentre si salvava, ma la risposta è arrivata: si sa com'è andata
+        lost = lost.filter(function (l) {
+          if (l.op === op && !res.ok && !l.before) l.unknown = false;
+          return l.op !== op || !card;
+        });
+        showLost();
+        return null;
+      }
       if (!res.ok) {
         if (res.status === 403 || res.status === 423) {
-          disable(message);
+          // rifiutata: non salvata, a meno che un invio di prima non sia rimasto senza risposta
+          if (uncertain[op] && !uncertain[op].row) settle(op);
+          disable(message, true, res.status === 423);
         } else {
           settle(op); // rifiutato o non riuscito: di sicuro non è salvato
           setStatus(message, true);
@@ -874,7 +982,7 @@
       };
       choose("Usa quella del computer", theirs);
       choose("Tieni la mia", null);
-      if (op === "anamnesis" && mine && theirs) choose("Tieni tutte e due", theirs + "\n" + mine);
+      if (op === "anamnesis" && mine && theirs) choose("Tieni tutte e due", f[1] !== "allergies" ? theirs + "\n" + mine : noAllergies(theirs) ? mine : noAllergies(mine) ? theirs : theirs + "\n" + mine);
       box.appendChild(item);
     });
     if (updated.length > 0) box.insertBefore(line(box, "Aggiornati con i dati del computer: " + updated.join(", ") + "."), box.children[1]);
@@ -960,6 +1068,14 @@
     follow();
   }
 
+  $("a-none").addEventListener("click", function () {
+    if (ended || saving) return;
+    if ($("a-allergies").value.trim()) setStatus("C'è già qualcosa scritto nelle allergie: cancellalo prima, se non è più vero.", true);
+    else {
+      $("a-allergies").value = NO_ALLERGIES;
+      setStatus("Ora salva l'anamnesi.", false);
+    }
+  });
   $("contacts-send").addEventListener("click", function () {
     if (!$("c-last").value.trim() || !$("c-first").value.trim()) {
       setStatus("Cognome e nome non possono restare vuoti.", true);
@@ -1124,7 +1240,7 @@
     $("card-wait").hidden = false;
     patient = next && { id: next.id, name: next.name, birthDate: next.birthDate, allergies: next.allergies };
     $("other").hidden = true;
-    $("work").hidden = !patient;
+    $("work").hidden = covered || !patient;
     $("waiting").hidden = !!patient;
     if (!patient) {
       $("waiting-title").textContent = "Telefono collegato";
@@ -1182,11 +1298,15 @@
   var paired = false;
 
   /** A ogni apertura della pagina: la prima volta abbina, poi conferma che è lo stesso telefono. */
-  async function pair() {
+  /** Oltre questo tempo il controllo si rifà: dopo una sospensione può restare appeso per minuti. */
+  var ASK_TIMEOUT = 10000;
+
+  async function pair(signal) {
     var plain = new Uint8Array(32);
     plain.set(fromHex(link.t || "", 16) || new Uint8Array(16), 0);
     plain.set(fromHex(link.a, 16), 16);
-    var res = await post("/abbina", seal(plain));
+    var res = await post("/abbina", seal(plain), signal);
+    if (ended) return;
     if (res.ok) paired = true;
     else disable(await res.text());
   }
@@ -1194,30 +1314,77 @@
   async function askPatient() {
     if (asking || ended || document.hidden) return;
     asking = true;
+    var mine = epoch;
+    var stop = new AbortController();
+    var timer = setInterval(function () {
+      if (!busy && !saving) stop.abort(); // durante un invio lungo il computer risponde dopo
+    }, ASK_TIMEOUT);
     try {
-      if (!paired) await pair();
-      if (!paired) return;
-      var res = await post("/paziente", seal(new Uint8Array(0)));
+      if (!paired) await pair(stop.signal);
+      if (!paired || mine !== epoch) return;
+      var res = await post("/paziente", seal(new Uint8Array(0)), stop.signal);
       if (!res.ok) {
         var message = await res.text();
-        if (res.status === 403 || res.status === 423) disable(message);
+        if (res.status === 403 || res.status === 423) disable(message, true, res.status === 423);
         return;
       }
       var answer = openReply(new Uint8Array(await res.arrayBuffer()));
-      if (!answer) return;
+      // chiesto prima che lo schermo si spegnesse: intanto l'archivio può essere stato bloccato
+      if (!answer || ended || mine !== epoch) return;
+      lastContact = Date.now();
       setOffline(false);
+      cover(false);
+      waitForEnd();
       setAgenda(answer.agenda);
       remote = answer.patient;
       synced = true;
       follow();
     } catch (e) {
-      setOffline(true);
+      if (mine === epoch) setOffline(true);
     } finally {
-      asking = false;
+      clearInterval(timer);
+      if (mine === epoch) asking = false;
     }
   }
-  setInterval(askPatient, FOLLOW_EVERY);
-  document.addEventListener("visibilitychange", askPatient);
+
+  /** La richiesta aperta, `{ epoch, stop }`. */
+  var waiter = null;
+  /** Richiesta che il computer lascia aperta e chiude quando finisce il collegamento: i dati
+   * spariscono da qui appena l'archivio si blocca, non al prossimo controllo. A schermo spento il
+   * telefono può averla interrotta senza dirlo: quando la pagina ricompare si rifà. */
+  async function waitForEnd() {
+    if (ended || (waiter && waiter.epoch === epoch)) return;
+    if (waiter) waiter.stop.abort();
+    var mine = (waiter = { epoch: epoch, stop: new AbortController() });
+    try {
+      var res = await post("/attesa", seal(new Uint8Array(0)), mine.stop.signal);
+      var message = await res.text();
+      if (res.status === 403 || res.status === 423) disable(message, true, res.status === 423);
+    } catch (e) {
+      // rete caduta: la rifà `askPatient` appena il computer risponde
+    } finally {
+      if (waiter === mine) waiter = null;
+    }
+  }
+
+  setInterval(function () {
+    if (!covered && Date.now() - lastContact > COVER_AFTER) cover(true);
+    askPatient();
+  }, FOLLOW_EVERY);
+
+  /** Si copre già quando la pagina si nasconde, così al ritorno non si vede nemmeno per un attimo
+   * la scheda di prima: ricompare solo con una risposta chiesta da adesso in poi. */
+  function recheck() {
+    if (ended) return;
+    epoch++;
+    asking = false;
+    cover(true);
+    askPatient(); // non fa nulla finché la pagina è nascosta
+  }
+  document.addEventListener("visibilitychange", recheck);
+  window.addEventListener("pageshow", function (e) {
+    if (e.persisted) recheck(); // pagina ripresa com'era, senza ricaricarla
+  });
   askPatient();
 
   // ───── fine ─────
@@ -1227,7 +1394,7 @@
       setStatus("Aspetta che finiscano gli invii, poi disconnetti.", true);
       return;
     }
-    if (unsent() && !window.confirm("Quello che non hai inviato per " + identity(patient) + " andrà perso. Disconnettere?")) return;
+    if (unsent() && !window.confirm("Quello che non hai inviato" + (covered ? "" : " per " + identity(patient)) + " andrà perso. Disconnettere?")) return;
     if (lock && !window.confirm("Bloccare l'archivio sul computer? Per riaprirlo servirà la password.")) return;
     if (document.querySelector("#log .retry") && !window.confirm("Ci sono file non inviati o con esito sconosciuto: dopo non si potrà più riprovare. Disconnettere?"))
       return;
@@ -1241,14 +1408,14 @@
     }
     if (!res.ok) {
       var message = await res.text();
-      if (res.status === 403) disable(message);
+      if (res.status === 403) disable(message, true, false);
       else setStatus(message, true);
       return;
     }
-    $("work").hidden = true; // niente dati del paziente su una pagina finita
     disable(
       lock ? "Disconnesso e archivio bloccato sul computer. Puoi chiudere questa pagina." : "Disconnesso. Puoi chiudere questa pagina.",
       false,
+      lock,
     );
   }
 

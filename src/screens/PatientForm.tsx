@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api } from "../api/commands";
 import type { Patient, PatientHit } from "../api/types";
 import { DateField } from "../components/DateField";
+import { PatientBar } from "../components/AllergyNote";
 import { BirthFields } from "../components/BirthFields";
 import { ConflictPanel } from "../components/ConflictPanel";
 import { compareVersions } from "../conflict";
@@ -179,8 +180,11 @@ export function PatientForm(props: {
 
   return (
     <section className="patient-form">
-      <h1>{editing ? `Modifica ${props.patient!.lastName} ${props.patient!.firstName}` : "Nuovo paziente"}</h1>
-      {base && <p className="patient-sub">Nascita {formatBirth(base.birthDate)}</p>}
+      {base ? (
+        <PatientBar title={`Modifica ${base.lastName} ${base.firstName}`} birth={formatBirth(base.birthDate)} allergies={base.anamnesis.allergies} />
+      ) : (
+        <h1>Nuovo paziente</h1>
+      )}
       <form onSubmit={submit} className="form-grid" noValidate>
         <div className="field">
           <label htmlFor="pf-last">Cognome</label>

@@ -29,7 +29,7 @@ const doc = (id: string): DocumentInfo => ({
 const DOCS = [doc("a"), doc("b"), doc("c")];
 
 function Viewer({ index, onIndex }: { index: number; onIndex: (i: number) => void }) {
-  return <DocumentViewer docs={DOCS} index={index} onIndex={onIndex} onClose={() => {}} />;
+  return <DocumentViewer patient={{ name: "Rossi Mario", birthDate: "1958-03-14", allergies: "Penicillina" }} docs={DOCS} index={index} onIndex={onIndex} onClose={() => {}} />;
 }
 
 describe("DocumentViewer", () => {

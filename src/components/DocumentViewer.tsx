@@ -4,6 +4,8 @@ import { api } from "../api/commands";
 import type { DocumentInfo } from "../api/types";
 import { formatBytes, formatDate } from "../format";
 import { formatTeeth } from "../teeth";
+import { AllergyNote } from "./AllergyNote";
+import { PatientIdentity } from "./PatientIdentity";
 import { DownloadIcon, ToothIcon } from "./DocTag";
 import { TeethField } from "./TeethField";
 
@@ -208,6 +210,8 @@ function Chevron({ dir }: { dir: "left" | "right" }) {
  * scarica il file e si indicano i denti. Ogni apertura registra OPEN_FILE (lo fa Rust).
  */
 export function DocumentViewer(props: {
+  /** Di chi sono i documenti: si vede sempre, con le allergie. */
+  patient: { name: string; birthDate: string; allergies: string };
   docs: DocumentInfo[];
   index: number;
   onIndex: (i: number) => void;
@@ -323,6 +327,12 @@ export function DocumentViewer(props: {
         onClose();
       }}
     >
+      <div className="viewer-patient">
+        <span className="viewer-patient-who">
+          <PatientIdentity name={props.patient.name} birthDate={props.patient.birthDate} />
+        </span>
+        <AllergyNote allergies={props.patient.allergies} />
+      </div>
       <header className="viewer-bar">
         <div className="viewer-title">
           <strong>{doc.originalFilename}</strong>

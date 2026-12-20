@@ -1,3 +1,4 @@
+import { allergyState } from "../allergies";
 import { useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { DocumentInfo, Patient, PatientNote } from "../api/types";
@@ -84,10 +85,10 @@ export function PatientSheet(props: { studio: string; patient: Patient; notes: P
       </table>
 
       <h3>Anamnesi</h3>
-      {a.allergies.trim() && <p className="print-alert">ALLERGIE: {a.allergies.trim()}</p>}
+      {allergyState(a.allergies) === "known" && <p className="print-alert">ALLERGIE: {a.allergies.trim()}</p>}
       <table className="print-table">
         <tbody>
-          {row("Allergie", a.allergies)}
+          {row("Allergie", a.allergies.trim() || "non indicate")}
           {row("Patologie rilevanti", a.conditions)}
           {row("Terapie in corso", a.medications)}
           {row("Note cliniche", a.clinicalNotes)}

@@ -6,6 +6,7 @@ import { todayIso } from "../dates";
 import { plural } from "../format";
 import { usePhoneUpdates } from "../session/PhoneContext";
 import { useNowMin } from "../useNowMin";
+import { AllergyNote } from "./AllergyNote";
 import { PatientIdentity } from "./PatientIdentity";
 
 /** "La giornata" nella pagina iniziale: chi tocca adesso, a che punto si è e tutti gli impegni di oggi. */
@@ -65,13 +66,7 @@ export function TodayCard(props: { onAgenda: () => void; onOpenPatient?: (id: st
                   <span className="today-time">{formatTime(next.startMin)}</span> <PatientIdentity name={next.name} birthDate={next.birthDate} />
                 </p>
                 {next.reason && <p className="today-soft">{next.reason}</p>}
-                {next.allergies && (
-                  <p className="callout danger">
-                    <span>
-                      <strong>Allergie:</strong> {next.allergies}
-                    </span>
-                  </p>
-                )}
+                {next.patientId && <AllergyNote allergies={next.allergies} />}
               </>
             ) : (
               <p className="today-next">Nessun altro appuntamento per oggi</p>

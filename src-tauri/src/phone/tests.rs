@@ -408,6 +408,69 @@ fn archivio_bloccato_chiude_il_collegamento() {
     assert_eq!(t.wait_end(), End::Locked);
 }
 
+/// Il telefono deve togliere i dati dallo schermo: lo sa subito, e la porta si chiude lo stesso.
+#[test]
+fn chi_aspetta_la_fine_la_sa_subito() {
+    for (why, status) in [(End::Locked, 423), (End::Disconnected, 403)] {
+        let t = start(quick());
+        let access = t.pair();
+        // senza accesso non si aspetta nulla
+        assert_eq!(t.post_to("/attesa", None, &seal(&t.key(), [1; 24], &[])).status, 403);
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::scope(|s| {
+            for n in [2u8, 3] {
+                let (t, access, tx) = (&t, access.as_str(), tx.clone());
+                s.spawn(move || {
+                    let body = seal(&t.key(), [n; 24], &[]);
+                    let c = format!("X-Accesso: {access}\r\n");
+                    let mut req = format!("POST /attesa HTTP/1.1\r\nHost: {}\r\n{c}Content-Length: {}\r\n\r\n", t.link.address, body.len()).into_bytes();
+                    req.extend_from_slice(&body);
+                    let mut conn = TcpStream::connect(&t.link.address).unwrap();
+                    conn.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+                    conn.write_all(&req).unwrap();
+                    let mut out = Vec::new();
+                    let _ = conn.read_to_end(&mut out);
+                    tx.send((n, String::from_utf8_lossy(&out).into_owned())).unwrap();
+                });
+                std::thread::sleep(Duration::from_millis(400));
+            }
+            // la seconda richiesta ha preso il posto della prima, chiusa senza risposta
+            assert_eq!(rx.recv_timeout(Duration::from_secs(2)).unwrap(), (2, String::new()));
+            // intanto il resto funziona
+            assert_eq!(t.post(Some(&access), &seal(&t.key(), [4; 24], &item(Kind::Photo, JPEG))).status, 200);
+            assert!(rx.try_recv().is_err(), "nessuna risposta finché il collegamento è aperto");
+            if why == End::Locked {
+                t.alive.store(false, Ordering::SeqCst);
+            } else {
+                t.bridge.stop(why);
+            }
+            let (n, answer) = rx.recv_timeout(Duration::from_secs(2)).unwrap();
+            assert!(n == 3 && answer.starts_with(&format!("HTTP/1.1 {status} ")), "{answer}");
+            assert!(!answer.contains("Rossi"));
+        });
+        assert_eq!(t.wait_end(), why);
+        assert!(TcpStream::connect(&t.link.address).is_err(), "porta ancora aperta");
+    }
+}
+
+/// Con la rete che va e viene il browser rimanda da solo la richiesta rimasta aperta.
+#[test]
+fn attesa_rimandata_dal_browser_non_chiude_il_collegamento() {
+    let t = start(quick());
+    let access = t.pair();
+    let body = seal(&t.key(), [9; 24], &[]);
+    assert_eq!(t.post_to("/paziente", Some(&access), &body).status, 200); // numero già usato
+    for _ in 0..MAX_FAILURES * 2 {
+        assert_eq!(t.post_to("/attesa", Some(&access), &body).status, 409);
+    }
+    assert_eq!(t.post(Some(&access), &seal(&t.key(), [8; 24], &item(Kind::Photo, JPEG))).status, 200);
+    // altrove una richiesta ripetuta conta ancora
+    for _ in 0..MAX_FAILURES {
+        assert_eq!(t.post_to("/paziente", Some(&access), &body).status, 409);
+    }
+    assert_eq!(t.wait_end(), End::TooManyFailures);
+}
+
 #[test]
 fn salvataggio_non_riuscito_si_puo_riprovare() {
     let t = start(quick());

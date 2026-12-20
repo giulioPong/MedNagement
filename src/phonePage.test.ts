@@ -27,6 +27,7 @@ let sent: { path: string; patient: string; request?: { op: string } & Record<str
 let confirmAnswer: boolean;
 let agenda: boolean;
 let listeners: Parameters<typeof document.addEventListener>[];
+let windowListeners: Parameters<typeof window.addEventListener>[];
 /** La richiesta arriva e viene salvata, ma la risposta si perde. */
 let lost: boolean;
 /** Il computer non risponde finché non si chiama `release`. */
@@ -35,6 +36,8 @@ let held: Promise<void> | null;
 let refuse: { status: number; text: string } | null;
 /** Numeri degli invii salvati (il computer vero li ricorda, `phone::Done`). */
 let done: Map<string, Response>;
+/** Chiude la richiesta tenuta aperta, come il computer quando finisce il collegamento. */
+let end: (status: number, text: string) => void;
 
 function reply(json: unknown): Response {
   const nonce = nacl.randomBytes(24);
@@ -51,6 +54,7 @@ async function computer(path: string, init: { body: Uint8Array; headers: Record<
     return phone === access ? new Response("{}") : new Response("Collegamento non valido", { status: 403 });
   }
   if (init.headers["X-Accesso"] !== phone) return new Response("Collegamento non valido", { status: 403 });
+  if (path === "/attesa") return new Promise((r) => (end = (status, text) => r(new Response(text, { status }))));
   if (path === "/paziente") return reply({ patient: open, agenda });
   if (path === "/scheda") {
     const { patientId, request } = JSON.parse(new TextDecoder().decode(plain));
@@ -129,10 +133,17 @@ beforeEach(async () => {
   });
   // ogni prova riparte da una pagina nuova: gli ascoltatori su `document` si tolgono alla fine
   listeners = [];
+  windowListeners = [];
+  Object.defineProperty(document, "hidden", { value: false, configurable: true });
   const add = document.addEventListener.bind(document);
   vi.spyOn(document, "addEventListener").mockImplementation((...a: Parameters<typeof add>) => {
     listeners.push(a);
     add(...a);
+  });
+  const addWindow = window.addEventListener.bind(window);
+  vi.spyOn(window, "addEventListener").mockImplementation((...a: Parameters<typeof addWindow>) => {
+    windowListeners.push(a);
+    addWindow(...a);
   });
   vi.stubGlobal("confirm", vi.fn(() => confirmAnswer));
   phone = null;
@@ -144,6 +155,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   listeners.forEach(([type, fn, opts]) => document.removeEventListener(type, fn, opts));
+  windowListeners.forEach(([type, fn, opts]) => window.removeEventListener(type, fn, opts));
   vi.unstubAllGlobals();
   location.hash = "";
 });
@@ -165,7 +177,7 @@ describe("pagina del telefono", () => {
     localStorage.clear();
     await openPage(LINK);
     expect($("work").hidden).toBe(true);
-    expect($("status").textContent).toBe("Collegamento non valido");
+    expect($("waiting-text").textContent).toBe("Collegamento non valido");
   });
 
   it("risposta all'abbinamento persa: si riprova da solo con lo stesso accesso", async () => {
@@ -471,7 +483,32 @@ describe("pagina del telefono", () => {
     expect($<HTMLSelectElement>("ag-duration").disabled).toBe(false);
   });
 
-  it("archivio bloccato a metà coda: ogni file dice com'è andata", async () => {
+  /** Quello che resta leggibile o recuperabile dalla pagina, campi nascosti compresi. */
+  const leftovers = () =>
+    document.body.textContent + Array.from(document.querySelectorAll<HTMLInputElement>("#work input, #work textarea"), (e) => e.value).join("|");
+
+  it("archivio bloccato: i dati spariscono subito, anche dai campi nascosti, e si sa cosa è rimasto fuori", async () => {
+    open = { ...ROSSI, allergies: "Penicillina" };
+    await tick();
+    $("tab-card").click();
+    await tick(10);
+    type("c-address", "Via Segreta 1");
+    $("tab-note").click();
+    type("note-body", "Nota riservata");
+    expect(leftovers()).toMatch(/Rossi.*Penicillina/s);
+    end(423, "Il computer ha bloccato l'archivio.");
+    await tick(10);
+    expect($("waiting-title").textContent).toBe("Archivio bloccato");
+    expect($("status").textContent).toBe("Non inviato: una nota, le modifiche ai dati.");
+    expect([$("work").hidden, $("end").hidden, $("waiting").hidden]).toEqual([true, true, false]);
+    expect(leftovers()).not.toMatch(/Rossi|1958|Penicillina|Segreta|riservata/);
+    expect(localStorage.length).toBe(0);
+    // e non torna nulla, nemmeno se il computer risponde ancora
+    await tick(10_000);
+    expect(leftovers()).not.toMatch(/Rossi/);
+  });
+
+  it("blocco a metà coda: si contano i file non inviati, e l'invio in corso si chiarisce quando risponde", async () => {
     let release = () => {};
     held = new Promise((r) => (release = r));
     for (const name of ["a.txt", "b.txt", "c.txt"]) {
@@ -480,17 +517,220 @@ describe("pagina del telefono", () => {
     }
     pick("file", new File(["d"], "d.txt")); // scelto, non confermato
     await tick(10);
-    const rows = () => Array.from($("log").children, (li) => li.textContent);
-    expect(rows().filter((t) => /in attesa/.test(t!))).toHaveLength(2);
-    refuse = { status: 423, text: "Il computer ha bloccato l'archivio: il file non è stato salvato." };
+    end(423, "Il computer ha bloccato l'archivio.");
+    await tick(10);
+    expect($("status").textContent).toBe(
+      "Non inviato: 2 file, 1 file scelto. Esito sconosciuto, controlla nella scheda sul computer: 1 file.",
+    );
+    release(); // il primo era arrivato in tempo
+    await tick(10);
+    expect($("status").textContent).toBe("Non inviato: 2 file, 1 file scelto.");
+    expect(sent).toHaveLength(1);
+    expect(leftovers()).not.toMatch(/Rossi|\.txt/);
+  });
+
+  it("blocco mentre si salva una nota: salvata, rifiutata o senza risposta", async () => {
+    const lockDuringSave = async (after: () => void) => {
+      let release = () => {};
+      held = new Promise((r) => (release = r));
+      type("note-body", "Controllo");
+      $("note-send").click();
+      await tick(10);
+      end(423, "Il computer ha bloccato l'archivio.");
+      await tick(10);
+      expect($("status").textContent).toMatch(/^Esito sconosciuto.*: una nota\.$/);
+      after();
+      release();
+      await tick(10);
+      held = null;
+      const text = $("status").textContent;
+      expect(leftovers()).not.toMatch(/Rossi|Controllo/);
+      refuse = null;
+      lost = false;
+      phone = null;
+      await openPage(LINK);
+      return text;
+    };
+    expect(await lockDuringSave(() => {})).toBe("");
+    expect(await lockDuringSave(() => (refuse = { status: 423, text: "Bloccato" }))).toBe("Non inviato: una nota.");
+    expect(await lockDuringSave(() => (lost = true))).toMatch(/^Esito sconosciuto/);
+  });
+
+  it("un minuto senza risposte: i dati si coprono, e tornano con quello che era scritto", async () => {
+    type("note-body", "Bozza");
+    down = true;
+    await tick(50_000);
+    expect($("work").hidden).toBe(false);
+    await tick(15_000);
+    expect([$("work").hidden, $("log").hidden, $("covered").hidden, $("offline").hidden]).toEqual([true, true, false, false]);
+    down = false;
+    await tick();
+    expect([$("work").hidden, $("covered").hidden, $("offline").hidden]).toEqual([false, true, true]);
+    expect($<HTMLTextAreaElement>("note-body").value).toBe("Bozza");
+  });
+
+  /** Lo schermo si spegne o si riaccende. */
+  const screen = (on: boolean) => {
+    Object.defineProperty(document, "hidden", { value: !on, configurable: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+  const revealed = () => !$("work").hidden || !$("log").hidden || !$("status").hidden;
+  const asked = (path: string) => vi.mocked(fetch).mock.calls.filter(([p]) => p === path).length;
+
+  it("schermo spento: coperto subito, e al ritorno si mostra solo dopo la risposta del computer", async () => {
+    type("note-body", "Bozza");
+    const waits = asked("/attesa");
+    screen(false);
+    expect(revealed()).toBe(false);
+    await tick(5000); // pochi secondi bastano
+    expect(revealed()).toBe(false);
+    screen(true);
+    expect(revealed()).toBe(false); // il controllo è partito, la risposta non c'è ancora
+    await tick(10);
+    expect([revealed(), $("covered").hidden]).toEqual([true, true]);
+    expect($<HTMLTextAreaElement>("note-body").value).toBe("Bozza");
+    // la richiesta rimasta aperta può essere morta con lo schermo spento: se ne apre un'altra, e funziona
+    expect(asked("/attesa")).toBe(waits + 1);
+    end(423, "Il computer ha bloccato l'archivio.");
+    await tick(10);
+    expect($("waiting-title").textContent).toBe("Archivio bloccato");
+    expect(leftovers()).not.toMatch(/Rossi|Bozza/);
+  });
+
+  it("archivio bloccato a schermo spento: al ritorno i dati non si vedono mai", async () => {
+    screen(false);
+    down = true; // il computer ha chiuso la porta, e l'avviso non è arrivato
+    screen(true);
+    for (let i = 0; i < 20; i++) {
+      expect(revealed()).toBe(false);
+      await tick(500);
+    }
+    expect([$("covered").hidden, $("offline").hidden]).toEqual([false, false]);
+  });
+
+  it("blocco avvisato mentre è coperto: si svuota e lo dice", async () => {
+    screen(false);
+    end(423, "Il computer ha bloccato l'archivio.");
+    await tick(10);
+    expect([$("covered").hidden, $("waiting-title").textContent]).toEqual([true, "Archivio bloccato"]);
+    screen(true);
+    await tick();
+    expect(leftovers()).not.toMatch(/Rossi/);
+    expect($("work").hidden).toBe(true);
+  });
+
+  it("controllo rimasto appeso con lo schermo spento: non vale al ritorno e non blocca quello nuovo", async () => {
+    const answers: (() => void)[] = [];
+    vi.mocked(fetch).mockImplementation(((path: string, init: Parameters<typeof network>[1]) =>
+      path === "/paziente" ? new Promise((r) => answers.push(() => r(network(path, init)))) : network(path, init)) as never);
+    await tick(); // parte un controllo, e lo schermo si spegne prima della risposta
+    expect(answers).toHaveLength(1);
+    screen(false);
+    screen(true);
+    expect(answers).toHaveLength(2); // quello nuovo parte subito
+    answers[0]();
+    await tick(10);
+    expect(revealed()).toBe(false);
+    answers[1]();
+    await tick(10);
+    expect(revealed()).toBe(true);
+  });
+
+  it("controllo senza risposta: dopo dieci secondi si rifà", async () => {
+    vi.mocked(fetch).mockImplementation(((path: string, init: Parameters<typeof network>[1] & { signal?: AbortSignal }) =>
+      path === "/paziente" && down
+        ? new Promise((_, no) => init.signal!.addEventListener("abort", () => no(new Error("interrotta"))))
+        : network(path, init)) as never);
+    down = true;
+    screen(false);
+    screen(true);
+    await tick(5000);
+    down = false;
+    expect(revealed()).toBe(false);
+    await tick(8000);
+    expect(revealed()).toBe(true);
+  });
+
+  it("ritorno dalla fotocamera: la foto resta, per la sua scheda, senza abbinarsi di nuovo", async () => {
+    const pairings = asked("/abbina");
+    $("file").click();
+    screen(false); // la fotocamera copre la pagina
+    open = BIANCHI; // intanto sul computer si apre un'altra scheda
+    await tick(90_000);
+    screen(true);
+    pick("file", new File(["dati"], "referto.txt")); // arriva prima della risposta del computer
+    expect(revealed()).toBe(false);
+    await tick(10);
+    expect([revealed(), $("confirm").hidden, $("who").textContent]).toEqual([true, false, "Rossi Mario"]);
+    // una seconda foto insieme alla prima, e stavolta la risposta arriva prima della foto
+    $("more").click();
+    screen(false);
+    await tick(5000);
+    screen(true);
+    await tick(10);
+    pick("more", new File(["altri"], "altro.txt"));
+    $("send").click();
+    await tick();
+    expect(sent.map((s) => s.patient)).toEqual(["p1", "p1"]);
+    expect(asked("/abbina")).toBe(pairings);
+    expect($("who").textContent).toBe("Bianchi Anna");
+  });
+
+  it("archivio bloccato con la fotocamera aperta: si dice che la foto non è partita", async () => {
+    $("file").click();
+    screen(false);
+    end(423, "Il computer ha bloccato l'archivio.");
+    await tick(10);
+    screen(true);
+    pick("file", new File(["dati"], "referto.txt"));
+    await tick(10);
+    expect($("status").textContent).toBe("Non inviato: 1 file scelto.");
+    expect([$("work").hidden, $("thumbs").childElementCount, sent.length]).toEqual([true, 0, 0]);
+    expect(leftovers()).not.toMatch(/Rossi|referto/);
+  });
+
+  it("pagina ripresa dalla memoria del browser: coperta finché il computer risponde", async () => {
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    expect(revealed()).toBe(false);
+    await tick(10);
+    expect(revealed()).toBe(true);
+  });
+
+  it("un salvataggio che finisce mentre è coperto non scopre la scheda", async () => {
+    let release = () => {};
+    held = new Promise((r) => (release = r));
+    type("note-body", "Controllo");
+    $("note-send").click();
+    await tick(10);
+    open = { ...ROSSI, id: "p9", name: "Verdi Anna" };
+    screen(false);
     release();
     await tick(10);
-    expect(rows()).toHaveLength(4);
-    expect(rows().filter((t) => /: non inviato, il collegamento è finito/.test(t!))).toHaveLength(2);
-    expect(rows().filter((t) => /a\.txt.*non è stato salvato/.test(t!))).toHaveLength(1);
-    expect(rows()[0]).toBe("1 file scelto e non confermato: non inviato.");
-    expect(document.querySelector("#log .retry")).toBeNull();
-    expect(sent).toHaveLength(0);
+    expect(sent).toHaveLength(1);
+    expect(revealed()).toBe(false);
+    screen(true);
+    await tick(10);
+    expect(revealed()).toBe(true);
+    expect($("who").textContent).toBe("Verdi Anna");
+  });
+
+  it("nessuna allergia nota è diverso da non indicate, e si scrive con un tocco", async () => {
+    const line = () => [$("who-allergies").textContent, $("who-allergies").className];
+    expect(line()).toEqual(["Allergie non indicate", ""]);
+    $("tab-card").click();
+    await tick(10);
+    $("a-none").click();
+    expect($<HTMLTextAreaElement>("a-allergies").value).toBe("Nessuna allergia nota");
+    $<HTMLTextAreaElement>("a-allergies").value = "Lattice";
+    $("a-none").click(); // quello che c'è scritto non si sostituisce
+    expect($<HTMLTextAreaElement>("a-allergies").value).toBe("Lattice");
+    $<HTMLTextAreaElement>("a-allergies").value = "";
+    open = { ...ROSSI, allergies: "Nessuna allergia nota" };
+    await tick();
+    expect(line()).toEqual(["Nessuna allergia nota", ""]);
+    open = { ...ROSSI, allergies: "Lattice" };
+    await tick();
+    expect(line()).toEqual(["Allergie: Lattice", "some"]);
   });
 
   it("file salvato ma risposta persa: Riprova non lo duplica, e Disconnetti avvisa", async () => {

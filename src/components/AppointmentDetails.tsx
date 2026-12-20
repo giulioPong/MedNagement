@@ -1,5 +1,6 @@
 import { formatDuration, formatRange, isBusy, overlapsOf, overlapText, STATUS_LABELS } from "../agenda";
 import type { Appointment, AppointmentStatus } from "../api/types";
+import { AllergyNote } from "./AllergyNote";
 import { PatientIdentity } from "./PatientIdentity";
 import { CopyValue } from "./CopyValue";
 
@@ -30,19 +31,12 @@ export function AppointmentDetails(props: {
         <PatientIdentity name={a.name} birthDate={a.birthDate} />
       </h2>
       {a.reason && <p className="appt-reason">{a.reason}</p>}
-      {a.allergies && (
-        <p className="callout danger">
-          <span>
-            <strong>Allergie:</strong> {a.allergies}
-          </span>
-        </p>
-      )}
+      {a.patientId && <AllergyNote allergies={a.allergies} />}
       {clashes.length > 0 && <p className="callout warning">Si sovrappone a {overlapText(clashes)}</p>}
       <p className="appt-soft">
         {a.patientId ? (
           <>
             {a.phone ? <CopyValue value={a.phone} label="Telefono" /> : "nessun telefono nella scheda"}
-            {!a.allergies && " · nessuna allergia indicata"}
           </>
         ) : (
           "Appuntamento senza scheda."
