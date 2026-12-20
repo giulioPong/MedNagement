@@ -3,9 +3,10 @@ import { errorMessage } from "../api/client";
 import { api } from "../api/commands";
 import type { Recall } from "../api/types";
 import { todayIso } from "../dates";
-import { formatAge, formatDate } from "../format";
+import { formatDate } from "../format";
 import { recallWhen } from "./ClinicalDiary";
 import { ErrorCallout } from "./ErrorCallout";
+import { PatientIdentity } from "./PatientIdentity";
 
 /**
  * Richiami in scadenza nella pagina iniziale: dal diario clinico, quelli scaduti da poco o in
@@ -65,8 +66,7 @@ export function Recalls(props: { onOpen: (patientId: string) => void; emptyText?
           <li key={r.patientId}>
             <button type="button" className="recall" onClick={() => props.onOpen(r.patientId)}>
               <span className="recall-name">
-                {r.lastName} {r.firstName}
-                <span className="recall-age"> · {formatAge(r.birthDate)}</span>
+                <PatientIdentity name={`${r.lastName} ${r.firstName}`} birthDate={r.birthDate} />
               </span>
               {r.reason && <span className="recall-reason">{r.reason}</span>}
               <span className={r.nextVisitDate < today ? "recall-chip overdue" : "recall-chip"}>

@@ -7,7 +7,7 @@ import { BirthFields } from "../components/BirthFields";
 import { ConflictPanel } from "../components/ConflictPanel";
 import { compareVersions } from "../conflict";
 import { missingForFiscalCode } from "../fiscalCode";
-import { ageFrom, formatDate } from "../format";
+import { ageFrom, formatBirth, formatDate } from "../format";
 import type { GuardianRole } from "../api/types";
 import { computedFiscalCode, FIELD_IDS, guardianValues, hasGuardian, fiscalCodeInput, isPatientDirty, normalizeFiscalCode, PATIENT_FIELDS, patientFieldText, patientValues, toPatientInput, validatePatient } from "../patientValidation";
 import type { FieldKey, PatientValues as Values } from "../patientValidation";
@@ -180,6 +180,7 @@ export function PatientForm(props: {
   return (
     <section className="patient-form">
       <h1>{editing ? `Modifica ${props.patient!.lastName} ${props.patient!.firstName}` : "Nuovo paziente"}</h1>
+      {base && <p className="patient-sub">Nascita {formatBirth(base.birthDate)}</p>}
       <form onSubmit={submit} className="form-grid" noValidate>
         <div className="field">
           <label htmlFor="pf-last">Cognome</label>

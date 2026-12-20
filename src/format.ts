@@ -1,5 +1,7 @@
 // Formati per l'interfaccia (italiano).
 
+import { isoToItalian } from "./dates";
+
 const dateFmt = new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "long", year: "numeric" });
 
 /** `1958-03-14` → `14 marzo 1958`. */
@@ -23,6 +25,21 @@ export function formatAge(iso: string): string {
   if (a === null) return "";
   return a === 1 ? "1 anno" : `${a} anni`;
 }
+
+/** `1958-03-14` → `14/03/1958 (68 anni)`: la sola età non distingue due omonimi. */
+export function formatBirth(iso: string): string {
+  const age = formatAge(iso);
+  return `${isoToItalian(iso.slice(0, 10))}${age && ` (${age})`}`;
+}
+
+/** Chi è, dove c'è posto solo per un testo: `Rossi Mario · 14/03/1958 (68 anni)`. */
+export function identityText(name: string, birthDate: string | null): string {
+  return birthDate ? `${name} · ${formatBirth(birthDate)}` : name;
+}
+
+/** Lo stesso, da una scheda. */
+export const patientIdentity = (p: { lastName: string; firstName: string; birthDate: string }) =>
+  identityText(`${p.lastName} ${p.firstName}`, p.birthDate);
 
 const dateTimeFmt = new Intl.DateTimeFormat("it-IT", {
   day: "numeric",

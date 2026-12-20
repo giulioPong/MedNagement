@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/commands";
 import type { PatientHit } from "../api/types";
-import { formatDate } from "../format";
+import { patientIdentity } from "../format";
 
 /** Campo che cerca un paziente mentre si scrive; scelto uno, mostra il nome e "Cambia". */
 export function PatientPicker(props: {
   id: string;
-  /** Nome del paziente scelto, o `null`. */
+  /** Paziente scelto (nome e data di nascita), o `null`. */
   chosen: string | null;
   onChoose: (p: PatientHit | null) => void;
 }) {
@@ -57,7 +57,7 @@ export function PatientPicker(props: {
               {hits.map((h) => (
                 <li key={h.id}>
                   <button type="button" className="button quiet" onClick={() => props.onChoose(h)}>
-                    {h.lastName} {h.firstName}, nascita {formatDate(h.birthDate)}
+                    {patientIdentity(h)}
                   </button>
                 </li>
               ))}

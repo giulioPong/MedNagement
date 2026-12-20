@@ -133,7 +133,9 @@ impl AppCore {
             check_len(text, crate::db::MAX_ANAMNESIS_FIELD_CHARS)?;
         }
         check_len(f.clinical_notes, crate::db::MAX_CLINICAL_NOTES_CHARS)?;
-        Ok(self.with_db(|db| db.save_anamnesis_from(patient_id, base, f))?.into())
+        let saved = self.with_db(|db| db.save_anamnesis_from(patient_id, base, f))?;
+        self.phone_refresh(patient_id);
+        Ok(saved.into())
     }
 
     pub fn delete_note(&self, note_id: &str) -> Res<()> {
@@ -158,7 +160,9 @@ impl AppCore {
     /// `data_version` letta con la scheda.
     pub fn update_patient(&self, id: &str, base: Option<&str>, f: &PatientFields) -> Res<()> {
         Self::check_patient_fields(f)?;
-        self.with_db(|db| db.update_patient_from(id, base, f))
+        self.with_db(|db| db.update_patient_from(id, base, f))?;
+        self.phone_refresh(id);
+        Ok(())
     }
 
     /// Apertura esplicita della scheda: registra VIEW_PATIENT (al massimo una volta ogni

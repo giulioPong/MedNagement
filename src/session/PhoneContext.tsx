@@ -5,7 +5,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { errorMessage, on } from "../api/client";
 import { api, EVENTS } from "../api/commands";
-import type { PhoneLink, PhoneStatus } from "../api/types";
+import type { PhoneLink, PhonePatient, PhoneStatus } from "../api/types";
 
 /** Quante cose sono arrivate dal telefono in una scheda: quando cambia, la scheda si ricarica. */
 export interface PhoneArrivals {
@@ -18,8 +18,8 @@ interface Phone {
   link: PhoneLink | null;
   status: PhoneStatus | null;
   error: string | null;
-  /** Nome della scheda mostrata sul telefono; null se qui non ce n'è una aperta. */
-  patientName: string | null;
+  /** Scheda mostrata sul telefono; null se qui non ce n'è una aperta. */
+  patient: PhonePatient | null;
   arrivals: Record<string, PhoneArrivals>;
   dialogOpen: boolean;
   openDialog: () => void;
@@ -57,7 +57,7 @@ export function PhoneProvider(props: { patientId: string | null; screen: string;
   const [link, setLink] = useState<PhoneLink | null>(null);
   const [live, setLive] = useState<Live>({ status: null, arrivals: {} });
   const [error, setError] = useState<string | null>(null);
-  const [patientName, setPatientName] = useState<string | null>(null);
+  const [patient, setPatient] = useState<PhonePatient | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
   const starting = useRef(false);
   const { status, arrivals } = live;
@@ -86,8 +86,8 @@ export function PhoneProvider(props: { patientId: string | null; screen: string;
     const mine = ++wanted.current;
     queue.current = queue.current.then(async () => {
       if (mine !== wanted.current) return;
-      const name = await api.phonePatient(props.patientId).catch(() => null);
-      if (mine === wanted.current) setPatientName(name);
+      const shown = await api.phonePatient(props.patientId).catch(() => null);
+      if (mine === wanted.current) setPatient(shown);
     });
   }, [props.patientId, props.screen, refresh, updates]);
 
@@ -136,8 +136,8 @@ export function PhoneProvider(props: { patientId: string | null; screen: string;
   }, [active, paired, dialogOpen, disconnect]);
 
   const value = useMemo(
-    () => ({ link, status, error, patientName, arrivals, dialogOpen, openDialog, closeDialog, start, disconnect, refreshPatient }),
-    [link, status, error, patientName, arrivals, dialogOpen, openDialog, closeDialog, start, disconnect, refreshPatient],
+    () => ({ link, status, error, patient, arrivals, dialogOpen, openDialog, closeDialog, start, disconnect, refreshPatient }),
+    [link, status, error, patient, arrivals, dialogOpen, openDialog, closeDialog, start, disconnect, refreshPatient],
   );
   return <PhoneContext.Provider value={value}>{props.children}</PhoneContext.Provider>;
 }

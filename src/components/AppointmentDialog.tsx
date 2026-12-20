@@ -7,6 +7,7 @@ import { confirmDiscardDraft, useUnsavedChanges } from "../unsaved";
 import { DateField } from "./DateField";
 import { PatientPicker } from "./PatientPicker";
 import { TimeField } from "./TimeField";
+import { patientIdentity } from "../format";
 
 const DURATIONS = [15, 30, 45, 60, 90, 120, 180];
 
@@ -132,7 +133,7 @@ export function AppointmentDialog(props: { initial: AppointmentDraft; onSaved: (
           <PatientPicker
             id="appointment-patient"
             chosen={patient?.name ?? null}
-            onChoose={(p) => setPatient(p && { id: p.id, name: `${p.lastName} ${p.firstName}` })}
+            onChoose={(p) => setPatient(p && { id: p.id, name: patientIdentity(p) })}
           />
         ) : (
           <div className="field">

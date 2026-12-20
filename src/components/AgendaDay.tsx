@@ -1,6 +1,7 @@
 import { DEFAULT_DURATION, formatDuration, formatRange, formatTime, freeSlots, isBusy, MIN_FREE, overlapsOf, STATUS_LABELS } from "../agenda";
 import type { Appointment, OpeningHours } from "../api/types";
-import { plural } from "../format";
+import { identityText, plural } from "../format";
+import { PatientIdentity } from "./PatientIdentity";
 import { useNowMin } from "../useNowMin";
 
 const NOON = 13 * 60; // dove finisce la mattina se lo studio non fa pausa
@@ -8,7 +9,7 @@ const NOON = 13 * 60; // dove finisce la mattina se lo studio non fa pausa
 function Card({ a, list, tag, onOpen }: { a: Appointment; list: Appointment[]; tag?: string; onOpen: () => void }) {
   const clash = isBusy(a) && overlapsOf(list, a).length > 0;
   const status = a.status !== "fissato" && STATUS_LABELS[a.status];
-  const label = [formatRange(a), a.name, a.reason, tag, status, a.allergies && "Allergie", clash && "Si sovrappone"];
+  const label = [formatRange(a), identityText(a.name, a.birthDate), a.reason, tag, status, a.allergies && "Allergie", clash && "Si sovrappone"];
   return (
     <button type="button" className={`day-card ${a.status}${tag ? " next" : ""}`} aria-label={label.filter(Boolean).join(" · ")} onClick={onOpen}>
       <span className="day-top">
@@ -19,7 +20,9 @@ function Card({ a, list, tag, onOpen }: { a: Appointment; list: Appointment[]; t
         {clash && <span className="status-tag clash">Si sovrappone</span>}
       </span>
       <span className="day-who">
-        <span className="day-name">{a.name}</span>
+        <span className="day-name">
+          <PatientIdentity name={a.name} birthDate={a.birthDate} />
+        </span>
         {a.reason && <span className="day-reason">{a.reason}</span>}
       </span>
     </button>

@@ -12,7 +12,7 @@ import {
 import { PatientPicker } from "../../components/PatientPicker";
 import { useSafeSavePath } from "../../components/useSafeSavePath";
 import { todayIso } from "../../dates";
-import { formatBytes, formatDateTime } from "../../format";
+import { formatBytes, formatDateTime, patientIdentity } from "../../format";
 import { ErrorCallout } from "../../components/ErrorCallout";
 
 const PROBLEM_TEXT: Record<IntegrityReport["problems"][number]["problem"], string> = {
@@ -212,7 +212,7 @@ function AssignForm({
     setError(null);
     try {
       await api.restoreQuarantined(file.name, patient.id, name, category);
-      onDone(`Documento rimesso nella scheda di ${patient.lastName} ${patient.firstName}.`);
+      onDone(`Documento rimesso nella scheda di ${patientIdentity(patient)}.`);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -222,7 +222,7 @@ function AssignForm({
 
   return (
     <form className="assign-form stack" onSubmit={submit} noValidate>
-      <PatientPicker id="assign-patient" chosen={patient && `${patient.lastName} ${patient.firstName}`} onChoose={setPatient} />
+      <PatientPicker id="assign-patient" chosen={patient && patientIdentity(patient)} onChoose={setPatient} />
       <div className="field">
         <label htmlFor="assign-name">Nome del documento</label>
         <input id="assign-name" type="text" value={name} onChange={(e) => setName(e.target.value)} />

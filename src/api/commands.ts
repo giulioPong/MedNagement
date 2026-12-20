@@ -98,7 +98,7 @@ export const api = {
   uploadDocuments: (patientId: string, items: UploadItem[]) => call("upload_documents", { patientId, items }),
   /** "Collega telefono": apre il collegamento (QR); lo stato arriva con `EVENTS.phoneStatus`. */
   phoneStart: () => call("phone_start"),
-  /** Scheda aperta qui, che il telefono segue; risponde con il nome che mostra. */
+  /** Scheda aperta qui, che il telefono segue; risponde con nome e data di nascita che mostra. */
   phonePatient: (patientId: string | null) => call("phone_patient", { patientId }),
   /** "Disconnetti", per quel collegamento (`PhoneLink.session`). */
   phoneStop: (session: number) => call("phone_stop", { session }),

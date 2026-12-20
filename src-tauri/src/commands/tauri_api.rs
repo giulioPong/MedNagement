@@ -411,7 +411,7 @@ pub async fn phone_start(app: AppHandle, core: Core<'_>) -> Res<PhoneLink> {
 
 /// Scheda aperta sul computer, che il telefono segue; restituisce il nome che mostra.
 #[tauri::command]
-pub async fn phone_patient(core: Core<'_>, patient_id: Option<String>) -> Res<Option<String>> {
+pub async fn phone_patient(core: Core<'_>, patient_id: Option<String>) -> Res<Option<PhonePatientDto>> {
     let core = core.inner().clone();
     blocking("phone_patient", move || core.phone_patient(patient_id.as_deref())).await
 }

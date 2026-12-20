@@ -49,7 +49,7 @@ fn esadecimale() {
 const PAT: &str = "paziente-1";
 
 fn target(id: &str, name: &str) -> Option<Target> {
-    Some(Target { id: id.into(), name: name.into() })
+    Some(Target { id: id.into(), name: name.into(), birth_date: "1958-03-14".into(), allergies: String::new() })
 }
 
 /// Un file salvato: tipo, nome e contenuto.
@@ -366,12 +366,12 @@ fn il_telefono_segue_la_scheda_aperta() {
         assert!(!r.text().contains("Rossi"), "in chiaro sulla rete");
         open_reply(&key, &r.body)
     };
-    assert_eq!(ask(), r#"{"agenda":false,"patient":{"id":"paziente-1","name":"Rossi Mario"}}"#);
+    assert_eq!(ask(), r#"{"agenda":false,"patient":{"allergies":"","birthDate":"1958-03-14","id":"paziente-1","name":"Rossi Mario"}}"#);
     t.bridge.set_target(target("paziente-2", "Bianchi Anna"));
-    assert_eq!(ask(), r#"{"agenda":false,"patient":{"id":"paziente-2","name":"Bianchi Anna"}}"#);
-    t.bridge.rename_target(PAT, "Altro Nome"); // non è quella aperta
-    t.bridge.rename_target("paziente-2", "Bianchi Anna Maria");
-    assert_eq!(ask(), r#"{"agenda":false,"patient":{"id":"paziente-2","name":"Bianchi Anna Maria"}}"#);
+    assert_eq!(ask(), r#"{"agenda":false,"patient":{"allergies":"","birthDate":"1958-03-14","id":"paziente-2","name":"Bianchi Anna"}}"#);
+    t.bridge.refresh_target(target(PAT, "Altro Nome").unwrap()); // non è quella aperta
+    t.bridge.refresh_target(target("paziente-2", "Bianchi Anna Maria").unwrap());
+    assert_eq!(ask(), r#"{"agenda":false,"patient":{"allergies":"","birthDate":"1958-03-14","id":"paziente-2","name":"Bianchi Anna Maria"}}"#);
     t.bridge.set_target(None);
     assert_eq!(ask(), r#"{"agenda":false,"patient":null}"#);
     t.bridge.set_agenda(true);

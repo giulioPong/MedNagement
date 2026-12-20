@@ -3716,9 +3716,15 @@ input.recovery-input {
   font-size: 1.1rem;
 }
 
-.recall-age {
+.patient-birth {
+  white-space: nowrap;
   font-weight: 400;
+  font-variant-numeric: tabular-nums;
   color: var(--inchiostro-tenue);
+}
+
+:is(.day-name, .today-next, .today-name, .appt-name) .patient-birth {
+  font-size: 1rem;
 }
 
 .recall-reason {

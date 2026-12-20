@@ -7,7 +7,7 @@ import { PatientFilterPanel } from "../components/PatientFilterPanel";
 import { Recalls } from "../components/Recalls";
 import { ClinicalSummaryLine } from "../components/ClinicalSummaryLine";
 import { NO_FILTERS, filterTags } from "../filters";
-import { formatAge, formatDate } from "../format";
+import { formatBirth, formatDate } from "../format";
 
 const SEARCH_DELAY_MS = 150;
 const PAGE = 50;
@@ -102,6 +102,11 @@ export function Home(props: {
   /** Elenco in mostra: le pagine chieste per uno precedente si scartano. */
   const listRef = useRef(0);
   const [searched, setSearched] = useState("");
+  /** A cosa corrisponde la pagina chiesta adesso, e a cosa quella in `list`. */
+  const listKey = JSON.stringify([query.trim(), filters, sort]);
+  const [listed, setListed] = useState("");
+  /** Invio premuto prima che arrivassero i risultati di questo testo. */
+  const [waitingFor, setWaitingFor] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const listId = useId();
   const filtersId = useId();
@@ -122,6 +127,7 @@ export function Home(props: {
         (r) => {
           if (!current) return;
           setList(r.items);
+          setListed(listKey);
           setTotal(r.total);
           setLoaded(true);
           setActive(0);
@@ -196,6 +202,18 @@ export function Home(props: {
   }
 
   const rows: Row[] = listing ? list : results;
+  // Mentre si scrive restano a schermo i risultati di prima: Invio non deve aprire uno di quelli.
+  const fresh = listing ? listed === listKey : searched === query.trim();
+
+  // Invio in anticipo: si apre da solo se il paziente trovato è uno. Con più di uno (omonimi)
+  // l'elenco si vede prima di scegliere.
+  useEffect(() => {
+    if (waitingFor === null) return;
+    if (waitingFor !== listKey || error !== null) return setWaitingFor(null);
+    if (!fresh) return;
+    setWaitingFor(null);
+    if (rows.length === 1) onOpen(rows[0].id);
+  }, [waitingFor, listKey, error, fresh, rows, onOpen]);
 
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
     if (e.key === "ArrowDown" && rows.length > 0) {
@@ -204,9 +222,10 @@ export function Home(props: {
     } else if (e.key === "ArrowUp" && rows.length > 0) {
       e.preventDefault();
       setActive((i) => Math.max(i - 1, 0));
-    } else if (e.key === "Enter" && rows[active]) {
+    } else if (e.key === "Enter") {
       e.preventDefault();
-      onOpen(rows[active].id);
+      if (!fresh) setWaitingFor(listKey);
+      else if (rows[active]) onOpen(rows[active].id);
     } else if (e.key === "Escape") {
       e.preventDefault();
       setQuery("");
@@ -380,7 +399,7 @@ export function Home(props: {
                 {p.lastName} {p.firstName}
               </span>
               <span className="result-meta">
-                {formatAge(p.birthDate)}
+                {formatBirth(p.birthDate)}
               </span>
               {detail && <span className="result-extra">{detail}</span>}
               <ClinicalSummaryLine summary={p.summary} variant="list" />

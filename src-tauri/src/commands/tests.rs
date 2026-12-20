@@ -2328,8 +2328,14 @@ impl PhoneClient {
     /// Richiesta per la scheda: stato e, se riuscita, la risposta decifrata (altrimenti il
     /// messaggio in chiaro).
     fn record(&mut self, json: &str) -> (u16, String) {
+        let plain = format!(r#"{{"patientId":"{}","request":{json}}}"#, self.patient);
+        self.sealed("/scheda", plain.as_bytes())
+    }
+
+    /// Richiesta con risposta cifrata: stato e risposta in chiaro.
+    fn sealed(&mut self, path: &str, plain: &[u8]) -> (u16, String) {
         use crypto_secretbox::aead::Aead;
-        let (status, body) = self.exchange("/scheda", format!(r#"{{"patientId":"{}","request":{json}}}"#, self.patient).as_bytes());
+        let (status, body) = self.exchange(path, plain);
         if status != 200 {
             return (status, String::from_utf8(body).unwrap());
         }
@@ -2390,7 +2396,7 @@ fn foto_dal_telefono_nella_scheda_e_chiusura_al_blocco() {
     let events = Arc::new(Mutex::new(Vec::new()));
     let ev = events.clone();
     let link = c.phone_start(move |s| ev.lock().unwrap().push(s), || {}).unwrap();
-    assert_eq!(c.phone_patient(Some(&pid)).unwrap().as_deref(), Some("Rossi Mario"));
+    assert_eq!(c.phone_patient(Some(&pid)).unwrap().map(|p| p.name).as_deref(), Some("Rossi Mario"));
     assert!(c.phone_status().active);
 
     let jpeg = [&[0xFF, 0xD8, 0xFF, 0xE0][..], &data(3000)].concat();
@@ -2619,6 +2625,42 @@ fn pc_e_telefono_non_si_cancellano_le_modifiche() {
     c.phone_patient(Some(&pid)).unwrap();
     let r = json(phone.record(&anamnesis(&read["anamnesisVersion"], "", "vecchia")));
     assert_eq!((&r["conflict"], r["allergies"].as_str()), (&true.into(), Some("Penicillina")));
+    c.lock().unwrap();
+}
+
+/// Due omonimi: sul telefono si distinguono per data di nascita, e le allergie sono quelle di
+/// adesso anche se si scrivono sul PC a scheda già aperta. Mai nell'indirizzo della pagina.
+#[test]
+fn il_telefono_distingue_gli_omonimi_e_mostra_le_allergie() {
+    let (_dir, c) = core();
+    let c = Arc::new(c.with_phone_ip(std::net::Ipv4Addr::LOCALHOST));
+    c.setup_vault(PW).unwrap();
+    let older = c.create_patient(&PatientFields::new("Mario", "Rossi", "1958-03-14", None)).unwrap();
+    let younger = c.create_patient(&PatientFields::new("Mario", "Rossi", "1958-09-02", None)).unwrap();
+    let link = c.phone_start(|_| {}, || {}).unwrap();
+    assert!(!link.url.contains("Rossi") && !link.url.contains("1958"), "{}", link.url);
+    let mut phone = PhoneClient::pair(&link, &older);
+    let mut shown = || -> serde_json::Value {
+        let (status, body) = phone.sealed("/paziente", b"");
+        assert_eq!(status, 200, "{body}");
+        serde_json::from_str::<serde_json::Value>(&body).unwrap()["patient"].take()
+    };
+
+    let dto = c.phone_patient(Some(&older)).unwrap().unwrap();
+    assert_eq!((dto.name.as_str(), dto.birth_date.as_str()), ("Rossi Mario", "1958-03-14"));
+    let s = shown();
+    assert_eq!((s["name"].as_str(), s["birthDate"].as_str(), s["allergies"].as_str()), (Some("Rossi Mario"), Some("1958-03-14"), Some("")));
+    // scritte sul PC con la scheda già aperta: compaiono senza riaprirla
+    c.save_anamnesis(&older, None, &AnamnesisFields { allergies: "Penicillina", ..Default::default() }).unwrap();
+    assert_eq!(shown()["allergies"], "Penicillina");
+    // quelle di un altro paziente non c'entrano
+    c.save_anamnesis(&younger, None, &AnamnesisFields { allergies: "Lattice", ..Default::default() }).unwrap();
+    assert_eq!(shown()["allergies"], "Penicillina");
+    c.phone_patient(Some(&younger)).unwrap();
+    let s = shown();
+    assert_eq!((s["birthDate"].as_str(), s["allergies"].as_str()), (Some("1958-09-02"), Some("Lattice")));
+    c.update_patient(&younger, None, &PatientFields::new("Mario", "Rossi", "1959-09-02", None)).unwrap();
+    assert_eq!(shown()["birthDate"], "1959-09-02");
     c.lock().unwrap();
 }
 

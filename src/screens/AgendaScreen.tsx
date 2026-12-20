@@ -13,7 +13,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { DateField } from "../components/DateField";
 import { ErrorCallout } from "../components/ErrorCallout";
 import { todayIso } from "../dates";
-import { plural } from "../format";
+import { identityText, plural } from "../format";
 import { usePhoneUpdates } from "../session/PhoneContext";
 
 type AgendaView = "day" | "week";
@@ -263,7 +263,7 @@ export function AgendaScreen({ onOpenPatient }: { onOpenPatient: (id: string) =>
             onShift={(m) => void shift(selected, m)}
             onEdit={() => {
               setOpenId(null);
-              setDraft({ ...inputOf(selected), id: selected.id, patient: selected.patientId ? { id: selected.patientId, name: selected.name } : null });
+              setDraft({ ...inputOf(selected), id: selected.id, patient: selected.patientId ? { id: selected.patientId, name: identityText(selected.name, selected.birthDate) } : null });
             }}
             onDelete={() => {
               setOpenId(null);
@@ -276,7 +276,7 @@ export function AgendaScreen({ onOpenPatient }: { onOpenPatient: (id: string) =>
       {draft && <AppointmentDialog initial={draft} onSaved={saved} onClose={() => setDraft(null)} />}
       {deleting && (
         <ConfirmDialog
-          title={`Eliminare l'appuntamento di ${deleting.name}?`}
+          title={`Eliminare l'appuntamento di ${identityText(deleting.name, deleting.birthDate)}?`}
           confirmLabel="Elimina"
           tone="danger"
           busy={busyId === deleting.id}

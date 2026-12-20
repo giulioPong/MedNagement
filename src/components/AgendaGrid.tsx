@@ -2,6 +2,7 @@ import type { CSSProperties } from "react";
 import { DEFAULT_DURATION, formatDay, formatRange, formatShortDay, formatTime, isBusy, isOpen, layoutDay, STATUS_LABELS, weekSpan } from "../agenda";
 import type { Appointment, OpeningHours } from "../api/types";
 import { useNowMin } from "../useNowMin";
+import { formatBirth, identityText } from "../format";
 
 const SLOT = 30; // ogni casella da cliccare è mezz'ora
 
@@ -81,7 +82,7 @@ export function AgendaGrid(props: {
               ))}
               {layoutDay(list).map(({ appointment: a, lane, lanes }) => {
                 const time = formatRange(a);
-                const text = [time, a.name, a.reason, a.status !== "fissato" && STATUS_LABELS[a.status]].filter(Boolean).join(" · ");
+                const text = [time, identityText(a.name, a.birthDate), a.reason, a.status !== "fissato" && STATUS_LABELS[a.status]].filter(Boolean).join(" · ");
                 return (
                   <button
                     key={a.id}
@@ -102,6 +103,8 @@ export function AgendaGrid(props: {
                     <span className="cal-event-time">{a.durationMin < SLOT || lanes > 1 ? formatTime(a.startMin) : time}</span>
                     {/* sotto i tre quarti d'ora la terza riga non ci sta */}
                     {a.reason && a.durationMin >= 45 && <span className="cal-event-reason">{a.reason}</span>}
+                    {/* nelle più corte non ci sta: è nel suggerimento, e aprendo l'appuntamento */}
+                    {a.birthDate && a.durationMin >= 60 && <span className="cal-event-reason">{formatBirth(a.birthDate)}</span>}
                   </button>
                 );
               })}

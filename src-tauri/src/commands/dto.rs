@@ -113,6 +113,16 @@ impl From<crate::db::Anamnesis> for AnamnesisDto {
     }
 }
 
+/// Scheda mostrata sul telefono, per dirlo anche sul PC.
+#[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
+#[ts(export, rename = "PhonePatient")]
+#[serde(rename_all = "camelCase")]
+pub struct PhonePatientDto {
+    /// "Rossi Mario".
+    pub name: String,
+    pub birth_date: String,
+}
+
 #[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
 #[ts(export, rename = "Recall")]
 #[serde(rename_all = "camelCase")]
