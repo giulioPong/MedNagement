@@ -98,3 +98,15 @@ describe("TrashScreen: ripristino con codice fiscale già usato", () => {
     expect((await api.listTrash()).patients.map((p) => p.id).sort()).toEqual(["p8", "p9"]);
   });
 });
+
+describe("TrashScreen: cestino non caricato", () => {
+  it("lo dice con Riprova, e riprovando compare", async () => {
+    vi.spyOn(api, "listTrash").mockRejectedValueOnce({ code: "IO", message: "Disco occupato." });
+    const user = userEvent.setup();
+    render(<TrashScreen onOpenPatient={() => {}} />);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Disco occupato\./);
+    await user.click(screen.getByRole("button", { name: "Riprova" }));
+    expect(await screen.findByText(/De Luca/)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});

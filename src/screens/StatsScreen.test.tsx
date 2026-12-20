@@ -167,3 +167,16 @@ describe("StatsScreen", () => {
     expect((await screen.findByRole("alert", undefined, WAIT)).textContent).toContain("Disco non leggibile.");
   });
 });
+
+describe("StatsScreen: numeri non caricati", () => {
+  it("lo dice con Riprova, e riprovando compaiono", async () => {
+    const stats = vi.spyOn(api, "getStats").mockRejectedValueOnce({ code: "IO", message: "Disco occupato." });
+    const user = userEvent.setup();
+    render(<StatsScreen />);
+    expect((await screen.findByRole("alert")).textContent).toMatch(/Disco occupato\./);
+    await user.click(screen.getByRole("button", { name: "Riprova" }));
+    await screen.findByText(/Calcolo dei numeri|pazienti/);
+    expect(stats).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});

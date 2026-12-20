@@ -306,19 +306,27 @@ export function DocumentViewer(props: {
     return () => window.removeEventListener("keydown", onKey);
   }, [go, index, count]);
 
+  // per aprirlo con un altro programma: lo si scarica; nel cestino (senza download) dallo ZIP
+  const elsewhere = props.onDownload ? (
+    <button type="button" className="button dark" onClick={() => void download()}>
+      Scarica per aprirlo con un altro programma
+    </button>
+  ) : (
+    <> Per aprirlo con un altro programma usa “Esporta in ZIP” dalla scheda.</>
+  );
   let body;
   if (tooBig) {
     body = (
-      <p className="viewer-message">
-        Il file è troppo grande per l'anteprima ({formatBytes(doc.sizeBytes)}, massimo {formatBytes(MAX_VIEWER_BYTES)}). Per
-        aprirlo con un altro programma usa “Esporta in ZIP” dalla scheda.
+      <p className="viewer-message stacked">
+        Il file è troppo grande per l'anteprima ({formatBytes(doc.sizeBytes)}, massimo {formatBytes(MAX_VIEWER_BYTES)}).
+        {elsewhere}
       </p>
     );
   } else if (kind === "none") {
     body = (
-      <p className="viewer-message">
-        Anteprima non disponibile per questo tipo di file. Per aprirlo con un altro programma usa “Esporta in ZIP” dalla
-        scheda.
+      <p className="viewer-message stacked">
+        Anteprima non disponibile per questo tipo di file.
+        {elsewhere}
       </p>
     );
   } else if (error) {

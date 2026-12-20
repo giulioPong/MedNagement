@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { errorMessage } from "../api/client";
 import { api } from "../api/commands";
+import { ErrorCallout } from "../components/ErrorCallout";
 import type { MonthCount, StatsReport } from "../api/types";
 import { Recalls } from "../components/Recalls";
 import { TodayCard } from "../components/TodayCard";
@@ -214,6 +215,8 @@ function SpaceCard({ s }: { s: StatsReport }) {
 export function StatsScreen(props: { onSearch?: () => void; onNew?: () => void; onOpenPatient?: (id: string) => void; onAgenda?: () => void }) {
   const [stats, setStats] = useState<StatsReport | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Cresce a ogni "Riprova". */
+  const [attempt, setAttempt] = useState(0);
   const studioName = useStudioName();
   const [now] = useState(() => new Date());
 
@@ -226,7 +229,7 @@ export function StatsScreen(props: { onSearch?: () => void; onNew?: () => void; 
     return () => {
       alive = false;
     };
-  }, []);
+  }, [attempt]);
 
   const header = (
     <header className="dash-head">
@@ -259,9 +262,13 @@ export function StatsScreen(props: { onSearch?: () => void; onNew?: () => void; 
       <section className="dashboard" aria-busy={error === null}>
         {header}
         {error ? (
-          <p className="callout danger" role="alert">
-            {error}
-          </p>
+          <ErrorCallout
+            message={error}
+            onRetry={() => {
+              setError(null);
+              setAttempt((n) => n + 1);
+            }}
+          />
         ) : (
           <p role="status">
             <span className="spinner" aria-hidden="true" /> Calcolo dei numeri dell'archivio…

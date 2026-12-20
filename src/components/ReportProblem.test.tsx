@@ -121,4 +121,22 @@ describe("ReportProblemDialog", () => {
     expect(text).toContain("Questa schermata non si è caricata");
     expect(text).not.toContain("RSSMRA80A01H501U");
   });
+
+  it("il pulsante dice dove porta: la pagina iniziale", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(api, "logFrontendError").mockResolvedValue();
+    function Boom(): never {
+      throw new Error("x");
+    }
+    const onReset = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <ErrorBoundary onReset={onReset}>
+        <Boom />
+      </ErrorBoundary>,
+    );
+    expect(screen.queryByText(/ricerca/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Torna alla pagina iniziale" }));
+    expect(onReset).toHaveBeenCalledOnce();
+  });
 });

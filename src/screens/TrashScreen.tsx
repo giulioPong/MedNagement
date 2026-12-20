@@ -1,6 +1,7 @@
 import { errorMessage, toCommandError } from "../api/client";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/commands";
+import { ErrorCallout } from "../components/ErrorCallout";
 import type { PatientHit, PurgeResult, Trash, TrashedDocument, TrashedPatient, TrashSettings } from "../api/types";
 import { trashNote } from "../trash";
 import { PurgeDialog } from "../components/PurgeDialog";
@@ -148,7 +149,15 @@ export function TrashScreen({ onOpenPatient }: { onOpenPatient: (id: string) => 
     return (
       <section className="trash" aria-busy={error === null}>
         <h1>Cestino</h1>
-        {error && <p className="callout danger" role="alert">{error}</p>}
+        {error && (
+          <ErrorCallout
+            message={error}
+            onRetry={() => {
+              setError(null);
+              void load();
+            }}
+          />
+        )}
       </section>
     );
   }
