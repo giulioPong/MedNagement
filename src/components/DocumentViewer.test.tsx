@@ -109,4 +109,17 @@ describe("DocumentViewer", () => {
     await user.keyboard("{ArrowLeft}");
     expect(onIndex).toHaveBeenLastCalledWith(0);
   });
+
+  it("file senza anteprima: propone di scaricarlo; senza download (cestino) lo ZIP", async () => {
+    const user = userEvent.setup();
+    const zip = { ...doc("z"), originalFilename: "impronta.stl", mimeType: "model/stl" };
+    const onDownload = vi.fn(async () => "Salvato.");
+    const who = { name: "Rossi Mario", birthDate: "1958-03-14", allergies: "" };
+    const { rerender } = render(<DocumentViewer patient={who} docs={[zip]} index={0} onIndex={() => {}} onClose={() => {}} onDownload={onDownload} />);
+    expect(screen.getByText(/Anteprima non disponibile/).textContent).not.toMatch(/ZIP/);
+    await user.click(screen.getByRole("button", { name: "Scarica per aprirlo con un altro programma" }));
+    expect(onDownload).toHaveBeenCalledWith(zip);
+    rerender(<DocumentViewer patient={who} docs={[zip]} index={0} onIndex={() => {}} onClose={() => {}} />);
+    expect(screen.getByText(/Anteprima non disponibile/).textContent).toMatch(/Esporta in ZIP/);
+  });
 });

@@ -1989,6 +1989,11 @@ dialog.import-running::backdrop {
   justify-content: center;
 }
 
+/* testo e, sotto, il pulsante per scaricare */
+.viewer-message.stacked {
+  flex-direction: column;
+}
+
 .image-view {
   flex: 1;
   display: flex;
