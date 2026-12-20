@@ -88,6 +88,23 @@ export function freeFrom(day: string, today: string, now: Date): number {
   return Math.ceil((now.getHours() * 60 + now.getMinutes()) / 15) * 15;
 }
 
+/** Giorni in cui cercare il primo spazio libero per un appuntamento nuovo. */
+export const SEARCH_DAYS = 14;
+
+/**
+ * Primo spazio libero per un appuntamento di `durationMin`, da adesso in poi: `days` sono i
+ * giorni in ordine, da oggi, con i loro appuntamenti. `null` se in quei giorni non c'è posto.
+ */
+export function firstFree(
+  days: { day: string; list: Appointment[] }[], h: OpeningHours, today: string, now: Date, durationMin = DEFAULT_DURATION,
+): { day: string; startMin: number } | null {
+  for (const { day, list } of days) {
+    const slot = freeSlots(list, h, freeFrom(day, today, now)).find((s) => s.end - s.start >= durationMin);
+    if (slot) return { day, startMin: slot.start };
+  }
+  return null;
+}
+
 /** `2026-12-19` più `n` giorni. */
 export function addDays(iso: string, n: number): string {
   const [y, m, d] = iso.split("-").map(Number);
