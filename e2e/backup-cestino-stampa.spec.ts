@@ -164,3 +164,22 @@ test("stampa di scheda, diario e moduli compilati", async ({ page }) => {
   await expect(sheet).toBeHidden();
   expect(unexpected).toEqual([]);
 });
+
+test("il foglio della chiave di recupero stampa la chiave, su una pagina sola", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.print = () => {};
+  });
+  await unlock(page);
+  await page.getByRole("button", { name: "Impostazioni", exact: true }).click();
+  await page.locator("#rk-password").fill(PASSWORD);
+  await page.locator("#rk-password").press("Enter");
+  await page.getByRole("button", { name: "Stampa il foglio" }).click();
+
+  await page.emulateMedia({ media: "print" });
+  // "in viewport" tiene conto anche di ciò che la finestra ritaglia
+  for (const group of await page.locator(".recovery-key span").all()) await expect(group).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText(/trattalo come la password/)).toBeInViewport({ ratio: 1 });
+  await expect(page.getByText("Stampa il foglio")).toBeHidden();
+  const pdf = (await page.pdf({ format: "A4" })).toString("latin1");
+  expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(1);
+});

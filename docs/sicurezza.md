@@ -25,7 +25,8 @@ flowchart LR
   derivata dalla password, `vault.recovery` con quella derivata dalla chiave di recupero
   (stesso formato, vedi [`recovery.rs`](../src-tauri/src/crypto/recovery.rs)). Cambiare password
   o rientrare con la chiave di recupero vuol dire ricifrare 32 byte: database e documenti non
-  si toccano.
+  si toccano. Una chiave di recupero nuova resta in memoria finché non la si conferma; poi un solo
+  `rename` la rende valida e toglie la precedente.
 - **Parametri difesi.** I parametri di Argon2id letti da `vault.meta` sono limitati a un
   intervallo sicuro (niente downgrade, niente richieste di memoria assurde) e l'header è
   autenticato come AAD: alterarlo fa fallire l'apertura.

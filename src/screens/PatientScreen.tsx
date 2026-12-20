@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { api } from "../api/commands";
 import { pickFiles } from "../api/dialogs";
 import { formatDay, formatTime } from "../agenda";
 import { AnamnesisPanel } from "../components/Anamnesis";
@@ -6,7 +7,7 @@ import { ClinicalDiary } from "../components/ClinicalDiary";
 import { Odontogram } from "../components/Odontogram";
 import { FormSheet, PatientSheet, PrintArea } from "../components/Print";
 import { PrivacyPanel } from "../components/PrivacyPanel";
-import type { DocumentInfo, Patient, PatientTab, UploadReport } from "../api/types";
+import type { DocumentInfo, Patient, PatientTab, TrashSettings, UploadReport } from "../api/types";
 import { AppointmentDialog, newDraft } from "../components/AppointmentDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { DocumentViewer } from "../components/DocumentViewer";
@@ -18,6 +19,7 @@ import { todayIso } from "../dates";
 import { formatBirth, patientIdentity } from "../format";
 import { savedPatientTab, savePatientTab, useAgendaOn, useStudioName } from "../preferences";
 import { PrintMenu } from "../components/PrintMenu";
+import { trashNote } from "../trash";
 import { confirmDiscard, hasUnsavedChanges } from "../unsaved";
 import { usePhone, usePhoneArrivals } from "../session/PhoneContext";
 import { ErrorCallout } from "../components/ErrorCallout";
@@ -50,6 +52,20 @@ export function PatientScreen(props: {
   const { patient, docs, feedback, setFeedback, isPending } = p;
   const [filter, setFilter] = useState<DocFilter>("Tutti");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  /** Riletto a ogni apertura della conferma: lo svuotamento automatico può essere cambiato. */
+  const [trashSettings, setTrashSettings] = useState<TrashSettings | null>(null);
+  useEffect(() => {
+    if (!confirmDelete) return;
+    setTrashSettings(null);
+    let open = true;
+    api.getTrashSettings().then(
+      (s) => open && setTrashSettings(s),
+      () => {}, // resta la frase prudente
+    );
+    return () => {
+      open = false;
+    };
+  }, [confirmDelete]);
   const [appointment, setAppointment] = useState(false);
   /** Documenti aperti nel visualizzatore, per id: i dati arrivano sempre da `docs` aggiornati. */
   const [viewer, setViewer] = useState<{ ids: string[]; index: number } | null>(null);
@@ -352,7 +368,7 @@ export function PatientScreen(props: {
               : docs.length === 1
                 ? "Con la scheda va nel cestino anche il suo documento."
                 : `Con la scheda vanno nel cestino anche i suoi ${docs.length} documenti.`}{" "}
-            Dal cestino si può ripristinare tutto in qualsiasi momento: nulla viene eliminato da solo.
+            {trashNote(trashSettings)}
           </p>
         </ConfirmDialog>
       )}

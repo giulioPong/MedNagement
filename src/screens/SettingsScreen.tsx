@@ -196,7 +196,7 @@ function RecoveryKey() {
       {hasRecovery ? (
         <p>
           C'è una chiave di recupero: serve a rientrare se dimentichi la password. Generane una nuova se hai perso il foglio
-          o se qualcun altro può averlo visto: quella vecchia smetterà subito di funzionare.
+          o se qualcun altro può averlo visto: quella vecchia smette di funzionare quando confermi la nuova.
         </p>
       ) : (
         <p className="callout warning">

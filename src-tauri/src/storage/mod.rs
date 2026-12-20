@@ -43,6 +43,7 @@ mod upload;
 mod export;
 mod maintenance;
 mod recovery;
+pub use recovery::SealedRecovery;
 mod integrity;
 
 pub use error::*;
@@ -179,8 +180,8 @@ impl Storage {
                 // riesce a rimuoverlo lo sblocco fallisce: meglio saperlo subito.
                 remove_if_exists(&self.meta_bak())?;
                 remove_if_exists(&self.meta_tmp())?;
-                // stesso discorso per una rigenerazione della chiave di recupero interrotta:
-                // il `.bak` avvolgerebbe la master key con la chiave vecchia
+                // stesso discorso per una nuova chiave di recupero interrotta (il `.bak` lo
+                // lasciavano le versioni fino alla 0.9.0): avvolgerebbe la master key con la chiave vecchia
                 remove_if_exists(&self.recovery_bak())?;
                 remove_if_exists(&self.recovery_tmp())?;
                 sync_dir(&self.root)?;

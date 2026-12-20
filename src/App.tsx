@@ -62,7 +62,7 @@ function PhoneLinkControl() {
 
 /** Interfaccia dell'archivio aperto. Ricreata da zero a ogni sblocco (key = sessionKey). */
 function UnlockedApp() {
-  const { lock, pendingRecoveryKey, confirmRecoveryKey } = useSession();
+  const { lock, hasRecovery, pendingRecoveryKey, confirmRecoveryKey } = useSession();
   const studioName = useStudioName();
   const agendaOn = useAgendaOn();
   const [view, setView] = useState<View>({ kind: "stats" });
@@ -230,7 +230,7 @@ function UnlockedApp() {
             </div>
           </ErrorBoundary>
         </main>
-        {pendingRecoveryKey && <RecoveryKeyDialog recoveryKey={pendingRecoveryKey} onConfirm={confirmRecoveryKey} />}
+        {pendingRecoveryKey && <RecoveryKeyDialog recoveryKey={pendingRecoveryKey} replaces={hasRecovery} onConfirm={confirmRecoveryKey} />}
       </div>
     </PhoneProvider>
   );

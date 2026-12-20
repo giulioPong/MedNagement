@@ -2,6 +2,7 @@ import { errorMessage, toCommandError } from "../api/client";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/commands";
 import type { PatientHit, PurgeResult, Trash, TrashedDocument, TrashedPatient, TrashSettings } from "../api/types";
+import { trashNote } from "../trash";
 import { PurgeDialog } from "../components/PurgeDialog";
 import { formatBytes, formatDate, patientIdentity, plural } from "../format";
 
@@ -33,8 +34,8 @@ interface Conflict {
 
 /**
  * Cestino: schede di pazienti e documenti eliminati singolarmente. Ripristinare è immediato
- * (non distrugge nulla). Nulla si elimina da solo: la documentazione clinica va conservata
- * per anni. L'eliminazione definitiva è a mano, con conferma e password.
+ * (non distrugge nulla). Nulla si elimina da solo, se non si attiva lo svuotamento automatico: la
+ * documentazione clinica va conservata per anni. L'eliminazione definitiva è a mano, con conferma e password.
  */
 export function TrashScreen({ onOpenPatient }: { onOpenPatient: (id: string) => void }) {
   const [trash, setTrash] = useState<Trash | null>(null);
@@ -157,9 +158,8 @@ export function TrashScreen({ onOpenPatient }: { onOpenPatient: (id: string) => 
     <section className="trash">
       <h1>Cestino</h1>
       <p className="lead">
-        {settings?.retentionDays
-          ? `Quello che sposti nel cestino si può ripristinare in qualsiasi momento, ma dopo ${settings.retentionDays === 365 ? "1 anno" : `${settings.retentionDays} giorni`} viene eliminato da solo (Impostazioni → Cestino).`
-          : "Quello che sposti nel cestino resta qui finché non decidi tu, e si può ripristinare in qualsiasi momento. Nulla viene eliminato da solo: la documentazione clinica va conservata per anni."}
+        {trashNote(settings)}
+        {settings?.retentionDays === null && " La documentazione clinica va conservata per anni."}
       </p>
       {!empty && (
         <p>

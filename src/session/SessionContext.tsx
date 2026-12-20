@@ -35,10 +35,10 @@ interface Session {
   startupError: string | null;
   /** Esiste una chiave di recupero per questo archivio. */
   hasRecovery: boolean;
-  /** Chiave di recupero appena generata, da mostrare (una volta) finché non è confermata. */
+  /** Chiave di recupero appena generata, da mostrare (una volta). Vale solo dopo la conferma. */
   pendingRecoveryKey: string | null;
   showRecoveryKey: (key: string) => void;
-  confirmRecoveryKey: () => void;
+  confirmRecoveryKey: () => Promise<void>;
   setup: (password: string) => Promise<void>;
   unlock: (password: string) => Promise<void>;
   recover: (recoveryKey: string, newPassword: string) => Promise<void>;
@@ -61,6 +61,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const nextNotice = useRef(1);
   const [idleSeconds, setIdleSeconds] = useState<number | null>(null);
   /** Bozze perse con l'ultimo blocco: `asked` se è stato l'utente a bloccare, e quindi lo sa già. */
+  /** Una chiave di recupero era a schermo, non confermata, quando l'archivio si è bloccato. */
+  const keyShown = useRef(false);
+  const keyDropped = useRef(false);
+  const isUnlocked = useRef(false);
   const draftLoss = useRef<"none" | "lost" | "asked">("none");
 
   const pushNotice = useCallback((tone: Notice["tone"], text: string) => {
@@ -72,9 +76,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (draftLoss.current === "none" && hasUnsavedChanges()) draftLoss.current = "lost";
     setIdleSeconds(null);
     setAudit(null);
+    if (keyShown.current) keyDropped.current = true;
+    keyShown.current = false;
     setPendingRecoveryKey(null); // mai a schermo ad archivio bloccato
     setPhase((p) => (p === "setup" ? p : "locked"));
-    setSessionKey((k) => k + 1);
+    // il blocco si annuncia anche più volte (pulsante, evento, risposte LOCKED in ritardo): solo la
+    // prima rifà la schermata, le altre cancellerebbero la password che si sta già scrivendo
+    if (isUnlocked.current) setSessionKey((k) => k + 1);
+    isUnlocked.current = false;
   }, []);
 
   // stato iniziale ed eventi di Rust
@@ -173,33 +182,45 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     (info: UnlockInfo) => {
       setAudit(info);
       setSessionKey((k) => k + 1);
+      isUnlocked.current = true;
       setPhase("unlocked");
       checkUpdatesOnce();
       if (draftLoss.current === "lost")
         pushNotice("warning", "L'archivio si è bloccato mentre c'erano modifiche non salvate, che sono andate perse. Controlla l'ultima cosa che stavi scrivendo.");
       draftLoss.current = "none";
+      if (keyDropped.current)
+        pushNotice(
+          "warning",
+          "La chiave di recupero mostrata prima del blocco non era stata confermata e non vale: se l'hai stampata, butta il foglio. " +
+            (hasRecovery
+              ? "Vale ancora quella di prima; per cambiarla generane un'altra in Impostazioni."
+              : "L'archivio non ha una chiave di recupero: creala in Impostazioni, così potrai rientrare anche se dimentichi la password."),
+        );
+      else if (!info.recoveryKey && !hasRecovery)
+        pushNotice("warning", "Questo archivio non ha una chiave di recupero: creala in Impostazioni, così potrai rientrare anche se dimentichi la password.");
+      keyDropped.current = false;
     },
-    [checkUpdatesOnce, pushNotice],
+    [checkUpdatesOnce, pushNotice, hasRecovery],
   );
+
+  const showRecoveryKey = useCallback((key: string) => {
+    keyShown.current = true;
+    setPendingRecoveryKey(key);
+  }, []);
 
   const setup = useCallback(
     async (password: string) => {
       const info = await api.setupVault(password);
       afterUnlock(info);
-      if (info.recoveryKey) {
-        setHasRecovery(true);
-        setPendingRecoveryKey(info.recoveryKey);
-      }
+      if (info.recoveryKey) showRecoveryKey(info.recoveryKey);
     },
-    [afterUnlock],
+    [afterUnlock, showRecoveryKey],
   );
   const unlock = useCallback(
     async (password: string) => {
       afterUnlock(await api.unlock(password));
-      if (!hasRecovery)
-        pushNotice("warning", "Questo archivio non ha una chiave di recupero: creala in Impostazioni, così potrai rientrare anche se dimentichi la password.");
     },
-    [afterUnlock, hasRecovery, pushNotice],
+    [afterUnlock],
   );
   const recover = useCallback(
     async (recoveryKey: string, newPassword: string) => {
@@ -211,11 +232,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     },
     [afterUnlock, pushNotice],
   );
-  const showRecoveryKey = useCallback((key: string) => {
+  const confirmRecoveryKey = useCallback(async () => {
+    await api.confirmRecoveryKey();
+    // anche se intanto l'archivio si è bloccato: la conferma è arrivata, la chiave vale
+    keyShown.current = false;
+    keyDropped.current = false;
     setHasRecovery(true);
-    setPendingRecoveryKey(key);
+    setPendingRecoveryKey(null);
   }, []);
-  const confirmRecoveryKey = useCallback(() => setPendingRecoveryKey(null), []);
 
   const lock = useCallback(async () => {
     draftLoss.current = "asked"; // la domanda sulle bozze c'è già stata

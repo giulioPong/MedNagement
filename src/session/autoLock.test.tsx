@@ -114,6 +114,18 @@ describe("blocco automatico per inattività", () => {
     expect(screen.queryByText(/sta per bloccarsi/)).toBeNull();
   });
 
+  it("un secondo segnale di blocco non cancella la password che si sta scrivendo", async () => {
+    const user = await openArchive();
+    await act(() => api.lock());
+    const field = await screen.findByLabelText("Password");
+    await user.type(field, "prova pro");
+    // la conferma di Rust, o un comando partito prima che risponde LOCKED, arriva adesso
+    await act(async () => mockEmit("vault-locked", null));
+    expect((screen.getByLabelText("Password") as HTMLInputElement).value).toBe("prova pro");
+    await user.type(screen.getByLabelText("Password"), "va 123{Enter}");
+    await screen.findByRole("heading", { level: 1, name: /^Buon(giorno| pomeriggio|asera)\b/ }, { timeout: 3000 });
+  });
+
   it("l'attività rinnova il timer di Rust, al più una volta al minuto", async () => {
     // nessun clic prima: anche quello è attività e userebbe il rinnovo del minuto
     const user = await openArchive(false);

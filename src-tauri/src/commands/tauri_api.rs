@@ -183,11 +183,18 @@ pub async fn recover_vault(app: AppHandle, core: Core<'_>, recovery_key: String,
     Ok(info)
 }
 
-/// Nuova chiave di recupero (la precedente smette di valere). Serve la password attuale.
+/// Nuova chiave di recupero, da mostrare: vale dopo `confirm_recovery_key`. Serve la password attuale.
 #[tauri::command]
 pub async fn regenerate_recovery_key(core: Core<'_>, password: String) -> Res<String> {
     let core = core.inner().clone();
     blocking("regenerate_recovery_key", move || core.regenerate_recovery_key(&password)).await
+}
+
+/// La chiave mostrata è al sicuro: diventa valida e la precedente smette di valere.
+#[tauri::command]
+pub async fn confirm_recovery_key(core: Core<'_>) -> Res<()> {
+    let core = core.inner().clone();
+    blocking("confirm_recovery_key", move || core.confirm_recovery_key()).await
 }
 
 #[tauri::command]
@@ -1251,6 +1258,7 @@ pub fn run() {
             lock_vault,
             recover_vault,
             regenerate_recovery_key,
+            confirm_recovery_key,
             keep_alive,
             change_password,
             search_patients,

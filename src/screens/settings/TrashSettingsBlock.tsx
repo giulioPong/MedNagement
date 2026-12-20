@@ -2,12 +2,11 @@ import { errorMessage } from "../../api/client";
 import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../../api/commands";
 import type { TrashSettings } from "../../api/types";
+import { retentionLabel } from "../../trash";
 import { ErrorCallout } from "../../components/ErrorCallout";
 
 /** Come `TRASH_RETENTION_CHOICES` in Rust. */
 const RETENTION_CHOICES = [30, 60, 90, 180, 365] as const;
-
-const retentionLabel = (d: number) => (d === 365 ? "1 anno" : `${d} giorni`);
 
 /**
  * Cestino: svuotamento automatico (di serie mai) e password per eliminare definitivamente

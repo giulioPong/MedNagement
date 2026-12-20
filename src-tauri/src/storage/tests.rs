@@ -676,9 +676,10 @@ fn coerenza_segnala_file_illeggibili_e_purge_riporta_pulizie_in_sospeso() {
 #[test]
 fn recupero_anche_con_vault_meta_perso_e_pulizia_dei_residui() {
     let (dir, st, _db, keys) = setup();
-    let key = st.create_recovery(PW).unwrap();
+    let (key, sealed) = st.prepare_recovery(PW).unwrap();
+    st.commit_recovery(&sealed).unwrap();
     assert!(st.has_recovery());
-    assert!(matches!(st.create_recovery("password sbagliata"), Err(StorageError::Crypto(CryptoError::WrongPasswordOrCorrupted))));
+    assert!(matches!(st.prepare_recovery("password sbagliata"), Err(StorageError::Crypto(CryptoError::WrongPasswordOrCorrupted))));
     assert!(st.has_recovery()); // il tentativo fallito non tocca il file esistente
 
     // vault.meta perso: la chiave di recupero lo ricrea, con le stesse chiavi
@@ -762,5 +763,51 @@ fn export_di_un_documento_si_ferma_se_l_archivio_si_blocca() {
         assert!(files_in(&out).is_empty(), "nessun file in chiaro, nemmeno .part: {:?}", files_in(&out));
     }
     assert_eq!(st.export_document(&db, &keys, &id, &dest, &|| true).unwrap(), 9 * 1024 * 1024);
+    fs::remove_dir_all(dir).ok();
+}
+
+/// `vault.recovery` scritto dalla 0.9.0, e la sua chiave come stampata allora.
+const RECOVERY_0_9_0: &str = "44564c5401080000000200000001000000d04a94fbc8604061a61cc254cc658bb9e1474c9d0a5f2a1891451d70b38e23\
+     581e9715f92184c0df89b847ca4abbef7b778b4bf8b0e4ede75110d40777d6d19e30159c0ef79b9567e8efc52b";
+const RECOVERY_KEY_0_9_0: &str = "FH2M-WQVJ-PCFA-M8FG-KE17-KBF0-R01J-6STF";
+
+#[test]
+fn chiave_di_recupero_di_una_versione_precedente() {
+    let dir = tmpdir();
+    let st = Storage::open(&dir.join("vault")).unwrap();
+    let bytes: Vec<u8> = (0..RECOVERY_0_9_0.len()).step_by(2).map(|i| u8::from_str_radix(&RECOVERY_0_9_0[i..i + 2], 16).unwrap()).collect();
+    fs::write(st.recovery_path(), &bytes).unwrap();
+    let old = crate::crypto::RecoveryKey::parse(RECOVERY_KEY_0_9_0).unwrap();
+    let keys = st.recover(&old, PW, tp()).unwrap();
+
+    // generarne una nuova non tocca il disco: il foglio vecchio vale ancora
+    let before = files_in(st.root());
+    let (new, sealed) = st.prepare_recovery(PW).unwrap();
+    assert_eq!(files_in(st.root()), before);
+    assert_eq!(fs::read(st.recovery_path()).unwrap(), bytes);
+    assert_eq!(st.recover(&old, PW, tp()).unwrap().files_key(), keys.files_key());
+    assert!(st.recover(&new, PW, tp()).is_err());
+
+    // confermata: vale solo la nuova, e la conferma si può ripetere
+    st.commit_recovery(&sealed).unwrap();
+    st.commit_recovery(&sealed).unwrap();
+    assert!(st.recover(&old, PW, tp()).is_err());
+    assert_eq!(st.recover(&new, PW, tp()).unwrap().files_key(), keys.files_key());
+    assert_eq!(files_in(st.root()), before, "nessun residuo");
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn conferma_della_chiave_non_riuscita_lascia_la_precedente() {
+    let (dir, st, _db, _keys) = setup();
+    let (old, sealed) = st.prepare_recovery(PW).unwrap();
+    st.commit_recovery(&sealed).unwrap();
+    let (new, sealed) = st.prepare_recovery(PW).unwrap();
+    fs::create_dir(st.recovery_tmp()).unwrap(); // non si può scrivere
+    assert!(st.commit_recovery(&sealed).is_err());
+    assert!(st.recover(&old, PW, tp()).is_ok());
+    fs::remove_dir(st.recovery_tmp()).unwrap();
+    st.commit_recovery(&sealed).unwrap(); // riprovando riesce
+    assert!(st.recover(&new, PW, tp()).is_ok() && st.recover(&old, PW, tp()).is_err());
     fs::remove_dir_all(dir).ok();
 }
