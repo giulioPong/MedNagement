@@ -16,7 +16,7 @@
 //!    PC ne ha aperta un'altra, non finisce nel posto sbagliato. Sono accettate solo schede
 //!    aperte sul PC durante il collegamento.
 //! 4. Il telefono prepara il file (foto e documenti fotografati: ridimensionati in JPEG; altri
-//!    file: così come sono), antepone tipo (`Kind`), scheda e nome scelto sul telefono, cifra con
+//!    file: così come sono), antepone numero dell'invio, tipo (`Kind`), scheda e nome scelto sul telefono, cifra con
 //!    `nacl.secretbox` (XSalsa20-Poly1305, la stessa costruzione di `crypto_secretbox`) e invia
 //!    `nonce || cifrato` (vedi `Server::upload`).
 //! 5. Il PC decifra in memoria, controlla che le foto siano davvero JPEG e passa il file
@@ -25,6 +25,8 @@
 //! 6. Dalla stessa pagina si scrivono una nota di seduta nel diario, i dati del paziente
 //!    (nome e recapiti), l'anamnesi e un appuntamento (`Server::record`): richiesta e risposta sono cifrate con
 //!    la stessa chiave, perché la risposta contiene i dati attuali da correggere.
+//!    Ogni scrittura e ogni file hanno un numero scelto dal telefono (`Done`): se la risposta si
+//!    perde e il telefono riprova, il PC risponde di nuovo senza salvare due volte.
 //! 7. Dal telefono si può anche chiudere il collegamento, e volendo bloccare l'archivio
 //!    (`Server::finish`): stesso accesso, stessa chiave.
 //!
@@ -51,7 +53,7 @@ use crate::crypto::hex;
 use crypto_secretbox::{Key, Nonce, XSalsa20Poly1305};
 use rand::RngCore;
 use rand::rngs::OsRng;
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, TcpListener, TcpStream, UdpSocket};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -316,6 +318,7 @@ impl PhoneBridge {
             last_seen: Instant::now(),
             failures: 0,
             seen_nonces: HashSet::new(),
+            done: VecDeque::new(),
         };
         std::thread::Builder::new().name("telefono".into()).spawn(move || server.run())?;
         *guard(&self.current) = Some(Running { session, stop, state });
@@ -431,6 +434,33 @@ enum Outcome {
     End(End),
 }
 
+/// Un salvataggio riuscito, finché dura il collegamento.
+struct Done {
+    id: RequestId,
+    /// Impronta di quello che è stato salvato: lo stesso numero con altro dentro è un errore.
+    digest: [u8; 32],
+    reply: Zeroizing<Vec<u8>>,
+}
+
+type RequestId = [u8; 16];
+
+/// Salvataggi ricordati: chi riprova lo fa subito dopo.
+const MAX_DONE: usize = 256;
+
+/// Numero dell'invio nel JSON di `POST /scheda`; il resto lo legge `Hooks::record`.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RequestMeta {
+    request_id: Option<String>,
+}
+
+/// "Quell'invio era stato salvato?": il telefono lo chiede se nel frattempo il testo è cambiato.
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct OutcomeQuery {
+    outcome_of: String,
+}
+
 struct Server {
     listener: TcpListener,
     /// `IP:porta` atteso nell'intestazione Host (contro il DNS rebinding).
@@ -446,6 +476,7 @@ struct Server {
     last_seen: Instant,
     failures: u32,
     seen_nonces: HashSet<[u8; NONCE_LEN]>,
+    done: VecDeque<Done>,
 }
 
 impl Server {
@@ -654,16 +685,34 @@ impl Server {
         Outcome::Ok
     }
 
-    /// `secretbox(tipo || lunghezza della scheda || scheda || lunghezza del nome || nome UTF-8 ||
+    /// Risposta già data a questo invio; `Err` se con lo stesso numero c'era altro.
+    fn already_done(&self, id: &RequestId, digest: &[u8; 32]) -> Result<Option<Zeroizing<Vec<u8>>>, ()> {
+        match self.done.iter().find(|d| d.id == *id) {
+            Some(d) if d.digest == *digest => Ok(Some(d.reply.clone())),
+            Some(_) => Err(()),
+            None => Ok(None),
+        }
+    }
+
+    fn remember(&mut self, id: RequestId, digest: [u8; 32], reply: Zeroizing<Vec<u8>>) {
+        if self.done.len() == MAX_DONE {
+            self.done.pop_front();
+        }
+        self.done.push_back(Done { id, digest, reply });
+    }
+
+    /// `secretbox(numero dell'invio (16 byte) || tipo || lunghezza della scheda || scheda || lunghezza del nome || nome UTF-8 ||
     /// file)`: tipo e lunghezze sono di 1 byte.
     fn upload(&mut self, stream: &mut TcpStream, head: &mut http::Head, deadline: Instant) -> Outcome {
         let plain = match self.open_sealed(stream, head, deadline, MAX_BODY) {
             Ok(p) => p,
             Err(outcome) => return outcome,
         };
-        let Some(item) = parse_item(&plain) else {
+        let Some((id, item)) = plain.split_first_chunk::<16>().and_then(|(id, rest)| Some((*id, parse_item(rest)?))) else {
             return self.reply(stream, 400, "Richiesta non valida.", Outcome::Ok);
         };
+        // senza il contenuto: riprovando, la foto ridimensionata può cambiare di qualche byte
+        let digest = sha256(&plain[..plain.len() - item.file.len()]);
         if item.file.len() > MAX_FILE_BYTES {
             return self.reply(stream, 413, "File troppo grande (massimo 50 MB).", Outcome::Ok);
         }
@@ -672,6 +721,14 @@ impl Server {
         }
         if !(self.hooks.alive)() {
             return self.reply(stream, 423, "Il computer ha bloccato l'archivio: il file non è stato salvato.", Outcome::Locked);
+        }
+        match self.already_done(&id, &digest) {
+            Ok(Some(body)) => {
+                let _ = http::respond(stream, 200, "application/json", &[], &body);
+                return Outcome::Ok;
+            }
+            Ok(None) => {}
+            Err(()) => return self.reply(stream, 400, "Richiesta non valida.", Outcome::Ok),
         }
         match (self.hooks.save)(item) {
             Ok(category) => {
@@ -682,6 +739,7 @@ impl Server {
                 });
                 let received = guard(&self.state).received;
                 let body = format!("{{\"received\":{received},\"category\":\"{category}\"}}");
+                self.remember(id, digest, Zeroizing::new(body.clone().into_bytes()));
                 let _ = http::respond(stream, 200, "application/json", &[], body.as_bytes());
                 Outcome::Ok
             }
@@ -702,6 +760,30 @@ impl Server {
         if !(self.hooks.alive)() {
             return self.reply(stream, 423, "Il computer ha bloccato l'archivio: non è stato salvato nulla.", Outcome::Locked);
         }
+        if let Ok(q) = serde_json::from_slice::<OutcomeQuery>(&plain) {
+            let saved = unhex::<16>(&q.outcome_of).is_some_and(|id| self.done.iter().any(|d| d.id == *id));
+            let json = if saved { &br#"{"saved":true}"#[..] } else { br#"{"saved":false}"# };
+            let _ = http::respond(stream, 200, "application/octet-stream", &[], &seal(&self.secrets.key, json));
+            return Outcome::Ok;
+        }
+        let id = serde_json::from_slice::<RequestMeta>(&plain).ok().and_then(|m| m.request_id);
+        let id = match id.map(|h| unhex::<16>(&h)) {
+            None => None,
+            Some(Some(id)) => Some(*id),
+            Some(None) => return self.reply(stream, 400, "Richiesta non valida.", Outcome::Ok),
+        };
+        let digest = sha256(&plain);
+        if let Some(id) = &id {
+            match self.already_done(id, &digest) {
+                Ok(Some(json)) => {
+                    let sealed = seal(&self.secrets.key, &json);
+                    let _ = http::respond(stream, 200, "application/octet-stream", &[], &sealed);
+                    return Outcome::Ok;
+                }
+                Ok(None) => {}
+                Err(()) => return self.reply(stream, 400, "Richiesta non valida.", Outcome::Ok),
+            }
+        }
         match (self.hooks.record)(&plain) {
             Ok(reply) => {
                 if let Some(patient) = reply.changed {
@@ -711,6 +793,9 @@ impl Server {
                     });
                 }
                 let sealed = seal(&self.secrets.key, &reply.json);
+                if let Some(id) = id {
+                    self.remember(id, digest, reply.json);
+                }
                 let _ = http::respond(stream, 200, "application/octet-stream", &[], &sealed);
                 Outcome::Ok
             }
@@ -756,6 +841,11 @@ fn seal(key: &[u8; 32], plain: &[u8]) -> Vec<u8> {
     out.extend_from_slice(&nonce);
     out.extend_from_slice(&sealed);
     out
+}
+
+fn sha256(bytes: &[u8]) -> [u8; 32] {
+    use sha2::Digest;
+    sha2::Sha256::digest(bytes).into()
 }
 
 /// `tipo || lunghezza della scheda || scheda || lunghezza del nome || nome || file`.

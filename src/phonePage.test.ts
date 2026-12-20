@@ -27,6 +27,14 @@ let sent: { path: string; patient: string; request?: { op: string } & Record<str
 let confirmAnswer: boolean;
 let agenda: boolean;
 let listeners: Parameters<typeof document.addEventListener>[];
+/** La richiesta arriva e viene salvata, ma la risposta si perde. */
+let lost: boolean;
+/** Il computer non risponde finché non si chiama `release`. */
+let held: Promise<void> | null;
+/** Risposta d'errore del computer agli invii. */
+let refuse: { status: number; text: string } | null;
+/** Numeri degli invii salvati (il computer vero li ricorda, `phone::Done`). */
+let done: Map<string, Response>;
 
 function reply(json: unknown): Response {
   const nonce = nacl.randomBytes(24);
@@ -57,9 +65,28 @@ async function computer(path: string, init: { body: Uint8Array; headers: Record<
     }
     return reply({ ...card, conflict: false });
   }
-  const idLength = plain[1];
-  sent.push({ path, patient: new TextDecoder().decode(plain.subarray(2, 2 + idLength)) });
+  const idLength = plain[17];
+  sent.push({ path, patient: new TextDecoder().decode(plain.subarray(18, 18 + idLength)) });
   return new Response(JSON.stringify({ received: 1, category: "Altro" }));
+}
+
+/** Invii e letture passano da qui: ritardi, errori e risposte perse, e i salvataggi già fatti. */
+async function network(path: string, init: Parameters<typeof computer>[1]): Promise<Response> {
+  if (down || (path !== "/scheda" && path !== "/file")) return computer(path, init);
+  const body = Uint8Array.from(init.body);
+  if (held) await held;
+  if (refuse) return new Response(refuse.text, { status: refuse.status });
+  const plain = nacl.secretbox.open(body.subarray(24), body.subarray(0, 24), KEY)!;
+  const json = path === "/scheda" ? JSON.parse(new TextDecoder().decode(plain)) : null;
+  if (json?.outcomeOf) return reply({ saved: done.has(json.outcomeOf) });
+  const id: string | undefined = json ? json.requestId : hex(plain.subarray(0, 16));
+  let answer = id === undefined ? undefined : done.get(id);
+  if (!answer) {
+    answer = await computer(path, init);
+    if (id !== undefined) done.set(id, answer);
+  }
+  if (lost) throw new TypeError("risposta persa");
+  return answer.clone();
 }
 
 const tick = (ms = 2600) => vi.advanceTimersByTimeAsync(ms);
@@ -89,7 +116,11 @@ beforeEach(async () => {
   sent = [];
   confirmAnswer = true;
   agenda = true;
-  vi.stubGlobal("fetch", vi.fn(computer));
+  lost = false;
+  held = null;
+  refuse = null;
+  done = new Map();
+  vi.stubGlobal("fetch", vi.fn(network));
   vi.stubGlobal("nacl", nacl);
   // in jsdom TextEncoder dà l'Uint8Array di Node, che tweetnacl non riconosce
   const Encoder = TextEncoder;
@@ -344,6 +375,140 @@ describe("pagina del telefono", () => {
     $("note-send").click();
     await tick(10);
     expect(sent).toHaveLength(1);
+  });
+
+  it("risposta persa dopo il salvataggio: riprovando la nota resta una sola", async () => {
+    type("note-body", "Controllo");
+    lost = true;
+    $("note-send").click();
+    await tick(10);
+    expect($("status").textContent).toMatch(/^Esito sconosciuto/);
+    expect($("log").textContent).toMatch(/Nota .*esito sconosciuto/);
+    expect($<HTMLTextAreaElement>("note-body").value).toBe("Controllo");
+    lost = false;
+    $("note-send").click();
+    await tick(10);
+    expect(sent).toHaveLength(1);
+    expect($<HTMLTextAreaElement>("note-body").value).toBe("");
+    expect($("log").textContent).not.toMatch(/esito sconosciuto/);
+
+    // la stessa nota scritta apposta un'altra volta è una nota nuova
+    type("note-body", "Controllo");
+    $("note-send").click();
+    await tick(10);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("il browser rimanda da solo una richiesta già arrivata (409): non si dà per non salvata", async () => {
+    type("note-body", "Controllo");
+    lost = true;
+    $("note-send").click();
+    await tick(10);
+    lost = false;
+    refuse = { status: 409, text: "Richiesta già ricevuta." };
+    $("note-send").click();
+    await tick(10);
+    expect($("status").textContent).toMatch(/^Esito sconosciuto/);
+    refuse = null;
+    $("note-send").click();
+    await tick(10);
+    expect(sent).toHaveLength(1);
+    expect($<HTMLTextAreaElement>("note-body").value).toBe("");
+  });
+
+  it("testo cambiato dopo una risposta persa: si chiede prima di fare una seconda nota", async () => {
+    type("note-body", "Controllo");
+    lost = true;
+    $("note-send").click();
+    await tick(10);
+    lost = false;
+    type("note-body", "Controllo, carie 36");
+    confirmAnswer = false;
+    $("note-send").click();
+    await tick(10);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(sent).toHaveLength(1);
+    expect($("status").textContent).toMatch(/versione di prima è già salvata/);
+    expect($<HTMLTextAreaElement>("note-body").value).toBe("Controllo, carie 36");
+    expect($<HTMLTextAreaElement>("note-body").readOnly).toBe(false);
+
+    // la prima invece non era mai arrivata: nessuna domanda, si salva quella nuova
+    down = true;
+    $("note-send").click();
+    await tick(10);
+    down = false;
+    type("note-body", "Controllo, carie 37");
+    $("note-send").click();
+    await tick(10);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(sent.map((s) => (s.request as unknown as { body: string }).body)).toEqual(["Controllo", "Controllo, carie 37"]);
+  });
+
+  it("mentre si salva i campi non si scrivono, poi tornano liberi", async () => {
+    type("note-body", "Controllo");
+    let release = () => {};
+    held = new Promise((r) => (release = r));
+    $("note-send").click();
+    await tick(10);
+    const fields = ["note-date", "note-reason", "note-body", "note-next"].map((id) => $<HTMLInputElement>(id));
+    expect(fields.map((f) => f.readOnly)).toEqual([true, true, true, true]);
+    refuse = { status: 500, text: "Il computer non è riuscito a salvare. Riprova." };
+    release();
+    await tick(10);
+    expect(fields.map((f) => f.readOnly)).toEqual([false, false, false, false]);
+    expect($<HTMLTextAreaElement>("note-body").value).toBe("Controllo");
+
+    $("tab-agenda").click();
+    $<HTMLInputElement>("ag-day").value = "2099-03-02";
+    $<HTMLInputElement>("ag-time").value = "10:00";
+    refuse = null;
+    held = new Promise((r) => (release = r));
+    $("ag-send").click();
+    await tick(10);
+    expect($<HTMLSelectElement>("ag-duration").disabled).toBe(true);
+    release();
+    await tick(10);
+    expect($<HTMLSelectElement>("ag-duration").disabled).toBe(false);
+  });
+
+  it("archivio bloccato a metà coda: ogni file dice com'è andata", async () => {
+    let release = () => {};
+    held = new Promise((r) => (release = r));
+    for (const name of ["a.txt", "b.txt", "c.txt"]) {
+      pick("file", new File([name], name));
+      $("send").click();
+    }
+    pick("file", new File(["d"], "d.txt")); // scelto, non confermato
+    await tick(10);
+    const rows = () => Array.from($("log").children, (li) => li.textContent);
+    expect(rows().filter((t) => /in attesa/.test(t!))).toHaveLength(2);
+    refuse = { status: 423, text: "Il computer ha bloccato l'archivio: il file non è stato salvato." };
+    release();
+    await tick(10);
+    expect(rows()).toHaveLength(4);
+    expect(rows().filter((t) => /: non inviato, il collegamento è finito/.test(t!))).toHaveLength(2);
+    expect(rows().filter((t) => /a\.txt.*non è stato salvato/.test(t!))).toHaveLength(1);
+    expect(rows()[0]).toBe("1 file scelto e non confermato: non inviato.");
+    expect(document.querySelector("#log .retry")).toBeNull();
+    expect(sent).toHaveLength(0);
+  });
+
+  it("file salvato ma risposta persa: Riprova non lo duplica, e Disconnetti avvisa", async () => {
+    lost = true;
+    pick("file", new File(["dati"], "referto.txt"));
+    $("send").click();
+    await tick(10);
+    expect($("log").textContent).toMatch(/referto\.txt.*esito sconosciuto/);
+    confirmAnswer = false;
+    $("finish").click();
+    await tick(10);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    lost = false;
+    document.querySelector<HTMLButtonElement>("#log .retry")!.click();
+    await tick(10);
+    expect(sent).toHaveLength(1);
+    expect($("log").children).toHaveLength(1);
+    expect($("log").textContent).toMatch(/: salvato in Altro/);
   });
 
   it("un file non partito si riprova, sempre per la sua scheda", async () => {

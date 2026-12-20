@@ -53,6 +53,19 @@
       if (!el.closest(".tabs")) el.disabled = true;
     });
     confirmBox.hidden = true;
+    // niente sparisce in silenzio: ogni file non partito lo dice
+    (queue || []).forEach(function (item) {
+      notSent(item, "il collegamento è finito");
+    });
+    if (pending) {
+      var left = pending.files.length;
+      var row = addRow("File scelti");
+      row.className = "bad";
+      row.textContent = (left === 1 ? "1 file scelto" : left + " file scelti") + " e non confermato: non inviato.";
+    }
+    Array.prototype.forEach.call(document.querySelectorAll("#log .retry"), function (b) {
+      b.remove();
+    });
     queue = [];
     remember(null);
     $("offline").hidden = true;
@@ -214,14 +227,17 @@
     }
   }
 
-  function post(path, body) {
-    return fetch(path, {
+  async function post(path, body) {
+    var res = await fetch(path, {
       method: "POST",
       body: body,
       credentials: "same-origin",
       cache: "no-store",
       headers: { "Content-Type": "application/octet-stream", "X-Accesso": link.a },
     });
+    // il browser l'ha rimandata da solo e la prima era arrivata: com'è andata non si sa
+    if (res.status === 409) throw new Error("risposta persa");
+    return res;
   }
 
   // ───── foto e file ─────
@@ -282,10 +298,18 @@
     return bytes;
   }
 
-  function packItem(kind, patientId, name, data) {
+  /** Numero di un invio: riprovando resta lo stesso, così il computer non lo salva due volte. */
+  function newId() {
+    return nacl.randomBytes(16);
+  }
+
+  /** `numero || tipo || scheda || nome || file`. */
+  function packItem(requestId, kind, patientId, name, data) {
     var id = nameBytes(patientId);
     var n = nameBytes(name);
-    var plain = new Uint8Array(3 + id.length + n.length + data.length);
+    var all = new Uint8Array(19 + id.length + n.length + data.length);
+    all.set(requestId, 0);
+    var plain = all.subarray(16);
     plain[0] = kind;
     plain[1] = id.length;
     plain.set(id, 2);
@@ -293,7 +317,7 @@
     plain.set(n, 3 + id.length);
     plain.set(data, 3 + id.length + n.length);
     data.fill(0);
-    return seal(plain);
+    return seal(all);
   }
 
   function addRow(label) {
@@ -426,7 +450,7 @@
         var parts = splitName(f.name || "");
         name = (base || parts[0]) + parts[1];
       }
-      queue.push({ file: f, kind: kind, name: name, patient: to });
+      enqueue({ file: f, kind: kind, name: name, patient: to, id: newId() });
     });
     closeAsk();
     pump();
@@ -459,11 +483,28 @@
     }
   }
 
-  async function sendOne(item) {
+  /** In coda, con la sua riga: si vede da subito cosa deve ancora partire. */
+  function enqueue(item) {
     count += 1;
     var shown = item.name ? item.name + (item.kind === FILE ? "" : ".jpg") : WHAT[item.kind];
     var label = count + ". " + shown + " (" + identity(item.patient) + ")";
     var row = addRow(label);
+    row.textContent = label + ": in attesa…";
+    item.label = label;
+    item.row = row;
+    queue.push(item);
+  }
+
+  function notSent(item, why) {
+    item.row.className = "bad";
+    item.row.textContent = item.label + ": non inviato, " + why + ".";
+  }
+
+  async function sendOne(item) {
+    var label = item.label;
+    var row = item.row;
+    row.className = "";
+    row.textContent = label + ": preparazione…";
     var data;
     try {
       data = await prepare(item);
@@ -472,25 +513,33 @@
       row.textContent = label + ": " + e.message;
       return;
     }
+    if (ended) {
+      notSent(item, "il collegamento è finito");
+      return;
+    }
     row.textContent = label + ": invio…";
     var res;
+    var answer;
+    var message;
     try {
-      res = await post("/file", packItem(item.kind, item.patient.id, item.name, data));
+      res = await post("/file", packItem(item.id, item.kind, item.patient.id, item.name, data));
+      if (res.ok) answer = await res.json();
+      else message = await res.text();
     } catch (e) {
+      // può essere arrivato lo stesso: si è persa solo la risposta
       row.className = "bad";
-      row.textContent = label + ": non inviato, il computer non risponde.";
+      row.textContent = label + ": esito sconosciuto, il computer non ha risposto. Riprovando non si salva due volte.";
       setOffline(true);
-      retryButton(row, item);
+      if (ended) row.textContent = label + ": esito sconosciuto. Controlla nella scheda sul computer.";
+      else retryButton(row, item);
       return;
     }
     if (res.ok) {
-      var answer = await res.json();
       row.className = "ok";
       row.textContent = label + ": salvato in " + answer.category + ".";
       setStatus(answer.received === 1 ? "1 file salvato." : answer.received + " file salvati.", false);
       return;
     }
-    var message = await res.text();
     row.className = "bad";
     row.textContent = label + ": " + message;
     if (res.status === 403 || res.status === 423) disable(message);
@@ -504,7 +553,8 @@
     b.className = "retry";
     b.textContent = "Riprova";
     b.addEventListener("click", function () {
-      row.remove();
+      row.textContent = item.label + ": in attesa…";
+      row.className = "";
       queue.push(item);
       pump();
     });
@@ -564,6 +614,84 @@
     });
   }
 
+  /** Le richieste che scrivono: i campi da tenere fermi e il nome per l'elenco in fondo. */
+  var WRITES = {
+    note: { fields: ["note-date", "note-reason", "note-body", "note-next"], label: "Nota" },
+    contacts: { fields: ["c-last", "c-first", "c-phone", "c-email", "c-address"], label: "Dati del paziente" },
+    anamnesis: { fields: ["a-allergies", "a-conditions", "a-medications", "a-notes"], label: "Anamnesi" },
+    appointment: { fields: ["ag-day", "ag-time", "ag-duration", "ag-reason"], label: "Appuntamento" },
+  };
+  /** Invii senza risposta, `{ id, text, row }` per tipo: forse salvati, forse no. */
+  var uncertain = {};
+
+  /** Mentre si salva i campi si leggono e basta: quello scritto dopo l'invio andrebbe perso. */
+  function holdFields(op, on) {
+    if (!WRITES[op]) return;
+    WRITES[op].fields.forEach(function (id) {
+      var el = $(id);
+      if (el.tagName === "SELECT") el.disabled = on || ended;
+      else el.readOnly = on;
+    });
+  }
+
+  function settle(op) {
+    if (uncertain[op] && uncertain[op].row) uncertain[op].row.remove();
+    delete uncertain[op];
+  }
+
+  function lostReply(op) {
+    setOffline(true);
+    if (!WRITES[op]) {
+      setStatus("Il computer non risponde: riprova.", true);
+      return;
+    }
+    var last = uncertain[op];
+    if (!last.row) {
+      last.row = addRow(WRITES[op].label);
+      last.row.className = "bad";
+      last.row.textContent = WRITES[op].label + " (" + patient.name + "): esito sconosciuto, controlla nella scheda sul computer.";
+    }
+    setStatus(
+      "Esito sconosciuto: il computer non ha risposto. Quello che hai scritto resta qui: premi di nuovo il pulsante, se era già salvato non si ripete.",
+      true,
+    );
+  }
+
+  /**
+   * Numero dell'invio. Se il precedente è rimasto senza risposta: stesso testo, stesso numero;
+   * testo cambiato, prima si chiede al computer se quello era arrivato, per non fare un doppione.
+   * `null` se non si deve inviare.
+   */
+  async function requestId(op, text) {
+    var last = uncertain[op];
+    if (last && last.text === text) return last.id;
+    if (last && (op === "note" || op === "appointment")) {
+      var res = await post("/scheda", seal(new TextEncoder().encode(JSON.stringify({ outcomeOf: last.id }))));
+      if (!res.ok) {
+        var message = await res.text();
+        if (res.status === 403 || res.status === 423) disable(message);
+        else setStatus(message, true);
+        return null;
+      }
+      var answer = openReply(new Uint8Array(await res.arrayBuffer()));
+      if (!answer) throw new Error("risposta");
+      settle(op);
+      if (
+        answer.saved &&
+        !window.confirm(
+          "Il computer aveva già salvato la versione di prima, senza le ultime modifiche. Salvare anche questa, come una seconda voce?",
+        )
+      ) {
+        setStatus("La versione di prima è già salvata: per correggerla usa il computer. Questa resta qui, non inviata.", true);
+        return null;
+      }
+    }
+    settle(op);
+    var id = toHex(newId());
+    uncertain[op] = { id: id, text: text, row: null };
+    return id;
+  }
+
   /** Richiesta cifrata per la scheda; i dati aggiornati, oppure `null` (messaggio già a schermo). */
   async function record(request) {
     if (ended || !patient) return null;
@@ -571,30 +699,45 @@
       setStatus("Aspetta che finisca il salvataggio in corso, poi riprova.", true);
       return null;
     }
+    var op = request.op;
     setSaving(true);
+    holdFields(op, true);
     try {
+      var envelope = { patientId: patient.id, request: request };
       var res;
+      var message;
+      var card;
       try {
-        res = await post("/scheda", seal(new TextEncoder().encode(JSON.stringify({ patientId: patient.id, request: request }))));
+        if (WRITES[op]) {
+          var id = await requestId(op, JSON.stringify(envelope));
+          if (!id) return null;
+          envelope.requestId = id;
+        }
+        res = await post("/scheda", seal(new TextEncoder().encode(JSON.stringify(envelope))));
+        if (res.ok) card = openReply(new Uint8Array(await res.arrayBuffer()));
+        else message = await res.text();
       } catch (e) {
-        setOffline(true);
-        setStatus("Non salvato: il computer non risponde. Quello che hai scritto resta qui, riprova.", true);
+        lostReply(op);
         return null;
       }
       if (!res.ok) {
-        var message = await res.text();
-        if (res.status === 403 || res.status === 423) disable(message);
-        else setStatus(message, true);
+        if (res.status === 403 || res.status === 423) {
+          disable(message);
+        } else {
+          settle(op); // rifiutato o non riuscito: di sicuro non è salvato
+          setStatus(message, true);
+        }
         return null;
       }
-      var card = openReply(new Uint8Array(await res.arrayBuffer()));
       if (!card) {
-        setStatus("Risposta del computer non valida: riprova.", true);
+        lostReply(op);
         return null;
       }
+      settle(op);
       return card;
     } finally {
       setSaving(false);
+      holdFields(op, false);
     }
   }
 
@@ -971,6 +1114,7 @@
       $(id).value = "";
     });
     $("note-date").value = today();
+    uncertain = {}; // le righe "esito sconosciuto" restano nell'elenco
     clearAgenda();
     closeConflict("contacts");
     closeConflict("anamnesis");
@@ -1085,6 +1229,8 @@
     }
     if (unsent() && !window.confirm("Quello che non hai inviato per " + identity(patient) + " andrà perso. Disconnettere?")) return;
     if (lock && !window.confirm("Bloccare l'archivio sul computer? Per riaprirlo servirà la password.")) return;
+    if (document.querySelector("#log .retry") && !window.confirm("Ci sono file non inviati o con esito sconosciuto: dopo non si potrà più riprovare. Disconnettere?"))
+      return;
     var res;
     try {
       res = await post("/fine", seal(new Uint8Array([lock ? 1 : 0])));

@@ -100,7 +100,7 @@ function NoteEditor(props: {
   useUnsavedChanges(dirty);
 
   async function cancel() {
-    if (props.onCancel && (await confirmDiscardDraft(dirty))) props.onCancel();
+    if (!props.busy && props.onCancel && (await confirmDiscardDraft(dirty))) props.onCancel();
   }
 
   async function submit(e?: FormEvent) {
@@ -133,6 +133,7 @@ function NoteEditor(props: {
           id={`${p}-date`}
           label="Data della visita"
           value={props.initial.visitDate ?? ""}
+          readOnly={props.busy}
           onChange={(iso) => setD((x) => ({ ...x, visitDate: iso }))}
         />
         <div className="field grow">
@@ -143,6 +144,7 @@ function NoteEditor(props: {
             id={`${p}-reason`}
             type="text"
             value={d.reason}
+            readOnly={props.busy}
             maxLength={MAX_REASON}
             placeholder="Igiene, controllo, otturazione 36…"
             autoFocus={props.focusReason}
@@ -159,6 +161,7 @@ function NoteEditor(props: {
           id={`${p}-body`}
           rows={3}
           value={d.body}
+          readOnly={props.busy}
           maxLength={MAX_BODY}
           autoFocus={!props.focusReason}
           placeholder="Cosa è stato fatto, cosa resta da fare, una telefonata…"
@@ -166,7 +169,7 @@ function NoteEditor(props: {
           onKeyDown={keys}
         />
       </div>
-      <TeethField id={`${p}-teeth`} value={props.initial.teeth ?? []} onChange={(t) => setD((x) => ({ ...x, teeth: t }))} />
+      <TeethField id={`${p}-teeth`} value={props.initial.teeth ?? []} disabled={props.busy} onChange={(t) => setD((x) => ({ ...x, teeth: t }))} />
       <div className="note-editor-row">
         <DateField
           id={`${p}-next`}
@@ -174,6 +177,7 @@ function NoteEditor(props: {
           optional
           allowFuture
           value={props.initial.nextVisitDate ?? ""}
+          readOnly={props.busy}
           onChange={(iso) => setD((x) => ({ ...x, nextVisitDate: iso }))}
         />
         {props.docs.length > 0 && (
@@ -194,7 +198,7 @@ function NoteEditor(props: {
           <legend className="visually-hidden">Documenti da collegare alla visita</legend>
           {props.docs.map((doc) => (
             <label key={doc.id} className="doc-pick">
-              <input type="checkbox" checked={d.documentIds.includes(doc.id)} onChange={() => toggleDoc(doc.id)} />
+              <input type="checkbox" checked={d.documentIds.includes(doc.id)} disabled={props.busy} onChange={() => toggleDoc(doc.id)} />
               <span className="doc-pick-name">{doc.originalFilename}</span>
               <TagBadge tag={doc.categoryTag} />
               <span className="doc-pick-date">{formatDate(doc.createdAt)}</span>
@@ -232,6 +236,8 @@ function NoteEditor(props: {
  */
 export function ClinicalDiary(props: {
   patientId: string;
+  /** Quando cambia si rileggono le visite (una nota dal telefono): la bozza aperta resta. */
+  version?: number;
   readOnly: boolean;
   docs: DocumentInfo[];
   onOpenDocuments: (docs: DocumentInfo[], index: number) => void;
@@ -252,9 +258,28 @@ export function ClinicalDiary(props: {
   const docById = new Map(props.docs.map((d) => [d.id, d]));
   const today = todayIso();
 
+  /** Cresce a ogni modifica fatta qui: un elenco letto prima non la cancella dallo schermo. */
+  const changes = useRef(0);
   useEffect(() => {
-    api.listNotes(props.patientId).then(setNotes, (e: unknown) => setError(errorMessage(e)));
-  }, [props.patientId]);
+    let current = true;
+    const read = async () => {
+      try {
+        let before: number;
+        let list: PatientNote[];
+        do {
+          before = changes.current;
+          list = await api.listNotes(props.patientId);
+        } while (current && before !== changes.current);
+        if (current) setNotes(list);
+      } catch (e) {
+        if (current) setError(errorMessage(e));
+      }
+    };
+    void read();
+    return () => {
+      current = false;
+    };
+  }, [props.patientId, props.version]);
 
   const sorted = (l: PatientNote[]) =>
     [...l].sort((x, y) => y.visitDate.localeCompare(x.visitDate) || y.createdAt.localeCompare(x.createdAt));
@@ -276,6 +301,7 @@ export function ClinicalDiary(props: {
   const add = (input: NoteInput) =>
     run(async () => {
       const n = await api.addNote(props.patientId, input);
+      changes.current += 1;
       setNotes((l) => sorted([n, ...(l ?? [])]));
       setAdding(false);
     });
@@ -283,6 +309,7 @@ export function ClinicalDiary(props: {
   const save = (id: string) => (input: NoteInput) =>
     run(async () => {
       const n = await api.updateNote(id, input);
+      changes.current += 1;
       setNotes((l) => sorted((l ?? []).map((x) => (x.id === n.id ? n : x))));
       setEditing(null);
     });
@@ -290,6 +317,7 @@ export function ClinicalDiary(props: {
   async function remove(n: PatientNote) {
     await run(async () => {
       await api.deleteNote(n.id);
+      changes.current += 1;
       setNotes((l) => (l ?? []).filter((x) => x.id !== n.id));
     });
     setConfirmDelete(null);

@@ -138,6 +138,9 @@ fn phone_file_type(kind: Kind, name: &str, file: &[u8]) -> (&'static str, &'stat
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct PhoneEnvelope {
     patient_id: String,
+    /// Numero dell'invio: lo usa il server per non salvare due volte (`phone::Done`).
+    #[serde(default, rename = "requestId")]
+    _request_id: Option<String>,
     request: PhoneRequest,
 }
 
@@ -342,7 +345,7 @@ impl AppCore {
         if !self.still_current(epoch) {
             return Err(SaveError::Locked);
         }
-        let PhoneEnvelope { patient_id, request: req } = serde_json::from_slice(json)
+        let PhoneEnvelope { patient_id, request: req, .. } = serde_json::from_slice(json)
             .map_err(|_| SaveError::Invalid("Richiesta non valida: ricarica la pagina sul telefono.".into()))?;
         let patient_id = patient_id.as_str();
         self.phone_may_use(patient_id)?;
