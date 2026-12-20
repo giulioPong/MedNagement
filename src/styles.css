@@ -36,7 +36,7 @@
   --status-warn-bg: rgba(245, 158, 11, 0.14);
   --status-warn-text: #FBBF24;
   --status-danger-bg: rgba(239, 68, 68, 0.14);
-  --status-danger-text: #F87171;
+  --status-danger-text: #FA8F8F; /* 4.5:1 anche sul velo rosso sopra le superfici in hover */
 
   /* Badge Categorie Documenti */
   --tag-panoramica-bg: rgba(14, 165, 233, 0.16);
@@ -44,7 +44,7 @@
   --tag-endorale-bg: rgba(20, 184, 166, 0.16);
   --tag-endorale-text: #2DD4BF;
   --tag-scan3d-bg: rgba(168, 85, 247, 0.16);
-  --tag-scan3d-text: #C084FC;
+  --tag-scan3d-text: #CA9AFD;
   --tag-consenso-bg: rgba(34, 197, 94, 0.16);
   --tag-consenso-text: #4ADE80;
   --tag-preventivo-bg: rgba(245, 158, 11, 0.16);
@@ -52,7 +52,7 @@
   --tag-altro-bg: rgba(148, 163, 184, 0.16);
   --tag-altro-text: #CBD5E1;
   --tag-foto-bg: rgba(236, 72, 153, 0.16);
-  --tag-foto-text: #F472B6;
+  --tag-foto-text: #F68EC5;
   --tag-cartacei-bg: rgba(180, 140, 100, 0.2);
   --tag-cartacei-text: #D6B48C;
   --tag-certificato-bg: rgba(99, 102, 241, 0.18);
@@ -1839,7 +1839,7 @@ dialog.import-running::backdrop {
   --sala-scuro: var(--accent-hover);
   --sala-velo: var(--accent-soft);
   --focus: var(--border-focus);
-  --allarme: #F87171;
+  --allarme: #FA8F8F;
   --allarme-velo: rgba(248, 113, 113, 0.14);
   color-scheme: dark;
   position: fixed;

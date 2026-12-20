@@ -11,7 +11,16 @@ const css = fs.readFileSync("src/styles.css", "utf8"); // dalla cartella del pro
 function tokens(selector: string): Record<string, string> {
   const start = css.indexOf(`${selector} {`);
   const body = css.slice(start, css.indexOf("}", start));
-  return Object.fromEntries([...body.matchAll(/(--[\w-]+):\s*(#[0-9A-Fa-f]{6})\b/g)].map((m) => [m[1], m[2]]));
+  return Object.fromEntries([...body.matchAll(/(--[\w-]+):\s*(#[0-9A-Fa-f]{6}\b|rgba\([^)]*\))/g)].map((m) => [m[1], m[2]]));
+}
+
+/** Colore `#rrggbb` o `rgba(...)` steso su `base` (opaco). */
+function over(color: string, base: string): string {
+  const m = color.match(/rgba\(([\d.]+),\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)\)/);
+  if (!m) return color;
+  const a = Number(m[4]);
+  const mix = [1, 2, 3].map((i, k) => Math.round(Number(m[i]) * a + parseInt(base.slice(1 + 2 * k, 3 + 2 * k), 16) * (1 - a)));
+  return `#${mix.map((x) => x.toString(16).padStart(2, "0")).join("")}`;
 }
 
 function luminance(hex: string): number {
@@ -31,5 +40,21 @@ it.each([
   const t = { ...tokens(":root"), ...tokens(selector) };
   for (const bg of ["--bg-app", "--bg-surface", "--bg-surface-hover", "--bg-input"].filter((k) => selector !== ".viewer" || k !== "--bg-app")) {
     expect(contrast(t["--border-control"], t[bg]), `${bg} ${t[bg]}`).toBeGreaterThanOrEqual(3);
+  }
+});
+
+it.each([
+  ["scuro", ":root"],
+  ["chiaro", ':root[data-theme="light"]'],
+])("tema %s: testo di stati ed etichette >= 4.5:1 sul suo velo, su sfondo, superfici e hover", (_name, selector) => {
+  const t = { ...tokens(":root"), ...tokens(selector) };
+  const pairs = Object.keys(t).filter((k) => /^--(status|tag)-[\w-]+-text$/.test(k));
+  expect(pairs.length).toBeGreaterThan(10);
+  for (const text of pairs) {
+    const velo = t[text.replace(/-text$/, "-bg")];
+    if (!velo) continue;
+    for (const base of ["--bg-app", "--bg-surface", "--bg-surface-hover"]) {
+      expect(contrast(t[text], over(velo, t[base])), `${text} su ${base}`).toBeGreaterThanOrEqual(4.5);
+    }
   }
 });
