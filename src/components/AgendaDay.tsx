@@ -1,4 +1,4 @@
-import { DEFAULT_DURATION, formatDuration, formatRange, formatTime, freeSlots, isBusy, overlapsOf, STATUS_LABELS } from "../agenda";
+import { DEFAULT_DURATION, formatDuration, formatRange, formatTime, freeSlots, isBusy, MIN_FREE, overlapsOf, STATUS_LABELS } from "../agenda";
 import type { Appointment, OpeningHours } from "../api/types";
 import { plural } from "../format";
 import { useNowMin } from "../useNowMin";
@@ -39,7 +39,10 @@ export function AgendaDay(props: {
   const { list, hours } = props;
   const now = useNowMin();
   const split = hours.breakStart ?? NOON;
-  const free = freeSlots(list, hours, props.from);
+  // senza pausa uno spazio può andare dalla mattina al pomeriggio: si divide, se no di là sembrerebbe tutto occupato
+  const free = freeSlots(list, hours, props.from).flatMap((f) =>
+    split - f.start >= MIN_FREE && f.end - split >= MIN_FREE ? [{ start: f.start, end: split }, { start: split, end: f.end }] : [f],
+  );
   const next = props.isToday ? list.find((a) => a.status === "fissato" && a.startMin + a.durationMin > now) : undefined;
 
   const halves = [

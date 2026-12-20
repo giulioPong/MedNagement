@@ -51,6 +51,18 @@ describe("Agenda", () => {
     }
   });
 
+  it("senza pausa c'è uno spazio libero da cliccare anche nel pomeriggio", async () => {
+    const p = await api.getPreferences();
+    vi.spyOn(api, "getPreferences").mockResolvedValue({ ...p, openingHours: { open: 540, close: 1080, breakStart: null, breakEnd: null } });
+    vi.spyOn(api, "listAppointments").mockResolvedValue([]);
+    const user = userEvent.setup();
+    render(<AgendaScreen onOpenPatient={() => {}} />);
+    await user.click(await screen.findByRole("button", { name: "Giorno dopo" }));
+    await screen.findByRole("region", { name: "Pomeriggio" });
+    expect(half("Mattina").getByRole("button").textContent).toBe("Libero 09:00–13:00 · 4 hFissa");
+    expect(half("Pomeriggio").getByRole("button").textContent).toBe("Libero 13:00–18:00 · 5 hFissa");
+  });
+
   it("un clic apre i dettagli: telefono del genitore, allergie e scheda", async () => {
     vi.spyOn(api, "listAppointments").mockResolvedValue(
       (await api.listAppointments(todayIso())).map((a) => (a.patientId === "p4" ? { ...a, allergies: "Lattice" } : a)),

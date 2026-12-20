@@ -10,7 +10,7 @@ export const STATUS_LABELS: Record<AppointmentStatus, string> = {
 };
 
 /** Sotto questa durata uno spazio tra due appuntamenti non si propone. */
-const MIN_FREE = 15;
+export const MIN_FREE = 15;
 export const DEFAULT_DURATION = 30;
 /** Limiti della durata, come in `db::appointments`. */
 export const MIN_DURATION = 5;
