@@ -2043,3 +2043,122 @@ fn purge_del_paziente_toglie_gli_appuntamenti() {
     let n: i64 = d.conn.query_row("SELECT count(*) FROM appointments", [], |r| r.get(0)).unwrap();
     assert_eq!(n, 0);
 }
+
+// ── versioni: salvataggi partiti da dati vecchi ──
+
+#[test]
+fn salvataggio_da_dati_vecchi_rifiutato() {
+    let d = db();
+    let base = PatientFields::new("Mario", "Rossi", "1980-05-12", Some(CF));
+    let id = d.create_patient(&base).unwrap();
+    assert_eq!(d.get_patient(&id).unwrap().updated_at, None, "mai modificata");
+
+    d.update_patient_from(&id, None, &PatientFields { phone: Some("333 1234567"), ..base }).unwrap();
+    let v1 = d.get_patient(&id).unwrap().updated_at;
+    assert!(v1.is_some());
+    for stale in [None, Some("2000-01-01T00:00:00.000Z")] {
+        assert!(matches!(d.update_patient_from(&id, stale, &base), Err(DbError::StaleData)));
+    }
+    assert_eq!(d.get_patient(&id).unwrap().phone.as_deref(), Some("333 1234567"));
+
+    let f = AnamnesisFields { allergies: "Penicillina", ..Default::default() };
+    let a1 = d.save_anamnesis_from(&id, None, &f).unwrap();
+    assert!(matches!(d.save_anamnesis_from(&id, None, &AnamnesisFields::default()), Err(DbError::StaleData)));
+    assert_eq!(d.save_anamnesis_from(&id, None, &f).unwrap(), a1, "stesso contenuto: già salvato");
+    assert_eq!(d.get_patient(&id).unwrap().updated_at, v1, "l'anamnesi ha la sua versione");
+
+    // il ripristino che toglie il codice fiscale cambia i dati: anche lui fa scadere la versione
+    d.soft_delete_patient(&id).unwrap();
+    assert_eq!(d.get_patient(&id).unwrap().updated_at, v1);
+    d.restore_patient_without_fiscal_code(&id).unwrap();
+    assert!(matches!(d.update_patient_from(&id, v1.as_deref(), &base), Err(DbError::StaleData)));
+}
+
+#[test]
+fn versione_sempre_successiva() {
+    let d = db();
+    // stesso millisecondo o orologio portato indietro: mai la versione di prima
+    let future = "2999-12-31T23:59:59.999Z";
+    assert_eq!(next_version(&d.conn, Some(future)).unwrap(), "3000-01-01T00:00:00.001Z");
+    let mut v = next_version(&d.conn, None).unwrap();
+    for _ in 0..200 {
+        let next = next_version(&d.conn, Some(&v)).unwrap();
+        assert!(next > v, "{next} dopo {v}");
+        v = next;
+    }
+}
+
+/// Dalla V14 non si torna indietro con lo stesso file (la versione vecchia dell'app lo
+/// rifiuta): la via di ritorno è la copia messa da parte prima della migrazione.
+#[test]
+fn aggiornamento_a_v14_con_via_di_ritorno() {
+    let dir = tmpdir();
+    let path = dir.join("v13.db");
+    let k = keys();
+    let version = |p: &Path| -> usize {
+        let c = Connection::open(p).unwrap();
+        apply_key(&c, &k).unwrap();
+        c.pragma_query_value(None, "user_version", |r| r.get(0)).unwrap()
+    };
+    let allergy = AnamnesisFields { allergies: "Penicillina", ..Default::default() };
+    let (pid, events) = {
+        let mut conn = Connection::open(&path).unwrap();
+        apply_key(&conn, &k).unwrap();
+        conn.pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(())).unwrap();
+        conn.pragma_update(None, "foreign_keys", "ON").unwrap();
+        migrate_to(&mut conn, 13).unwrap();
+        let d = Db { conn, audit_key: Zeroizing::new(*k.audit_key()), actor: "admin".into(), audit_mark: None };
+        let pid = d.create_patient(&PatientFields::new("Mario", "Rossi", "1958-03-14", Some(CF))).unwrap();
+        d.save_anamnesis(&pid, &allergy).unwrap();
+        (pid, d.verify_audit_chain(None).unwrap())
+    };
+    let copy = pre_migration_path(&path, 13);
+
+    // se la copia non si può fare la migrazione non parte, e l'archivio resta com'era
+    let mut tmp = copy.as_os_str().to_owned();
+    tmp.push(".tmp");
+    std::fs::create_dir(&tmp).unwrap();
+    assert!(Db::open(&path, &k, "admin").is_err());
+    assert_eq!(version(&path), 13);
+    std::fs::remove_dir(&tmp).unwrap();
+
+    // aggiornato, e subito usato
+    let d = Db::open(&path, &k, "admin").unwrap();
+    let p = d.get_patient(&pid).unwrap();
+    assert_eq!((p.last_name.as_str(), p.updated_at), ("Rossi", None));
+    assert_eq!(d.get_anamnesis(&pid).unwrap().allergies, "Penicillina");
+    d.update_patient_from(&pid, None, &PatientFields::new("Mario", "Rossi Nuovo", "1958-03-14", Some(CF))).unwrap();
+    drop(d);
+    assert_eq!(version(&path), MIGRATIONS.len());
+
+    // la copia: cifrata, allo schema 13, integra, con i dati di prima dell'aggiornamento
+    assert!(!std::fs::read(&copy).unwrap().starts_with(b"SQLite format 3"));
+    assert_eq!(version(&copy), 13);
+    {
+        let c = Connection::open(&copy).unwrap();
+        apply_key(&c, &k).unwrap();
+        let ok: String = c.query_row("PRAGMA integrity_check", [], |r| r.get(0)).unwrap();
+        assert_eq!(ok, "ok");
+        let columns: i64 = c
+            .query_row("SELECT count(*) FROM pragma_table_info('patients') WHERE name = 'updated_at'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(columns, 0, "è davvero lo schema che la versione vecchia conosce");
+        let d = Db { conn: c, audit_key: Zeroizing::new(*k.audit_key()), actor: "admin".into(), audit_mark: None };
+        assert_eq!(d.get_anamnesis(&pid).unwrap().allergies, "Penicillina");
+        assert_eq!(d.verify_audit_chain(None).unwrap(), events, "registro intatto");
+    }
+
+    // rimessa al suo posto si lavora, e più avanti si può aggiornare di nuovo
+    for suffix in ["-wal", "-shm"] {
+        let mut side = path.as_os_str().to_owned();
+        side.push(suffix);
+        let _ = std::fs::remove_file(side);
+    }
+    std::fs::copy(&copy, &path).unwrap();
+    let d = Db::open(&path, &k, "admin").unwrap();
+    assert_eq!(d.get_patient(&pid).unwrap().last_name, "Rossi");
+    d.update_patient(&pid, &PatientFields::new("Mario", "Rossi", "1958-03-14", Some(CF))).unwrap();
+    drop(d);
+    assert_eq!((version(&path), version(&copy)), (MIGRATIONS.len(), 13));
+    std::fs::remove_dir_all(dir).ok();
+}

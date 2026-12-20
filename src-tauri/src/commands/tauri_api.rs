@@ -261,6 +261,7 @@ pub async fn create_patient(
 pub async fn update_patient(
     core: Core<'_>,
     id: String,
+    data_version: Option<String>,
     first_name: String,
     last_name: String,
     birth_date: String,
@@ -277,6 +278,7 @@ pub async fn update_patient(
     blocking("update_patient", move || {
         core.update_patient(
             &id,
+            data_version.as_deref(),
             &PatientFields {
                 phone: phone.as_deref(),
                 email: email.as_deref(),
@@ -607,11 +609,12 @@ pub struct AnamnesisInput {
 }
 
 #[tauri::command]
-pub async fn save_anamnesis(core: Core<'_>, patient_id: String, anamnesis: AnamnesisInput) -> Res<AnamnesisDto> {
+pub async fn save_anamnesis(core: Core<'_>, patient_id: String, base: Option<String>, anamnesis: AnamnesisInput) -> Res<AnamnesisDto> {
     let core = core.inner().clone();
     blocking("save_anamnesis", move || {
         core.save_anamnesis(
             &patient_id,
+            base.as_deref(),
             &AnamnesisFields {
                 allergies: &anamnesis.allergies,
                 conditions: &anamnesis.conditions,

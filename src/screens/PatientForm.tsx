@@ -4,10 +4,12 @@ import { api } from "../api/commands";
 import type { Patient, PatientHit } from "../api/types";
 import { DateField } from "../components/DateField";
 import { BirthFields } from "../components/BirthFields";
+import { ConflictPanel } from "../components/ConflictPanel";
+import { compareVersions } from "../conflict";
 import { missingForFiscalCode } from "../fiscalCode";
 import { ageFrom, formatDate } from "../format";
 import type { GuardianRole } from "../api/types";
-import { computedFiscalCode, FIELD_IDS, guardianValues, hasGuardian, fiscalCodeInput, isPatientDirty, normalizeFiscalCode, toPatientInput, validatePatient } from "../patientValidation";
+import { computedFiscalCode, FIELD_IDS, guardianValues, hasGuardian, fiscalCodeInput, isPatientDirty, normalizeFiscalCode, PATIENT_FIELDS, patientFieldText, patientValues, toPatientInput, validatePatient } from "../patientValidation";
 import type { FieldKey, PatientValues as Values } from "../patientValidation";
 import { useUnsavedChanges } from "../unsaved";
 
@@ -16,6 +18,11 @@ interface CfConflict {
   existingId: string;
   existing: PatientHit | null;
 }
+
+const fieldLabel = (k: keyof Values) => PATIENT_FIELDS.find(([x]) => x === k)![1];
+const take = <K extends keyof Values>(to: Values, from: Values, k: K) => {
+  to[k] = from[k];
+};
 
 /**
  * Nuovo paziente o modifica. Con un codice fiscale già presente su un'altra scheda non si
@@ -29,18 +36,13 @@ export function PatientForm(props: {
   onOpenExisting: (id: string) => void;
 }) {
   const editing = props.patient !== undefined;
-  const [v, setV] = useState<Values>({
-    lastName: props.patient?.lastName ?? "",
-    firstName: props.patient?.firstName ?? "",
-    birthDate: props.patient?.birthDate ?? "",
-    fiscalCode: props.patient?.fiscalCode ?? "",
-    phone: props.patient?.phone ?? "",
-    email: props.patient?.email ?? "",
-    address: props.patient?.address ?? "",
-    sex: props.patient?.sex ?? "",
-    birthPlace: { name: props.patient?.birthPlace ?? "", code: props.patient?.birthPlaceCode ?? "" },
-    guardian: guardianValues(props.patient?.guardian),
-  });
+  const [v, setV] = useState<Values>(() => patientValues(props.patient));
+  /** Dati salvati da cui si è partiti: la loro versione va ridata salvando. */
+  const [base, setBase] = useState(props.patient);
+  /** Dopo un salvataggio rifiutato (scheda cambiata dal telefono): campi da scegliere e già aggiornati. */
+  const [stale, setStale] = useState<{ open: (keyof Values)[]; updated: string[] } | null>(null);
+  /** Cambia quando la data viene presa dalla versione salvata: il campo si ricrea con quella. */
+  const [dateKey, setDateKey] = useState(0);
   // genitore o tutore: sempre per i minori, per gli altri a richiesta (amministratore di sostegno)
   const [guardianOpen, setGuardianOpen] = useState(() => hasGuardian(guardianValues(props.patient?.guardian)));
   const [error, setError] = useState<string | null>(null);
@@ -68,7 +70,7 @@ export function PatientForm(props: {
   const birthStarted = v.sex !== "" || v.birthPlace.code !== "" || v.birthPlace.name.trim() !== "";
   const missing = missingForFiscalCode(fiscalCodeInput(v));
 
-  const [initial] = useState(v);
+  const initial = useMemo(() => patientValues(base), [base]);
   const dirty = isPatientDirty(initial, v, computed);
   useUnsavedChanges(dirty && !busy);
 
@@ -91,6 +93,31 @@ export function PatientForm(props: {
       </p>
     ) : null;
 
+  /** Scheda cambiata da un altro: si rilegge e si confronta, senza toccare quello che si è scritto. */
+  async function compare(mine: Values) {
+    const saved = await api.getPatient(props.patient!.id);
+    const theirs = patientValues(saved);
+    const m = compareVersions(PATIENT_FIELDS.map(([k]) => k), patientFieldText, initial, mine, theirs);
+    const next = { ...mine };
+    for (const k of m.updated) take(next, theirs, k);
+    setV(next);
+    if (m.updated.includes("birthDate")) setDateKey((n) => n + 1);
+    setBase(saved);
+    setStale({ open: m.conflicts, updated: m.updated.map(fieldLabel) });
+  }
+
+  function choose(key: string, theirs: boolean) {
+    const k = key as keyof Values;
+    if (theirs) {
+      const next = { ...v };
+      take(next, initial, k);
+      setV(next);
+      if (k === "birthDate") setDateKey((n) => n + 1);
+    }
+    setError(null);
+    setStale((s) => s && { ...s, open: s.open.filter((x) => x !== k) });
+  }
+
   async function save(values: Values) {
     if (inFlight.current) return;
     setError(null);
@@ -102,19 +129,30 @@ export function PatientForm(props: {
       if (first) document.getElementById(first[1])?.focus();
       return;
     }
+    if (stale && stale.open.length > 0) {
+      setError(`Scegli prima quale versione tenere: ${stale.open.map(fieldLabel).join(", ")}.`);
+      return;
+    }
     const input = toPatientInput(values);
     if (!input) return; // già escluso da validatePatient(): qui solo per il tipo
     inFlight.current = true;
     setBusy(true);
     try {
       if (editing) {
-        await api.updatePatient({ id: props.patient!.id, ...input });
+        await api.updatePatient({ id: props.patient!.id, dataVersion: base!.dataVersion, ...input });
         props.onSaved(props.patient!.id);
       } else {
         props.onSaved(await api.createPatient(input));
       }
     } catch (raw) {
-      const e = toCommandError(raw);
+      let e = toCommandError(raw);
+      if (e.code === "STALE_DATA") {
+        try {
+          return await compare(values);
+        } catch (again) {
+          e = toCommandError(again);
+        }
+      }
       if (e.code === "DUPLICATE_FISCAL_CODE" && e.detail) {
         // nome dell'altra scheda dalla ricerca (che indicizza anche il CF): niente VIEW_PATIENT
         const hits = await api.searchPatients(input.fiscalCode ?? "", 5).catch(() => [] as PatientHit[]);
@@ -154,9 +192,10 @@ export function PatientForm(props: {
           {fieldError("firstName", "pf-first")}
         </div>
         <DateField
+          key={dateKey}
           id="pf-birth"
           label="Data di nascita"
-          value={props.patient?.birthDate ?? ""}
+          value={v.birthDate ?? ""}
           onChange={(iso) => setV((x) => ({ ...x, birthDate: iso }))}
           showError={submitted}
           error={v.birthDate === "" ? errors.birthDate : null}
@@ -338,6 +377,14 @@ export function PatientForm(props: {
             <p className="callout danger" role="alert">
               {errorCount === 1 ? "Controlla il campo segnalato." : `Controlla i ${errorCount} campi segnalati.`}
             </p>
+          )}
+          {stale && (
+            <ConflictPanel
+              items={stale.open.map((k) => ({ key: k, label: fieldLabel(k), mine: patientFieldText(v, k), theirs: patientFieldText(initial, k) }))}
+              updated={stale.updated}
+              onMine={(k) => choose(k, false)}
+              onTheirs={(k) => choose(k, true)}
+            />
           )}
           {error && (
             <p className="callout danger" role="alert">

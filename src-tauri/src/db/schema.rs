@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) const MIGRATIONS: &[&str] =
-    &[MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4, MIGRATION_V5, MIGRATION_V6, MIGRATION_V7, MIGRATION_V8, MIGRATION_V9, MIGRATION_V10, MIGRATION_V11, MIGRATION_V12, MIGRATION_V13];
+    &[MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4, MIGRATION_V5, MIGRATION_V6, MIGRATION_V7, MIGRATION_V8, MIGRATION_V9, MIGRATION_V10, MIGRATION_V11, MIGRATION_V12, MIGRATION_V13, MIGRATION_V14];
 
 /// MIGRATION_V1 è congelata: il test `migration_v1_congelata` fallisce se cambia. Un DB già
 /// creato non la rieseguirebbe, quindi ogni modifica allo schema va in una MIGRATION_V2.
@@ -417,4 +417,11 @@ CREATE TABLE appointments (
 );
 CREATE INDEX appointments_by_day ON appointments(day, start_min);
 CREATE INDEX appointments_by_patient ON appointments(patient_id, day) WHERE patient_id IS NOT NULL;
+"#;
+
+/// V14: versione dei dati della scheda (nome, nascita, recapiti, tutore), `NULL` se mai
+/// modificati. Chi salva dice da quale versione è partito: se nel frattempo un altro (PC o
+/// telefono) ha cambiato la scheda, il salvataggio è rifiutato. Solo una colonna nuova.
+pub(super) const MIGRATION_V14: &str = r#"
+ALTER TABLE patients ADD COLUMN updated_at TEXT;
 "#;

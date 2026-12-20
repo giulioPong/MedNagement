@@ -3,8 +3,9 @@
 // (patientValidation.test.ts) e il modulo (screens/PatientForm.tsx) si occupa solo della UI.
 
 import type { ArgsOf } from "./api/commandMap";
-import type { Guardian, GuardianRole } from "./api/types";
+import type { Guardian, GuardianRole, Patient } from "./api/types";
 import type { BirthPlace, Sex } from "./components/BirthFields";
+import { isoToItalian } from "./dates";
 import { computeFiscalCode, missingForFiscalCode, PLACE_CODE } from "./fiscalCode";
 
 export interface PatientValues {
@@ -37,6 +38,55 @@ export function guardianValues(g: Guardian | null | undefined): GuardianValues {
 
 /** Qualcosa del referente è compilato. */
 export const hasGuardian = (g: GuardianValues) => [g.name, g.fiscalCode, g.phone, g.email].some((x) => x.trim() !== "");
+
+/** Valori del modulo per la scheda salvata (tutti vuoti per un paziente nuovo). */
+export function patientValues(p: Patient | undefined): PatientValues {
+  return {
+    lastName: p?.lastName ?? "",
+    firstName: p?.firstName ?? "",
+    birthDate: p?.birthDate ?? "",
+    fiscalCode: p?.fiscalCode ?? "",
+    phone: p?.phone ?? "",
+    email: p?.email ?? "",
+    address: p?.address ?? "",
+    sex: p?.sex ?? "",
+    birthPlace: { name: p?.birthPlace ?? "", code: p?.birthPlaceCode ?? "" },
+    guardian: guardianValues(p?.guardian),
+  };
+}
+
+/** Campi confrontati quando la scheda è cambiata nel frattempo, con il nome da mostrare. */
+export const PATIENT_FIELDS: [keyof PatientValues, string][] = [
+  ["lastName", "Cognome"],
+  ["firstName", "Nome"],
+  ["birthDate", "Data di nascita"],
+  ["sex", "Sesso"],
+  ["birthPlace", "Luogo di nascita"],
+  ["fiscalCode", "Codice fiscale"],
+  ["phone", "Cellulare"],
+  ["email", "Email"],
+  ["address", "Indirizzo"],
+  ["guardian", "Genitore o tutore"],
+];
+
+/** Un campo del modulo come testo: per confrontare due versioni e per mostrarle. */
+export function patientFieldText(v: PatientValues, k: keyof PatientValues): string {
+  switch (k) {
+    case "birthPlace":
+      return [collapse(v.birthPlace.name), v.birthPlace.code.trim().toUpperCase()].filter(Boolean).join(", ");
+    case "guardian": {
+      const g = v.guardian;
+      if (!hasGuardian(g)) return "";
+      return [collapse(g.name), g.role, normalizeFiscalCode(g.fiscalCode), g.phone.trim(), g.email.trim()].filter(Boolean).join(", ");
+    }
+    case "birthDate":
+      return v.birthDate ? isoToItalian(v.birthDate) : "";
+    case "fiscalCode":
+      return normalizeFiscalCode(v.fiscalCode);
+    default:
+      return collapse(v[k]);
+  }
+}
 
 export type FieldKey =
   | "lastName"

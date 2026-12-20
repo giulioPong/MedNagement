@@ -65,6 +65,19 @@ fn now(conn: &Connection) -> Result<String> {
     Ok(conn.query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ','now')", [], |r| r.get(0))?)
 }
 
+/// Versione (`updated_at`) da scrivere dopo `current`: l'ora di adesso, ma sempre successiva.
+/// Due salvataggi nello stesso millisecondo, o l'orologio portato indietro, non devono dare la
+/// stessa versione a dati diversi.
+fn next_version(conn: &Connection, current: Option<&str>) -> Result<String> {
+    let ts = now(conn)?;
+    match current {
+        Some(v) if ts.as_str() <= v => Ok(conn
+            .query_row("SELECT strftime('%Y-%m-%dT%H:%M:%fZ', ?1, '+0.002 seconds')", params![v], |r| r.get::<_, Option<String>>(0))?
+            .unwrap_or(ts)),
+        _ => Ok(ts),
+    }
+}
+
 /// Data reale, >= 1900-01-01 e non futura (ora locale).
 fn check_birth_date(conn: &Connection, birth: &str) -> Result<()> {
     let ok: bool = conn.query_row(
@@ -241,6 +254,8 @@ pub struct PatientRecord {
     pub birth_place_code: Option<String>,
     /// Genitore o tutore, se indicato (V11).
     pub guardian: Option<Guardian>,
+    /// Versione di questi dati (V14): va ridata a `update_patient_from`.
+    pub updated_at: Option<String>,
 }
 
 /// Nota veloce di una scheda.

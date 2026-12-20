@@ -239,6 +239,9 @@ pub struct PatientDto {
     pub created_at: String,
     /// Ultima modifica della scheda (vedi `Db::patient_last_change`).
     pub updated_at: Option<String>,
+    /// Versione di dati e recapiti, da ridare a `update_patient`. Diversa da `updated_at`: non
+    /// cambia con visite, documenti o anamnesi (che ha la sua).
+    pub data_version: Option<String>,
     pub in_trash: bool,
     pub phone: Option<String>,
     pub email: Option<String>,
