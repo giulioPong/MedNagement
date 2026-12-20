@@ -424,6 +424,7 @@ const handlers: MockHandlers = {
     if (!a.query.trim()) return [];
     return patients
       .filter((p) => !p.inTrash && matchesQuery(p, a.query))
+      .slice(0, a.limit ?? 20)
       .map(({ id, firstName, lastName, birthDate }) => ({ id, firstName, lastName, birthDate, summary: summaryOf(id) }));
   },
   get_patient: async (a) => {
