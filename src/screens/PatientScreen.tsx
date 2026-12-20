@@ -115,6 +115,9 @@ export function PatientScreen(props: {
       const t = e.target as HTMLElement;
       // gestito da un menu o da un editor (che chiamano preventDefault): non è per la scheda
       if (e.key !== "Escape" || e.defaultPrevented || overlayOpen || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+      // anche le finestre aperte dai pannelli (conferme del diario, dell'informativa): Esc chiude
+      // quelle, non la scheda
+      if (t.closest("dialog[open]") || document.querySelector("dialog[open]")) return;
       props.onBack();
     };
     window.addEventListener("keydown", onKey);
