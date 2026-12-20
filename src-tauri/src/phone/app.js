@@ -123,6 +123,41 @@
   /** Scheda aperta adesso sul computer. */
   var remote = null;
 
+  /** "Rossi Mario · 14/03/1958 (68 anni)": due pazienti possono avere lo stesso nome. */
+  function birth(iso) {
+    var d = (iso || "").split("-").map(Number);
+    if (d.length !== 3 || !d[0]) return "";
+    var now = new Date();
+    var age = now.getFullYear() - d[0] - (now.getMonth() + 1 < d[1] || (now.getMonth() + 1 === d[1] && now.getDate() < d[2]) ? 1 : 0);
+    return iso.split("-").reverse().join("/") + " (" + (age === 1 ? "1 anno" : age + " anni") + ")";
+  }
+
+  function identity(p) {
+    var b = birth(p.birthDate);
+    return p.name + (b ? " · " + b : "");
+  }
+
+  /** Chi è e a cosa è allergico: sempre in alto, in ogni sezione. */
+  function showWho() {
+    $("who").textContent = patient.name;
+    $("who-birth").textContent = birth(patient.birthDate);
+    var allergies = (patient.allergies || "").trim();
+    $("who-allergies").textContent = allergies ? "Allergie: " + allergies : "Allergie non indicate";
+    $("who-allergies").className = allergies ? "some" : "";
+  }
+
+  /** Dati più nuovi per la stessa scheda. L'oggetto resta lo stesso: lo usano gli invii in corso. */
+  function updateWho(next) {
+    patient.name = next.name;
+    patient.birthDate = next.birthDate;
+    patient.allergies = next.allergies;
+    showWho();
+  }
+
+  function cardWho(card) {
+    updateWho({ name: (card.lastName + " " + card.firstName).trim(), birthDate: card.birthDate, allergies: card.allergies });
+  }
+
   if (!key || !window.nacl || !window.fetch) {
     disable("Apri questa pagina inquadrando il codice mostrato sul computer.");
     return;
@@ -427,7 +462,7 @@
   async function sendOne(item) {
     count += 1;
     var shown = item.name ? item.name + (item.kind === FILE ? "" : ".jpg") : WHAT[item.kind];
-    var label = count + ". " + shown + " (" + item.patient.name + ")";
+    var label = count + ". " + shown + " (" + identity(item.patient) + ")";
     var row = addRow(label);
     var data;
     try {
@@ -592,10 +627,10 @@
     $("note-reason").value = "";
     $("note-body").value = "";
     $("note-next").value = "";
-    setStatus("Nota salvata nel diario di " + patient.name + ".", false);
+    setStatus("Nota salvata nel diario di " + identity(patient) + ".", false);
     var row = addRow("Nota");
     row.className = "ok";
-    row.textContent = "Nota" + (reason ? " \"" + reason + "\"" : "") + " (" + patient.name + "): salvata nel diario.";
+    row.textContent = "Nota" + (reason ? " \"" + reason + "\"" : "") + " (" + identity(patient) + "): salvata nel diario.";
     follow();
   });
 
@@ -772,13 +807,13 @@
     var card = await record(v);
     if (!card || patient !== to) return;
     if (card.conflict) {
+      cardWho(card);
       openConflict(op, fields, card);
       return;
     }
     fill(op, fields, card);
-    patient.name = (card.lastName + " " + card.firstName).trim();
-    $("who").textContent = patient.name;
-    setStatus(done + " (" + patient.name + ")", false);
+    cardWho(card);
+    setStatus(done + " (" + identity(patient) + ")", false);
     follow();
   }
 
@@ -890,7 +925,7 @@
     setStatus("Appuntamento fissato: " + when + ".", false);
     var row = addRow("Appuntamento");
     row.className = "ok";
-    row.textContent = "Appuntamento " + when + " (" + to.name + "): fissato.";
+    row.textContent = "Appuntamento " + when + " (" + identity(to) + "): fissato.";
     follow();
   });
 
@@ -943,7 +978,7 @@
     cardLoaded = false;
     $("card-forms").hidden = true;
     $("card-wait").hidden = false;
-    patient = next && { id: next.id, name: next.name };
+    patient = next && { id: next.id, name: next.name, birthDate: next.birthDate, allergies: next.allergies };
     $("other").hidden = true;
     $("work").hidden = !patient;
     $("waiting").hidden = !!patient;
@@ -954,12 +989,12 @@
       return;
     }
     var who = $("who");
-    who.textContent = patient.name;
+    showWho();
     who.classList.remove("changed");
     if (changed) {
       void who.offsetWidth; // fa ripartire l'animazione
       who.classList.add("changed");
-      setStatus("Ora sei sulla scheda di " + patient.name + ".", false);
+      setStatus("Ora sei sulla scheda di " + identity(patient) + ".", false);
     }
     if (!$("card").hidden) loadCard();
   }
@@ -968,8 +1003,7 @@
   function follow() {
     if (ended || !synced) return;
     if (patient && remote && patient.id === remote.id) {
-      patient.name = remote.name;
-      $("who").textContent = remote.name;
+      updateWho(remote);
       $("other").hidden = true;
       return;
     }
@@ -978,10 +1012,10 @@
       return;
     }
     $("other-text").textContent = remote
-      ? "Sul computer ora è aperta la scheda di " + remote.name + ". Quello che invii da qui va ancora a " + patient.name + "."
-      : "Sul computer la scheda di " + patient.name + " è stata chiusa. Puoi comunque finire e inviare.";
+      ? "Sul computer ora è aperta la scheda di " + identity(remote) + ". Quello che invii da qui va ancora a " + identity(patient) + "."
+      : "Sul computer la scheda di " + identity(patient) + " è stata chiusa. Puoi comunque finire e inviare.";
     $("other-go").hidden = !remote;
-    if (remote) $("other-go").textContent = "Passa a " + remote.name;
+    if (remote) $("other-go").textContent = "Passa a " + identity(remote);
     $("other").hidden = false;
   }
 
@@ -989,7 +1023,7 @@
     if (!remote || saving) return;
     if (
       unsent() &&
-      !window.confirm("Quello che non hai inviato per " + patient.name + " andrà perso. Passare a " + remote.name + "?")
+      !window.confirm("Quello che non hai inviato per " + identity(patient) + " andrà perso. Passare a " + identity(remote) + "?")
     )
       return;
     show(remote);
@@ -1049,7 +1083,7 @@
       setStatus("Aspetta che finiscano gli invii, poi disconnetti.", true);
       return;
     }
-    if (unsent() && !window.confirm("Quello che non hai inviato per " + patient.name + " andrà perso. Disconnettere?")) return;
+    if (unsent() && !window.confirm("Quello che non hai inviato per " + identity(patient) + " andrà perso. Disconnettere?")) return;
     if (lock && !window.confirm("Bloccare l'archivio sul computer? Per riaprirlo servirà la password.")) return;
     var res;
     try {

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/commands";
 import type { PatientHit, PurgeResult, Trash, TrashedDocument, TrashedPatient, TrashSettings } from "../api/types";
 import { PurgeDialog } from "../components/PurgeDialog";
-import { formatBytes, formatDate, plural } from "../format";
+import { formatBytes, formatDate, patientIdentity, plural } from "../format";
 
 /** Cosa sta per essere eliminato definitivamente. */
 interface PurgeTarget {
@@ -200,7 +200,7 @@ export function TrashScreen({ onOpenPatient }: { onOpenPatient: (id: string) => 
         {conflict && (
           <div className="callout warning conflict" role="alert">
             <p>
-              Il codice fiscale di {conflict.patient.lastName} {conflict.patient.firstName} ora è nella scheda attiva di{" "}
+              Il codice fiscale di {patientIdentity(conflict.patient)} ora è nella scheda attiva di{" "}
               <strong>
                 {conflict.existing ? `${conflict.existing.lastName} ${conflict.existing.firstName}` : "un altro paziente"}
               </strong>
@@ -250,7 +250,7 @@ export function TrashScreen({ onOpenPatient }: { onOpenPatient: (id: string) => 
                     className="button quiet danger-text"
                     onClick={() => askPurge({ title: "Eliminare definitivamente la scheda?", documents: [], patients: [p] })}
                     disabled={busy !== null}
-                    aria-label={`Elimina definitivamente la scheda di ${p.lastName} ${p.firstName}`}
+                    aria-label={`Elimina definitivamente la scheda di ${patientIdentity(p)}`}
                   >
                     Elimina definitivamente…
                   </button>

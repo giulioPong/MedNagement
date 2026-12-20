@@ -8,6 +8,7 @@ import { addDays, formatDay, weekOf } from "../agenda";
 import { api } from "../api/commands";
 import { todayIso } from "../dates";
 import { AgendaScreen } from "./AgendaScreen";
+import { identityText } from "../format";
 
 beforeAll(async () => {
   await api.unlock("prova prova 123"); // password dell'archivio simulato
@@ -36,14 +37,14 @@ describe("Agenda", () => {
       await open();
       const texts = (name: string) => half(name).getAllByRole("button").map((b) => b.getAttribute("aria-label") ?? b.textContent);
       expect(texts("Mattina")).toEqual([
-        "09:00–09:30 · Esposito Giovanni · Controllo · Completato",
-        "10:00–11:00 · Rossini Luca · Otturazione 26",
+        `09:00–09:30 · ${identityText("Esposito Giovanni", "1990-06-21")} · Controllo · Completato`,
+        `10:00–11:00 · ${identityText("Rossini Luca", "1985-09-09")} · Otturazione 26`,
         "Libero 11:15–13:00 · 1 h 45 minFissa",
         "11:30–12:00 · Mario, tel. 333 000 1122 · Prima visita · Annullato",
       ]);
       expect(texts("Pomeriggio")).toEqual([
         "Libero 14:00–15:30 · 1 h 30 minFissa",
-        "15:30–16:15 · Romano Francesca · Igiene · Prossimo",
+        `15:30–16:15 · ${identityText("Romano Francesca", "2011-01-30")} · Igiene · Prossimo`,
         "Libero 16:15–19:00 · 2 h 45 minFissa",
       ]);
     } finally {
@@ -70,7 +71,7 @@ describe("Agenda", () => {
     const opened = vi.fn();
     const user = await open(opened);
     await user.click(await event(/15:30–16:15 · Romano/));
-    expect(chosen().getByRole("heading", { name: "Romano Francesca" })).toBeTruthy();
+    expect(chosen().getByRole("heading", { name: /^Romano Francesca · 30\/01\/2011 \(\d+ anni\)$/ })).toBeTruthy();
     expect(chosen().getByRole("button", { name: /347 765 4321/ })).toBeTruthy();
     expect(chosen().getByText("Lattice", { exact: false })).toBeTruthy();
     await user.click(chosen().getByRole("button", { name: "Apri scheda" }));

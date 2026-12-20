@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type { PhoneEnd } from "../api/types";
 import { useAgendaOn } from "../preferences";
 import { usePhone } from "../session/PhoneContext";
+import { identityText } from "../format";
 
 const END_TEXT: Record<PhoneEnd, string> = {
   disconnected: "Collegamento chiuso.",
@@ -73,7 +74,7 @@ export function PhoneButton() {
  * telefono; "Disconnetti" sì.
  */
 export function PhoneDialog() {
-  const { link, status, error, patientName, closeDialog, start, disconnect } = usePhone();
+  const { link, status, error, patient, closeDialog, start, disconnect } = usePhone();
   const agendaOn = useAgendaOn();
   const ref = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -152,9 +153,9 @@ export function PhoneDialog() {
             </p>
           )}
           <p>
-            {patientName ? (
+            {patient ? (
               <>
-                Scheda aperta: <strong>{patientName}</strong>. Se ne apri un'altra, il telefono la segue.
+                Scheda aperta: <strong>{identityText(patient.name, patient.birthDate)}</strong>. Se ne apri un'altra, il telefono la segue.
               </>
             ) : (
               "Apri la scheda di un paziente: comparirà sul telefono."

@@ -1,6 +1,6 @@
 import { formatDuration, formatRange, isBusy, overlapsOf, overlapText, STATUS_LABELS } from "../agenda";
 import type { Appointment, AppointmentStatus } from "../api/types";
-import { formatAge } from "../format";
+import { PatientIdentity } from "./PatientIdentity";
 import { CopyValue } from "./CopyValue";
 
 const STATUSES = Object.keys(STATUS_LABELS) as AppointmentStatus[];
@@ -26,7 +26,9 @@ export function AppointmentDetails(props: {
       <p className="appt-time">
         {formatRange(a)} <span className="appt-soft">· {formatDuration(a.durationMin)}</span>
       </p>
-      <h2 className="appt-name">{a.name}</h2>
+      <h2 className="appt-name">
+        <PatientIdentity name={a.name} birthDate={a.birthDate} />
+      </h2>
       {a.reason && <p className="appt-reason">{a.reason}</p>}
       {a.allergies && (
         <p className="callout danger">
@@ -39,7 +41,6 @@ export function AppointmentDetails(props: {
       <p className="appt-soft">
         {a.patientId ? (
           <>
-            {a.birthDate && `${formatAge(a.birthDate)} · `}
             {a.phone ? <CopyValue value={a.phone} label="Telefono" /> : "nessun telefono nella scheda"}
             {!a.allergies && " · nessuna allergia indicata"}
           </>

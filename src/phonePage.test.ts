@@ -6,16 +6,16 @@ import nacl from "tweetnacl";
 import app from "../src-tauri/src/phone/app.js?raw";
 import page from "../src-tauri/src/phone/page.html?raw";
 
-type Target = { id: string; name: string } | null;
-const ROSSI = { id: "p1", name: "Rossi Mario" };
-const BIANCHI = { id: "p2", name: "Bianchi Anna" };
+type Target = { id: string; name: string; birthDate: string; allergies: string } | null;
+const ROSSI = { id: "p1", name: "Rossi Mario", birthDate: "1958-03-14", allergies: "" };
+const BIANCHI = { id: "p2", name: "Bianchi Anna", birthDate: "1971-07-01", allergies: "" };
 
 const KEY = new Uint8Array(32).fill(7);
 const TOKEN = "0a".repeat(16);
 const LINK = `#t=${TOKEN}&k=${"07".repeat(32)}`;
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const CARD = { lastName: "Rossi", firstName: "Mario", phone: "", email: "", address: "", allergies: "", conditions: "", medications: "", clinicalNotes: "", contactsVersion: null as string | null, anamnesisVersion: null as string | null };
+const CARD = { lastName: "Rossi", firstName: "Mario", birthDate: "1958-03-14", phone: "", email: "", address: "", allergies: "", conditions: "", medications: "", clinicalNotes: "", contactsVersion: null as string | null, anamnesisVersion: null as string | null };
 
 /** Codice di accesso del telefono abbinato. */
 let phone: string | null;
@@ -164,6 +164,28 @@ describe("pagina del telefono", () => {
     expect($("who").textContent).toBe("Rossi Mario");
   });
 
+  it("due omonimi si distinguono, e le allergie sono in vista in ogni sezione", async () => {
+    vi.setSystemTime(new Date(2026, 11, 20, 10));
+    open = { ...ROSSI };
+    await tick();
+    expect($("who-birth").textContent).toBe("14/03/1958 (68 anni)");
+    expect($("who-allergies").textContent).toBe("Allergie non indicate");
+    // allergia scritta sul computer a scheda aperta: arriva da sola, anche nella sezione Nota
+    $("tab-note").click();
+    open = { ...ROSSI, allergies: "Penicillina" };
+    await tick();
+    expect($("who-allergies").textContent).toBe("Allergie: Penicillina");
+    expect($("who-allergies").closest("[hidden]")).toBeNull();
+
+    open = { ...ROSSI, id: "p3", birthDate: "1958-09-02" };
+    await tick();
+    expect($("who").textContent).toBe("Rossi Mario");
+    expect($("who-birth").textContent).toBe("02/09/1958 (68 anni)");
+    expect($("status").textContent).toBe("Ora sei sulla scheda di Rossi Mario · 02/09/1958 (68 anni).");
+    expect($("who-allergies").textContent).toBe("Allergie non indicate");
+    expect(location.href).not.toMatch(/Rossi|1958|Penicillina/);
+  });
+
   it("una nota iniziata resta alla sua scheda, poi la pagina passa all'altra", async () => {
     type("note-body", "Otturazione 36");
     $("note-body").blur();
@@ -171,7 +193,7 @@ describe("pagina del telefono", () => {
     await tick();
     expect($("who").textContent).toBe("Rossi Mario");
     expect($("other").hidden).toBe(false);
-    expect($("other-text").textContent).toMatch(/Bianchi Anna.*ancora a Rossi Mario/);
+    expect($("other-text").textContent).toMatch(/Bianchi Anna.*ancora a Rossi Mario · 14\/03\/1958/);
     $("note-send").click();
     await tick(10);
     expect(sent.map((s) => [s.patient, s.request?.op])).toEqual([["p1", "note"]]);
@@ -336,7 +358,7 @@ describe("pagina del telefono", () => {
     document.querySelector<HTMLButtonElement>("#log .retry")!.click();
     await tick();
     expect(sent).toEqual([{ path: "/file", patient: "p1" }]);
-    expect($("log").textContent).toMatch(/referto\.txt \(Rossi Mario\): salvato/);
+    expect($("log").textContent).toMatch(/referto\.txt \(Rossi Mario · 14\/03\/1958 \(\d+ anni\)\): salvato/);
   });
 
   it("fissa un appuntamento: mostra gli orari occupati e avvisa se si sovrappone", async () => {
@@ -367,7 +389,7 @@ describe("pagina del telefono", () => {
       path: "/scheda", patient: "p1",
       request: { op: "appointment", day: "2026-12-21", startMin: 580, durationMin: 15, reason: "Igiene" },
     });
-    expect($("log").textContent).toMatch(/21\/12\/2026, ore 09:40 \(Rossi Mario\): fissato/);
+    expect($("log").textContent).toMatch(/21\/12\/2026, ore 09:40 \(Rossi Mario · 14\/03\/1958 \(68 anni\)\): fissato/);
     expect($("who").textContent).toBe("Bianchi Anna");
     expect($<HTMLInputElement>("ag-day").value).toBe("");
   });

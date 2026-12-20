@@ -229,10 +229,15 @@ pub struct Link {
 
 /// La scheda aperta sul PC, come la vede il telefono.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Target {
     pub id: String,
     /// "Rossi Mario".
     pub name: String,
+    /// Con il nome non basta: due pazienti possono chiamarsi uguale.
+    pub birth_date: String,
+    /// Vuoto se non indicate. Sempre in vista sul telefono, non solo nella sezione "Scheda".
+    pub allergies: String,
 }
 
 /// Cosa segue il telefono.
@@ -357,11 +362,16 @@ impl PhoneBridge {
         guard(&self.follow).agenda = on;
     }
 
-    /// Nome cambiato per la scheda aperta (corretto dal telefono stesso).
-    pub fn rename_target(&self, id: &str, name: &str) {
-        if let Some(t) = guard(&self.follow).current.as_mut().filter(|t| t.id == id) {
-            t.name = name.to_string();
+    /// Nome, data di nascita o allergie cambiati (dal PC o dal telefono) nella scheda aperta.
+    pub fn refresh_target(&self, target: Target) {
+        if let Some(t) = guard(&self.follow).current.as_mut().filter(|t| t.id == target.id) {
+            *t = target;
         }
+    }
+
+    /// Vero se è la scheda aperta adesso.
+    pub fn is_target(&self, id: &str) -> bool {
+        guard(&self.follow).current.as_ref().is_some_and(|t| t.id == id)
     }
 
     /// Dimentica le schede aperte (blocco dell'archivio).

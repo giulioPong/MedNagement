@@ -74,7 +74,7 @@ describe("Collega telefono", () => {
     await wait(10);
     expect((await api.phoneStatus()).session).toBe(session);
     await user().click(button("Telefono connesso"));
-    expect(screen.getByText("De Luca Maria Grazia")).toBeTruthy();
+    expect(screen.getByText(/^De Luca Maria Grazia · 02\/11\/1972/)).toBeTruthy();
     expect(screen.getByText("Arrivati dal telefono: 1 file e 1 nota o modifica alla scheda.")).toBeTruthy();
 
     await user().click(button("Disconnetti"));

@@ -6,6 +6,7 @@ import { todayIso } from "../dates";
 import { plural } from "../format";
 import { usePhoneUpdates } from "../session/PhoneContext";
 import { useNowMin } from "../useNowMin";
+import { PatientIdentity } from "./PatientIdentity";
 
 /** "La giornata" nella pagina iniziale: chi tocca adesso, a che punto si è e tutti gli impegni di oggi. */
 export function TodayCard(props: { onAgenda: () => void; onOpenPatient?: (id: string) => void }) {
@@ -61,7 +62,7 @@ export function TodayCard(props: { onAgenda: () => void; onOpenPatient?: (id: st
               <>
                 <p className="today-when">{next.startMin <= now ? "Adesso" : `Prossimo, tra ${formatDuration(next.startMin - now)}`}</p>
                 <p className="today-next">
-                  <span className="today-time">{formatTime(next.startMin)}</span> {next.name}
+                  <span className="today-time">{formatTime(next.startMin)}</span> <PatientIdentity name={next.name} birthDate={next.birthDate} />
                 </p>
                 {next.reason && <p className="today-soft">{next.reason}</p>}
                 {next.allergies && (
@@ -94,7 +95,7 @@ export function TodayCard(props: { onAgenda: () => void; onOpenPatient?: (id: st
                 <>
                   <span className="today-time">{formatRange(a)}</span>
                   <span className="today-name">
-                    {a.name}
+                    <PatientIdentity name={a.name} birthDate={a.birthDate} />
                     {a.reason && <span className="today-soft"> · {a.reason}</span>}
                   </span>
                   {a.status !== "fissato" && <span className={`status-tag ${a.status}`}>{STATUS_LABELS[a.status]}</span>}

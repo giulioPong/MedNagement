@@ -38,6 +38,7 @@ export type { PatientListItem } from "./generated/PatientListItem";
 export type { PatientNote } from "./generated/PatientNote";
 export type { PhoneEnd } from "./generated/PhoneEnd";
 export type { PhoneLink } from "./generated/PhoneLink";
+export type { PhonePatient } from "./generated/PhonePatient";
 export type { PhoneStatus } from "./generated/PhoneStatus";
 export type { OpeningHours } from "./generated/OpeningHours";
 export type { PatientTab } from "./generated/PatientTab";

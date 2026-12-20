@@ -36,6 +36,7 @@ import type {
   PatientNote,
   PatientSort,
   PhoneLink,
+  PhonePatient,
   PhoneStatus,
   Preferences,
   PrintTemplates,
@@ -112,7 +113,7 @@ export interface CommandMap {
   reassign_document: Cmd<{ docId: string; newPatientId: string }, void>;
   upload_documents: Cmd<{ patientId: string; items: UploadItem[] }, UploadReport>;
   phone_start: Cmd<NoArgs, PhoneLink>;
-  phone_patient: Cmd<{ patientId: string | null }, string | null>;
+  phone_patient: Cmd<{ patientId: string | null }, PhonePatient | null>;
   phone_stop: Cmd<{ session: number }, void>;
   phone_status: Cmd<NoArgs, PhoneStatus>;
   open_document: Cmd<{ id: string }, ArrayBuffer>;

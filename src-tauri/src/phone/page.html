@@ -97,6 +97,25 @@
         animation: changed 1.2s ease-out;
         border-radius: 0.4rem;
       }
+      #who-birth {
+        margin: 0 0 0.5rem;
+        font-size: 1.1rem;
+        font-weight: 600;
+        color: var(--fg);
+      }
+      #who-allergies {
+        margin: 0 0 1rem;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      #who-allergies.some {
+        padding: 0.6rem 0.8rem;
+        border: 2px solid var(--bad);
+        border-radius: 0.6rem;
+        background: var(--card);
+        color: var(--bad);
+        font-weight: 700;
+      }
       .banner {
         padding: 0.8rem;
         margin: 0 0 1rem;
@@ -349,6 +368,8 @@
       <div id="work" hidden>
         <p class="who-label">Stai lavorando sulla scheda di</p>
         <h1 id="who" aria-live="polite"></h1>
+        <p id="who-birth"></p>
+        <p id="who-allergies"></p>
         <div class="banner" id="other" role="status" hidden>
           <p id="other-text"></p>
           <button type="button" class="button" id="other-go"></button>

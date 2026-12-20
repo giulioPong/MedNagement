@@ -176,6 +176,8 @@ struct PhoneDay {
 struct PhoneCard {
     last_name: String,
     first_name: String,
+    /// Solo da mostrare: si cambia dal computer.
+    birth_date: String,
     phone: String,
     email: String,
     address: String,
@@ -212,6 +214,16 @@ fn phone_db_error(e: crate::db::DbError) -> SaveError {
             tracing::warn!(code = ?e.code, "dati dal telefono non salvati");
             SaveError::Failed
         }
+    }
+}
+
+/// La scheda aperta come la mostra il telefono in alto: chi è e a cosa è allergico.
+fn phone_target(p: &crate::db::PatientRecord, a: &crate::db::Anamnesis) -> Target {
+    Target {
+        id: p.id.clone(),
+        name: phone_label(&p.last_name, &p.first_name),
+        birth_date: p.birth_date.clone(),
+        allergies: a.allergies.clone(),
     }
 }
 
@@ -273,21 +285,30 @@ impl AppCore {
     }
 
     /// Scheda aperta adesso sul computer (`None` = nessuna): il telefono collegato la segue.
-    /// Restituisce il nome che mostra. Le schede nel cestino non si seguono.
-    pub fn phone_patient(&self, patient_id: Option<&str>) -> Res<Option<String>> {
+    /// Restituisce nome e data di nascita che mostra. Le schede nel cestino non si seguono.
+    pub fn phone_patient(&self, patient_id: Option<&str>) -> Res<Option<PhonePatientDto>> {
         let Some(id) = patient_id else {
             self.phone.set_target(None);
             return Ok(None);
         };
-        let found = self.with_db(|db| db.get_patient(id));
+        let found = self.with_db(|db| Ok((db.get_patient(id)?, db.get_anamnesis(id)?)));
         // anche con un errore: il telefono non deve restare sulla scheda di prima
-        let target = found.as_ref().ok().filter(|p| p.deleted_at.is_none()).map(|p| Target {
-            id: p.id.clone(),
-            name: phone_label(&p.last_name, &p.first_name),
-        });
-        let name = target.as_ref().map(|t| t.name.clone());
+        let target = found.as_ref().ok().filter(|(p, _)| p.deleted_at.is_none()).map(|(p, a)| phone_target(p, a));
+        let shown = target.as_ref().map(|t| PhonePatientDto { name: t.name.clone(), birth_date: t.birth_date.clone() });
         self.phone.set_target(target);
-        found.map(|_| name)
+        found.map(|_| shown)
+    }
+
+    /// Dati cambiati sul PC nella scheda che il telefono sta mostrando: un'allergia appena
+    /// scritta deve comparire subito anche là. Un errore qui non annulla il salvataggio.
+    pub(super) fn phone_refresh(&self, patient_id: &str) {
+        if !self.phone.is_target(patient_id) {
+            return;
+        }
+        match self.with_db(|db| Ok((db.get_patient(patient_id)?, db.get_anamnesis(patient_id)?))) {
+            Ok((p, a)) => self.phone.refresh_target(phone_target(&p, &a)),
+            Err(e) => tracing::warn!(code = ?e.code, "scheda sul telefono non aggiornata"),
+        }
     }
 
     /// "Disconnetti", per il collegamento `session` (uno più recente resta
@@ -427,7 +448,12 @@ impl AppCore {
         if !matches!(req, PhoneRequest::Read {}) {
             self.phone_activity();
         }
-        self.phone.rename_target(patient_id, &phone_label(&card.last_name, &card.first_name));
+        self.phone.refresh_target(Target {
+            id: patient_id.to_string(),
+            name: phone_label(&card.last_name, &card.first_name),
+            birth_date: card.birth_date.clone(),
+            allergies: card.allergies.clone(),
+        });
         Ok(RecordReply { json, changed: changed.then(|| patient_id.to_string()) })
     }
 
@@ -437,6 +463,7 @@ impl AppCore {
         Ok(PhoneCard {
             last_name: p.last_name,
             first_name: p.first_name,
+            birth_date: p.birth_date,
             phone: p.phone.unwrap_or_default(),
             email: p.email.unwrap_or_default(),
             address: p.address.unwrap_or_default(),

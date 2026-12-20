@@ -634,7 +634,7 @@ const handlers: MockHandlers = {
     const p = patients.find((x) => x.id === a.patientId && !x.inTrash);
     phonePatient = p?.id ?? null;
     phoneWork();
-    return p ? `${p.lastName} ${p.firstName}` : null;
+    return p ? { name: `${p.lastName} ${p.firstName}`, birthDate: p.birthDate } : null;
   },
   phone_stop: async (a) => {
     if (a.session === phone.session) phoneEnd("disconnected");

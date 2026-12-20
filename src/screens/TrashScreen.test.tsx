@@ -23,7 +23,7 @@ describe("TrashScreen: eliminazione definitiva", () => {
   it("chiede conferma e password; con la password sbagliata non elimina nulla", async () => {
     const user = userEvent.setup();
     render(<TrashScreen onOpenPatient={() => {}} />);
-    await user.click(await screen.findByRole("button", { name: "Elimina definitivamente la scheda di Gallo Paolo" }));
+    await user.click(await screen.findByRole("button", { name: /^Elimina definitivamente la scheda di Gallo Paolo · 07\/07\/1949/ }));
 
     const dialog = screen.getByRole("dialog", { name: "Eliminare definitivamente la scheda?" });
     const confirm = within(dialog).getByRole("button", { name: "Elimina definitivamente" });
@@ -55,7 +55,7 @@ describe("TrashScreen: eliminazione definitiva", () => {
   it("Annulla chiude senza eliminare", async () => {
     const user = userEvent.setup();
     render(<TrashScreen onOpenPatient={() => {}} />);
-    await user.click(await screen.findByRole("button", { name: "Elimina definitivamente la scheda di De Luca Maria Grazia" }));
+    await user.click(await screen.findByRole("button", { name: /^Elimina definitivamente la scheda di De Luca Maria Grazia · 02\/11\/1972/ }));
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Annulla" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect((await api.listTrash()).patients.map((p) => p.id).sort()).toEqual(["p8", "p9"]);

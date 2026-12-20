@@ -14,7 +14,7 @@ import { UploadDialog } from "../components/UploadDialog";
 import { useFileDrop } from "../components/useFileDrop";
 import { ClinicalSummaryLine, toTreatOf } from "../components/ClinicalSummaryLine";
 import { todayIso } from "../dates";
-import { formatAge } from "../format";
+import { formatBirth, patientIdentity } from "../format";
 import { savedPatientTab, savePatientTab, useAgendaOn, useStudioName } from "../preferences";
 import { PrintMenu } from "../components/PrintMenu";
 import { confirmDiscard, hasUnsavedChanges } from "../unsaved";
@@ -148,7 +148,7 @@ export function PatientScreen(props: {
             {patient.lastName} {patient.firstName}
           </h1>
           <p className="patient-sub">
-            {formatAge(patient.birthDate)}
+            {formatBirth(patient.birthDate)}
             {patient.fiscalCode && <span className="mono-ish"> · {patient.fiscalCode}</span>}
           </p>
           <ClinicalSummaryLine
@@ -284,7 +284,7 @@ export function PatientScreen(props: {
       {hovering && (
         <div className="drop-overlay" aria-hidden="true">
           <p>
-            Rilascia per aggiungere alla scheda di {patient.lastName} {patient.firstName}
+            Rilascia per aggiungere alla scheda di {patientIdentity(patient)}
           </p>
         </div>
       )}
@@ -292,7 +292,7 @@ export function PatientScreen(props: {
       {pendingPaths && (
         <UploadDialog
           patientId={patient.id}
-          patientName={`${patient.lastName} ${patient.firstName}`}
+          patientName={patientIdentity(patient)}
           paths={pendingPaths}
           initialTag={filter === "Tutti" ? null : filter}
           onDone={uploaded}
@@ -329,7 +329,7 @@ export function PatientScreen(props: {
 
       {appointment && (
         <AppointmentDialog
-          initial={newDraft(todayIso(), 9 * 60, { patient: { id: patient.id, name: `${patient.lastName} ${patient.firstName}` } })}
+          initial={newDraft(todayIso(), 9 * 60, { patient: { id: patient.id, name: patientIdentity(patient) } })}
           onSaved={(a) => {
             setAppointment(false);
             setFeedback({ tone: "info", text: `Appuntamento fissato: ${formatDay(a.day)}, ore ${formatTime(a.startMin)}.` });
@@ -341,7 +341,7 @@ export function PatientScreen(props: {
 
       {confirmDelete && (
         <ConfirmDialog
-          title={`Spostare nel cestino la scheda di ${patient.lastName} ${patient.firstName}?`}
+          title={`Spostare nel cestino la scheda di ${patientIdentity(patient)}?`}
           confirmLabel="Sposta nel cestino"
           tone="danger"
           busy={isPending(pendingKey.deletePatient)}
