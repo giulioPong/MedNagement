@@ -259,6 +259,11 @@
         outline: none;
         border-color: var(--accent);
       }
+      /* salvataggio in corso: si legge, non si scrive */
+      .field[readonly],
+      .field:disabled {
+        opacity: 0.6;
+      }
       .form label {
         display: block;
         font-weight: 600;

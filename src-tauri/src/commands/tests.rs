@@ -2361,9 +2361,35 @@ impl PhoneClient {
     /// Invia un file (tipo come `phone::Kind`) con il nome scritto sul telefono.
     fn send(&mut self, kind: u8, name: &str, file: &[u8]) -> u16 {
         let id = self.patient.as_bytes();
-        let plain = [&[kind, id.len() as u8][..], id, &[name.len() as u8], name.as_bytes(), file].concat();
+        let plain = [&[self.nonce; 16][..], &[kind, id.len() as u8], id, &[name.len() as u8], name.as_bytes(), file].concat();
         self.post("/file", &plain)
     }
+}
+
+/// Con l'archivio vero: la stessa nota e lo stesso appuntamento rimandati restano uno solo.
+#[test]
+fn nota_e_appuntamento_rimandati_dal_telefono_non_si_duplicano() {
+    let (_dir, c) = core();
+    let c = Arc::new(c.with_phone_ip(std::net::Ipv4Addr::LOCALHOST));
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    c.phone_patient(Some(&pid)).unwrap();
+    let mut phone = PhoneClient::pair(&c.phone_start(|_| {}, || {}).unwrap(), &pid);
+    c.phone_patient(Some(&pid)).unwrap();
+    let day = "2099-03-02";
+    let requests = [
+        r#"{"op":"note","visitDate":"2020-01-10","reason":"Igiene","body":"","nextVisitDate":null}"#.to_string(),
+        format!(r#"{{"op":"appointment","day":"{day}","startMin":600,"durationMin":30,"reason":""}}"#),
+    ];
+    for (i, request) in requests.iter().enumerate() {
+        let id = format!("{:02x}", i + 1).repeat(16);
+        let json = format!(r#"{{"patientId":"{pid}","requestId":"{id}","request":{request}}}"#);
+        for _ in 0..2 {
+            assert_eq!(phone.post("/scheda", json.as_bytes()), 200, "{request}");
+        }
+    }
+    assert_eq!(c.list_notes(&pid).unwrap().len(), 1);
+    assert_eq!(c.list_appointments(day).unwrap().len(), 1);
 }
 
 fn phone_wait_end(c: &AppCore) -> PhoneStatus {

@@ -179,9 +179,15 @@ fn item(kind: Kind, file: &[u8]) -> Vec<u8> {
     named(kind, "", file)
 }
 
-/// Contenuto da cifrare: tipo, scheda, nome e file.
+/// Contenuto da cifrare: numero dell'invio (sempre nuovo), tipo, scheda, nome e file.
 fn named(kind: Kind, name: &str, file: &[u8]) -> Vec<u8> {
-    [&[kind as u8, PAT.len() as u8][..], PAT.as_bytes(), &[name.len() as u8], name.as_bytes(), file].concat()
+    let mut id = [0u8; 16];
+    OsRng.fill_bytes(&mut id);
+    [&id[..], &[kind as u8, PAT.len() as u8], PAT.as_bytes(), &[name.len() as u8], name.as_bytes(), file].concat()
+}
+
+fn numbered(rest: &[u8]) -> Vec<u8> {
+    [&[7; 16][..], rest].concat()
 }
 
 struct Resp {
@@ -256,10 +262,10 @@ fn abbinamento_una_volta_poi_foto_cifrate() {
     // è UTF-8
     assert_eq!(t.post(Some(&access), &seal(&t.key(), [11; 24], &item(Kind::Photo, PDF))).status, 415);
     assert_eq!(t.post(Some(&access), &seal(&t.key(), [12; 24], &item(Kind::Paper, PDF))).status, 415);
-    assert_eq!(t.post(Some(&access), &seal(&t.key(), [13; 24], &[9, 0, 0, 0xFF, 0xD8, 0xFF])).status, 400);
+    assert_eq!(t.post(Some(&access), &seal(&t.key(), [13; 24], &numbered(&[9, 0, 0, 0xFF, 0xD8, 0xFF]))).status, 400);
     assert_eq!(t.post(Some(&access), &seal(&t.key(), [14; 24], &[])).status, 400);
-    assert_eq!(t.post(Some(&access), &seal(&t.key(), [17; 24], &[3, 0, 10, b'a'])).status, 400);
-    assert_eq!(t.post(Some(&access), &seal(&t.key(), [18; 24], &[3, 0, 2, 0xC3, 0x28, 1])).status, 400);
+    assert_eq!(t.post(Some(&access), &seal(&t.key(), [17; 24], &numbered(&[3, 0, 10, b'a']))).status, 400);
+    assert_eq!(t.post(Some(&access), &seal(&t.key(), [18; 24], &numbered(&[3, 0, 2, 0xC3, 0x28, 1]))).status, 400);
     // un documento fotografato con un nome e un file qualsiasi, così com'è
     let r = t.post(Some(&access), &seal(&t.key(), [15; 24], &named(Kind::Paper, "Impegnativa", JPEG)));
     assert_eq!((r.status, r.text().as_str()), (200, "{\"received\":2,\"category\":\"Documenti cartacei\"}"));
@@ -487,6 +493,59 @@ fn scheda_dal_telefono_con_risposta_cifrata() {
     // l'archivio si è bloccato mentre salvava: collegamento chiuso
     *guard(&t.fail_save) = Some(SaveError::Locked);
     assert_eq!(t.post_to("/scheda", Some(&access), &seal(&key, [6; 24], note)).status, 423);
+    assert_eq!(t.wait_end(), End::Locked);
+}
+
+/// La risposta si è persa e il telefono riprova: stesso numero, nonce nuovo.
+#[test]
+fn riprovare_non_salva_due_volte() {
+    let t = start(quick());
+    let access = t.pair();
+    let key = t.key();
+    let mut n = 0u8;
+    let mut post = |path: &str, plain: &[u8]| {
+        n += 1;
+        t.post_to(path, Some(&access), &seal(&key, [n; 24], plain))
+    };
+    let note = |id: &str, body: &str| format!(r#"{{"patientId":"{PAT}","requestId":"{id}","request":{{"op":"note","body":"{body}"}}}}"#);
+    let (a, b) = ("aa".repeat(16), "bb".repeat(16));
+    let outcome = |id: &str| format!(r#"{{"outcomeOf":"{id}"}}"#);
+
+    let first = post("/scheda", note(&a, "Igiene").as_bytes());
+    let again = post("/scheda", note(&a, "Igiene").as_bytes());
+    assert_eq!((first.status, again.status), (200, 200));
+    assert_eq!(open_reply(&key, &first.body), open_reply(&key, &again.body));
+    assert_eq!((guard(&t.records).len(), t.bridge.snapshot().unwrap().updates), (1, 1));
+
+    // testo cambiato con lo stesso numero: rifiutato, mai dato per salvato
+    assert_eq!(post("/scheda", note(&a, "Altro").as_bytes()).status, 400);
+    // stesso testo con un numero nuovo: è un'altra nota
+    assert_eq!(post("/scheda", note(&b, "Igiene").as_bytes()).status, 200);
+    assert_eq!(guard(&t.records).len(), 2);
+
+    // "era stato salvato?" non arriva alla scheda
+    assert_eq!(open_reply(&key, &post("/scheda", outcome(&a).as_bytes()).body), r#"{"saved":true}"#);
+    assert_eq!(open_reply(&key, &post("/scheda", outcome(&"cc".repeat(16)).as_bytes()).body), r#"{"saved":false}"#);
+    assert_eq!(post("/scheda", note("xyz", "Igiene").as_bytes()).status, 400);
+    assert_eq!(guard(&t.records).len(), 2);
+
+    // non salvato: non si ricorda, e riprovando si salva davvero
+    let c = "dd".repeat(16);
+    *guard(&t.fail_save) = Some(SaveError::Failed);
+    assert_eq!(post("/scheda", note(&c, "Igiene").as_bytes()).status, 500);
+    assert_eq!(open_reply(&key, &post("/scheda", outcome(&c).as_bytes()).body), r#"{"saved":false}"#);
+    assert_eq!(post("/scheda", note(&c, "Igiene").as_bytes()).status, 200);
+    assert_eq!(guard(&t.records).len(), 3);
+
+    // un file: la foto ridimensionata di nuovo può avere byte diversi, resta la stessa
+    let photo = item(Kind::Photo, JPEG);
+    let retry = [&photo[..], &[9]].concat();
+    let (r1, r2) = (post("/file", &photo), post("/file", &retry));
+    assert_eq!((r1.status, r2.status, r1.text()), (200, 200, r2.text()));
+    assert_eq!((guard(&t.saved).len(), t.bridge.snapshot().unwrap().received), (1, 1));
+
+    // archivio bloccato: il server si chiude, e con lui le risposte ricordate
+    t.alive.store(false, Ordering::SeqCst);
     assert_eq!(t.wait_end(), End::Locked);
 }
 

@@ -15,6 +15,8 @@ export function DateField(props: {
   onChange: (iso: string | null) => void;
   allowFuture?: boolean;
   optional?: boolean;
+  /** Mentre il modulo si salva: si legge, non si scrive. */
+  readOnly?: boolean;
   /** Mostra l'errore anche senza aver lasciato il campo (es. dopo un invio). */
   showError?: boolean;
   /** Errore deciso dal modulo (es. data obbligatoria mancante), se il campo non ne ha uno suo. */
@@ -96,10 +98,11 @@ export function DateField(props: {
           placeholder="gg/mm/aaaa"
           maxLength={10}
           value={text}
+          readOnly={props.readOnly}
           onChange={(e) => change(e.target.value)}
-          onClick={() => setOpen("mouse")}
+          onClick={() => !props.readOnly && setOpen("mouse")}
           onKeyDown={(e) => {
-            if (e.key === "ArrowDown") {
+            if (e.key === "ArrowDown" && !props.readOnly) {
               e.preventDefault();
               setOpen("keyboard"); // anche se era già aperto: il cursore passa sul giorno
             } else if (e.key === "Tab" || e.key === "Enter") setOpen(false);
@@ -114,6 +117,7 @@ export function DateField(props: {
           type="button"
           className="date-open"
           tabIndex={-1}
+          disabled={props.readOnly}
           aria-label="Apri il calendario"
           title="Apri il calendario"
           aria-expanded={open !== false}

@@ -54,7 +54,7 @@ export function PatientScreen(props: {
   const [viewer, setViewer] = useState<{ ids: string[]; index: number } | null>(null);
   const [tab, setTab] = useState<PatientTab>(savedPatientTab);
   const [pendingPaths, setPendingPaths] = useState<string[] | null>(null);
-  /** Cambia quando dal telefono arriva una nota: il diario si ricarica. */
+  /** Cambia quando dal telefono arriva una nota: il diario rilegge le visite, senza toccare una bozza aperta. */
   const [diaryVersion, setDiaryVersion] = useState(0);
   const { dialogOpen: phoneOpen, refreshPatient } = usePhone();
   usePhoneArrivals(
@@ -257,8 +257,9 @@ export function PatientScreen(props: {
       {tab === "diary" && (
         <div className="tab-panel" role="tabpanel" id="panel-diary" aria-labelledby="tab-diary">
           <ClinicalDiary
-            key={`${patient.id}-${diaryVersion}`}
+            key={patient.id}
             patientId={patient.id}
+            version={diaryVersion}
             readOnly={patient.inTrash}
             docs={docs}
             onOpenDocuments={openViewer}
