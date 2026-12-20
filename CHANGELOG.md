@@ -4,7 +4,7 @@ Le stesse note, più brevi, accompagnano ogni release su GitHub e l'avviso di ag
 nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 [release su GitHub](https://github.com/giulioPong/MedNagement/releases).
 
-## Prossima versione
+## 0.9.0
 
 **Nuove funzioni**
 - **Agenda**, prima voce del menu in alto. Il programma ricorda l'ultima vista usata.
