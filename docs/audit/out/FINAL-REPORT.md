@@ -26,11 +26,11 @@ Deductions follow rubric §5 and count the findings **still open after the fixes
 
 | Area | Before fixes | After fixes (arithmetic) |
 |---|---|---|
-| Functional | 10 − 1.5 (P2-1 M) − 0.5 (P2-2 L) − 0.5 (P1-3 L) = **7.5** | 10 − 0.5 (P2-2 L) = **9.5** |
-| Security | 10 − 1.5 (P3-1 M) − 1.5 (P3-2 M) − 0.5 (P3-3 L) − 0.75 (P3-4 M, static ½) = **5.75** | 10 − 1.5 (P3-2 M) − 0.75 (P3-4 M, static ½) = **7.75** |
+| Functional | 10 − 1.5 (P2-1 M) − 0.5 (P2-2 L) − 0.5 (P1-3 L) = **7.5** | **10.0** |
+| Security | 10 − 1.5 (P3-1 M) − 1.5 (P3-2 M) − 0.5 (P3-3 L) − 0.75 (P3-4 M, static ½) = **5.75** | 10 − 0.75 (P3-4 M, static ½) = **9.25** |
 | Data and reliability | 10 − 1.5 (P4-1 M) = **8.5** | **10.0** |
 | Test baseline | 10 − 0.5 (P1-1 = P4-2 L) = **9.5** | 10 − 0.5 (P1-1 L) = **9.5** |
-| **Overall (minimum)** | **5.75** | **7.75** |
+| **Overall (minimum)** | **5.75** | **9.25** |
 
 - No High is left as Static Risk or *Needs human check*, so no area is capped at 6.0.
 - P1-1 is counted once, under Test baseline.
@@ -43,6 +43,8 @@ Deductions follow rubric §5 and count the findings **still open after the fixes
 | P3-1 (Medium) | A plaintext export could be written into the data folder (including `vault\`) through `\\localhost\C$\…`, because the guard compared path prefixes only | `commands/util.rs`: `check_plain_dest` also compares the **volume serial and folder index** (`GetFileInformationByHandle`) of every ancestor of the destination with the data folder. This catches shares, mapped drives and `subst` | `commands::tests::audit_p3_export_nella_cartella_dei_dati_da_una_condivisione` |
 | P3-3 (Low) | `docs/sicurezza.md` said the phone does not receive the birth date; it does (to tell namesakes apart) | doc corrected; code unchanged | `commands::tests::audit_p3_telefono_campi_riservati_e_agenda_spenta` now asserts that the birth date is sent and the fiscal code and guardian are not |
 | P4-1 (Medium) | "Verifica copia" and restore only checked that each `.enc` **existed**, so a damaged document in the backup passed as OK | `commands/restore.rs`: `inspect_copy` decrypts every document with `verify_all_checked`. The new DTO field `damaged_files` is shown in `RestoreDialog.tsx` (types regenerated, mock updated) | `backup::tests::audit_p4_verifica_della_copia_non_controlla_i_documenti`, `backup::tests::audit_p4_copie_rovinate_e_ripristino_completo` |
+| P3-2 (Medium) | A device on the Wi-Fi with no key could stall the paired phone: a half-sent `/abbina` held the single-threaded server for up to 90 s and was never counted | `phone/mod.rs`: connections that have sent nothing wait aside (max 16, 10 s) without blocking others; headers must arrive within 3 s in total; the `/abbina` body within 1 s. A stalled head or `/abbina` counts towards the 5 invalid requests. Branch `fix/telefono-richieste-lente` | `phone::tests::audit_p3_richiesta_lasciata_a_meta_non_ferma_il_server`, `phone::tests::audit_p3_connessioni_mute_non_fanno_aspettare`, `phone::tests::audit_p3_richieste_lente_ripetute_spengono_il_server` |
+| P2-2 (Low) | An oversized body got a 413 without the rest being read, so the phone could see a network reset instead of the message | `phone/mod.rs` `linger`: after the 413 (paired phone only) the server stops writing and discards incoming data for at most 2 s | `phone::tests::audit_dimensioni_dei_file_ai_limiti` now requires the 413 |
 | P1-3 (Low) | No tests for print templates | covered by pass 2 | `commands::tests::audit_denti_e_modelli_di_stampa` |
 
 Public DTO change: `RestoreReport.damagedFiles: number`. Ran `npm run gen:types`. Updated `mock.ts`. `commandMap.ts` is unchanged (same command).
@@ -53,8 +55,6 @@ Behaviour change to note: verifying or restoring a copy now reads and decrypts e
 
 | ID | Sev. / label | What | Suggested owner action |
 |---|---|---|---|
-| P3-2 | Medium · Verified | A device on the Wi-Fi with no key can stall the paired phone (a slow `/abbina` holds the single-threaded server for up to 90 s, and the stall is never counted) | **Changes phone server behaviour, so this was not fixed without your go-ahead.** Count timeouts as failures, give `/abbina` a short total deadline, optionally a small worker pool. Test: `phone::tests::audit_p3_richiesta_lasciata_a_meta_non_ferma_il_server` (ignored) |
-| P2-2 | Low · Verified | Oversized body → 413 sent without draining the body, so the phone may see a reset instead of the message | Same area (phone HTTP). Drain up to a bound before closing, or rely on the phone's 50 MB pre-check (already present) |
 | P3-4 | Medium · Static Risk | With a full-tunnel VPN holding the default route with a private IP, the server binds to the VPN address | Check the default-route address against the physical-adapter filter in `adapters.rs`. Unit test with a fake adapter list |
 | P1-1 | Low · Verified | No upgrade fixtures for v0.4.0, v0.7.0 and v0.9.0 (schemas 11–13) | Generate them following `fixtures/archivi/LEGGIMI.md`. The audit may not write in `fixtures/` |
 | P1-2 | Needs human check | The mock/demo check runs only in `sito.yml` after merge | Confirm that `scripts/release.ps1` repeats it, or add it to the PR workflow |
@@ -78,8 +78,9 @@ npm run build          ✓ built
 npm test               Test Files 46 passed (46) · Tests 260 passed (260)
 npm run check:types    Tipi allineati alle DTO di Rust (73 file).
 npm run e2e            6 passed (38.4s)
-cargo test --locked    375 passed; 0 failed; 3 ignored
-                       (ignored: audit P3-2, scale measurement, pre-existing misura_registro_grande)
+cargo test --locked    378 passed; 0 failed; 2 ignored
+                       (ignored: scale measurement, pre-existing misura_registro_grande)
+                       (after P3-2 / P2-2 on fix/telefono-richieste-lente; phone module run 3 times, all green)
 cargo audit            2 allowed warnings (chrono RUSTSEC-2026-0543, encoding RUSTSEC-2021-0153)
 ```
 
@@ -103,5 +104,5 @@ No Critical or High survived. Worth a look by hand anyway:
 
 1. **P3-1 fix.** `cargo test --locked audit_p3_export_nella_cartella_dei_dati_da_una_condivisione -- --nocapture`. It needs the `C$` admin share enabled; on a machine without it the test skips.
 2. **P4-1 fix.** `cargo test --locked audit_p4_ -- --nocapture`. Also try "Verifica copia" on a real (test) backup and judge whether the wait without progress is acceptable.
-3. **P3-2 (open).** `cargo test --locked audit_p3_richiesta_lasciata_a_meta_non_ferma_il_server -- --include-ignored --nocapture`. Decide on the fix.
+3. **P3-2 / P2-2 fix.** `cargo test --locked phone::`. Then try the phone link on the real studio Wi-Fi with a real phone: pairing, photos, a file just under 50 MB, and the page left open in the background (its spare connections now wait aside for up to 10 s).
 4. **P2-1.** Check that no real patient name in use contains characters that are now refused, such as zero-width joiners in names written in non-Latin scripts.

@@ -79,7 +79,7 @@ paziente davanti e fissargli un appuntamento.
 - **Acceso solo mentre serve**: il server ascolta sull'indirizzo della rete dello studio (mai su
   VPN o indirizzi pubblici), su una porta scelta dal sistema, e si spegne con
   "Disconnetti" (sul computer o sul telefono), al blocco dell'archivio, se nessuno si collega entro
-  2 minuti e dopo 5 richieste non valide. Chiudere il browser del telefono non lo spegne: il computer
+  2 minuti e dopo 5 richieste non valide (anche quelle lasciate a metà da chi non ha la chiave). Chiudere il browser del telefono non lo spegne: il computer
   mostra "Telefono in pausa". Il limite di tempo è quello del blocco dell'archivio: con il blocco
   automatico su "Mai" il collegamento dura finché non lo si chiude.
 - **Segue la scheda aperta**: il telefono chiede ogni pochi secondi quale scheda è aperta sul

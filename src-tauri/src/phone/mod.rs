@@ -59,7 +59,7 @@ use crypto_secretbox::{Key, Nonce, XSalsa20Poly1305};
 use rand::RngCore;
 use rand::rngs::OsRng;
 use std::collections::{HashSet, VecDeque};
-use std::io;
+use std::io::{self, Read};
 use std::net::{IpAddr, Ipv4Addr, TcpListener, TcpStream, UdpSocket};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -92,6 +92,16 @@ const READ_TIMEOUT: Duration = Duration::from_secs(10);
 /// Le intestazioni arrivano tutte insieme: i browser aprono anche connessioni di scorta, vuote,
 /// che non devono far aspettare le altre.
 const HEAD_TIMEOUT: Duration = Duration::from_secs(3);
+/// Connessioni aperte ma ancora mute (quelle di scorta dei browser): restano da parte, senza
+/// far aspettare le altre, per al massimo questo tempo e in questo numero.
+const IDLE_TIMEOUT: Duration = Duration::from_secs(10);
+const MAX_IDLE: usize = 16;
+/// `/abbina` è l'unica richiesta che si legge prima di sapere chi la manda: 72 byte, che
+/// arrivano con le intestazioni. Chi li fa attendere tiene fermo il server, e conta come tentativo.
+const PAIR_BODY_TIMEOUT: Duration = Duration::from_secs(1);
+/// Dopo un 413 si leggono e scartano per poco i dati in arrivo: chiudendo con dati non letti il
+/// sistema manda un reset, e il telefono vedrebbe un errore di rete al posto del messaggio.
+const LINGER: Duration = Duration::from_secs(2);
 
 /// Intestazione con il codice di accesso (esadecimale).
 const ACCESS_HEADER: &str = "x-accesso";
@@ -325,6 +335,7 @@ impl PhoneBridge {
             seen_nonces: HashSet::new(),
             done: VecDeque::new(),
             waiting: None,
+            idle: Vec::new(),
         };
         std::thread::Builder::new().name("telefono".into()).spawn(move || server.run())?;
         *guard(&self.current) = Some(Running { session, stop, state });
@@ -487,6 +498,25 @@ struct Server {
     done: VecDeque<Done>,
     /// La richiesta tenuta aperta dal telefono abbinato.
     waiting: Option<TcpStream>,
+    /// Connessioni accettate su cui non è ancora arrivato nulla, con l'ora di arrivo.
+    idle: Vec<(TcpStream, Instant)>,
+}
+
+/// Dopo una risposta di rifiuto: smette di scrivere e legge (scartando) quello che il telefono
+/// sta ancora mandando, per al massimo `LINGER`, così la risposta gli arriva.
+fn linger(stream: &mut TcpStream) {
+    let _ = stream.shutdown(std::net::Shutdown::Write);
+    let _ = stream.set_read_timeout(Some(POLL));
+    let until = Instant::now() + LINGER;
+    let mut buf = [0u8; 64 * 1024];
+    while Instant::now() < until {
+        match stream.read(&mut buf) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {}
+            Err(_) => break,
+        }
+    }
 }
 
 impl Server {
@@ -502,8 +532,24 @@ impl Server {
             if !paired && self.started.elapsed() > self.limits.pairing {
                 break End::PairingExpired;
             }
-            match self.listener.accept() {
-                Ok((stream, _)) => match self.handle(stream) {
+            // ogni connessione nuova va da parte finché non manda qualcosa: una muta non fa
+            // aspettare le altre
+            let accepted = match self.listener.accept() {
+                Ok((stream, _)) => {
+                    if stream.set_nonblocking(true).is_ok() {
+                        if self.idle.len() >= MAX_IDLE {
+                            self.idle.remove(0);
+                        }
+                        self.idle.push((stream, Instant::now()));
+                    }
+                    true
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => false,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => true,
+                Err(_) => break End::Failed,
+            };
+            match self.next_ready() {
+                Some(stream) => match self.handle(stream) {
                     Outcome::Ok => {}
                     Outcome::Locked => break End::Locked,
                     Outcome::End(why) => break why,
@@ -515,7 +561,7 @@ impl Server {
                     }
                 },
                 // solo senza richieste in attesa: dopo un invio lungo la prossima potrebbe essere la sua
-                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                None if !accepted => {
                     let online = paired && self.last_seen.elapsed() <= self.limits.online;
                     let before = guard(&self.state).online;
                     if online != before {
@@ -523,8 +569,7 @@ impl Server {
                     }
                     std::thread::sleep(POLL);
                 }
-                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                Err(_) => break End::Failed,
+                None => {}
             }
         };
         tracing::info!(reason = ?end, received = guard(&self.state).received, "collegamento con il telefono chiuso");
@@ -548,6 +593,24 @@ impl Server {
         (self.hooks.on_change)(snap);
     }
 
+    /// La prima connessione da parte su cui sono arrivati dati. Quelle chiuse, o mute da più
+    /// di `IDLE_TIMEOUT`, si lasciano cadere senza risposta.
+    fn next_ready(&mut self) -> Option<TcpStream> {
+        let mut byte = [0u8; 1];
+        let mut i = 0;
+        while i < self.idle.len() {
+            let (stream, since) = &self.idle[i];
+            match stream.peek(&mut byte) {
+                Ok(n) if n > 0 => return Some(self.idle.remove(i).0),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock && since.elapsed() <= IDLE_TIMEOUT => i += 1,
+                _ => {
+                    self.idle.remove(i);
+                }
+            }
+        }
+        None
+    }
+
     fn changed(&self, f: impl FnOnce(&mut Snapshot)) {
         let snap = {
             let mut s = guard(&self.state);
@@ -566,10 +629,11 @@ impl Server {
             return Outcome::Ok;
         }
         let deadline = Instant::now() + REQUEST_DEADLINE;
-        let mut head = match http::read_head(&mut stream, deadline) {
+        // le intestazioni hanno cominciato ad arrivare: le altre arrivano insieme, o non è un browser
+        let mut head = match http::read_head(&mut stream, Instant::now() + HEAD_TIMEOUT) {
             Ok(h) => h,
             Err(http::HttpError::HeadTooLarge) => return self.reply(&mut stream, 431, "Richiesta non valida.", Outcome::Ok),
-            Err(http::HttpError::Io) => return Outcome::Ok,
+            Err(http::HttpError::Io) => return Outcome::Failure,
             Err(_) => return self.reply(&mut stream, 400, "Richiesta non valida.", Outcome::Ok),
         };
         if stream.set_read_timeout(Some(READ_TIMEOUT)).is_err() {
@@ -615,7 +679,11 @@ impl Server {
     /// `secretbox(token (16 byte) || codice di accesso scelto dal telefono (16 byte))`. Si può
     /// ripetere: la pagina lo manda a ogni apertura, e anche se la prima risposta si è persa.
     fn pair(&mut self, stream: &mut TcpStream, head: &mut http::Head, deadline: Instant) -> Outcome {
-        let plain = match self.open_box(stream, head, deadline, NONCE_LEN + TAG_LEN + 32) {
+        if stream.set_read_timeout(Some(PAIR_BODY_TIMEOUT)).is_err() {
+            return Outcome::Ok;
+        }
+        let deadline = deadline.min(Instant::now() + PAIR_BODY_TIMEOUT);
+        let plain = match self.open_box(stream, head, deadline, NONCE_LEN + TAG_LEN + 32, false) {
             Ok(p) => p,
             Err(outcome) => return outcome,
         };
@@ -657,21 +725,26 @@ impl Server {
         if !self.access_ok(head) {
             return Err(self.refused(stream, true));
         }
-        let plain = self.open_box(stream, head, deadline, max)?;
+        let plain = self.open_box(stream, head, deadline, max, true)?;
         self.last_seen = Instant::now();
         Ok(plain)
     }
 
-    /// `nonce (24 byte) || secretbox(contenuto)` con la chiave del QR.
+    /// `nonce (24 byte) || secretbox(contenuto)` con la chiave del QR. `from_phone`: la
+    /// richiesta ha già il codice di accesso del telefono abbinato. Senza, un corpo troppo
+    /// grande o che non arriva conta come tentativo non valido.
     fn open_box(
-        &mut self, stream: &mut TcpStream, head: &mut http::Head, deadline: Instant, max: usize,
+        &mut self, stream: &mut TcpStream, head: &mut http::Head, deadline: Instant, max: usize, from_phone: bool,
     ) -> Result<Zeroizing<Vec<u8>>, Outcome> {
         let body = match http::read_body(stream, head, max, deadline) {
             Ok(b) => b,
-            Err(http::HttpError::BodyTooLarge) => {
-                return Err(self.reply(stream, 413, "File troppo grande (massimo 50 MB).", Outcome::Ok));
+            Err(http::HttpError::BodyTooLarge) if from_phone => {
+                let outcome = self.reply(stream, 413, "File troppo grande (massimo 50 MB).", Outcome::Ok);
+                linger(stream);
+                return Err(outcome);
             }
-            Err(http::HttpError::Io) => return Err(Outcome::Ok),
+            Err(http::HttpError::BodyTooLarge) => return Err(self.reply(stream, 413, "Richiesta non valida.", Outcome::Failure)),
+            Err(http::HttpError::Io) => return Err(if from_phone { Outcome::Ok } else { Outcome::Failure }),
             Err(_) => return Err(self.reply(stream, 400, "Richiesta non valida.", Outcome::Ok)),
         };
         if body.len() < NONCE_LEN + TAG_LEN {
