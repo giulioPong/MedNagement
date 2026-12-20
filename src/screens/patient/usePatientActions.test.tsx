@@ -28,6 +28,7 @@ const api = {
   deletePatient: vi.fn(slow),
   uploadDocuments: vi.fn(),
   setPrivacy: vi.fn(),
+  restorePatient: vi.fn(async () => {}),
 };
 vi.mock("../../api/dialogs", async (original) => ({ ...(await original<object>()), pickFiles: async () => ["C:\\1.pdf", "C:\\2.pdf"] }));
 vi.mock("../../api/commands", () => ({ api }));
@@ -145,5 +146,27 @@ describe("modulo firmato", () => {
     await act(() => h.result.current.uploadSigned("consent"));
     expect(h.result.current.feedback).toMatchObject({ tone: "warning", items: ["Elenco dei documenti non aggiornato: Archivio occupato."] });
     expect(h.result.current.feedback!.text).toMatch(/^Consenso firmato caricato/);
+  });
+});
+
+describe("usePatientActions: aggiornamento non riuscito", () => {
+  it("al primo caricamento è un errore; dopo la scheda resta e si può riprovare", async () => {
+    api.getPatient.mockRejectedValueOnce({ code: "IO", message: "Disco occupato." });
+    const h = renderHook(() => usePatientActions("p1", { studio: "", onDeleted: () => {} }));
+    await waitFor(() => expect(h.result.current.loadError).toBe("Disco occupato."));
+    act(() => h.result.current.retryLoad());
+    await waitFor(() => expect(h.result.current.patient).not.toBeNull());
+
+    api.listDocuments.mockRejectedValueOnce({ code: "IO", message: "Disco occupato." });
+    await act(() => h.result.current.restorePatient().then(() => {}));
+    expect(h.result.current.loadError).toBeNull();
+    expect(h.result.current.patient).not.toBeNull();
+    expect(h.result.current.docs).toHaveLength(2);
+    const fb = h.result.current.feedback!;
+    expect(fb.tone).toBe("warning");
+    expect(fb.text).toMatch(/La scheda non si è aggiornata \(Disco occupato\.\)/);
+    api.listDocuments.mockResolvedValueOnce([doc("a"), doc("b"), doc("c")]);
+    act(() => fb.action!.run());
+    await waitFor(() => expect(h.result.current.docs).toHaveLength(3));
   });
 });

@@ -80,14 +80,32 @@ export function usePatientActions(id: string, opts: { studio: string; onDeleted:
 
   const fail = (e: unknown) => setFeedback({ tone: "danger", text: errorMessage(e) });
 
-  const load = useCallback(async () => {
+  /** La scheda si è vista almeno una volta: da lì in poi un aggiornamento non riuscito non la toglie. */
+  const shown = useRef(false);
+
+  /**
+   * Carica scheda e documenti; `false` se non è riuscito. Al primo caricamento l'errore prende il
+   * posto della scheda; dopo, la scheda resta com'era (con le bozze aperte) e lo si dice.
+   */
+  const load = useCallback(async (): Promise<boolean> => {
     try {
       const [p, d] = await Promise.all([api.getPatient(id), api.listDocuments(id)]);
       setPatient(p);
       setDocs(d);
       setLoadError(null);
+      shown.current = true;
+      return true;
     } catch (e) {
-      setLoadError(errorMessage(e));
+      if (!shown.current) {
+        setLoadError(errorMessage(e));
+        return false;
+      }
+      setFeedback({
+        tone: "warning",
+        text: `La scheda non si è aggiornata (${errorMessage(e)}): quello che vedi potrebbe non essere aggiornato.`,
+        action: { label: "Aggiorna la scheda", run: () => void load() },
+      });
+      return false;
     }
   }, [id]);
 
@@ -307,7 +325,7 @@ export function usePatientActions(id: string, opts: { studio: string; onDeleted:
 
   /** Dopo il caricamento dalla finestra di upload: elenco aggiornato ed esito. */
   async function afterUpload(r: UploadReport) {
-    await load();
+    if (!(await load())) return; // l'avviso di aggiornamento mancato resta: l'esito si vede ricaricando
     setFeedback({
       tone: r.failed.length === 0 ? "info" : "warning",
       text: uploadedText(r),
