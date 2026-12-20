@@ -75,3 +75,14 @@ it("la pagina del telefono usa gli stessi colori dell'app, nei due temi", () => 
     for (const [p, a] of Object.entries(same)) expect(phone[p], p).toBe(app[a].toUpperCase());
   }
 });
+
+it.each([
+  ["scuro", ":root"],
+  ["chiaro", ':root[data-theme="light"]'],
+  ["negatoscopio", ".viewer"],
+])("tema %s: testo sui pulsanti pieni >= 4.5:1, contorno del fuoco >= 3:1", (_name, selector) => {
+  const t = { ...tokens(":root"), ...(selector === ".viewer" ? {} : tokens(selector)), ...(selector === ".viewer" ? tokens(".viewer") : {}) };
+  expect(contrast(t["--on-accent"], t["--accent-solid"])).toBeGreaterThanOrEqual(4.5);
+  const around = selector === ".viewer" ? ["--bg-surface", "--viewer-bg"] : ["--bg-app", "--bg-surface"];
+  for (const bg of around) expect(contrast(t["--border-focus"], t[bg]), bg).toBeGreaterThanOrEqual(3);
+});
