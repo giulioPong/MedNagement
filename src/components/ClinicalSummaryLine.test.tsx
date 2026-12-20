@@ -24,11 +24,11 @@ const booked = { ...base, visits: 2, nextAppointment: { day: "2026-12-21", start
 describe("ClinicalSummaryLine", () => {
   afterEach(async () => preferencesChanged({ ...(await api.getPreferences()), agenda: true }));
 
-  it("nella scheda: allergie, prossimo appuntamento, ultima visita, numero di visite e denti", () => {
+  it("nella scheda: prossimo appuntamento, ultima visita, numero di visite e denti", () => {
     const s = { ...booked, allergies: "Penicillina", lastVisitDate: "2026-03-02", lastVisitReason: "Igiene", toTreat: [36] };
     render(<ClinicalSummaryLine summary={s} variant="record" />);
     expect(tiles()).toEqual([
-      "Allergie=Penicillina", "Appuntamento=lun 21 dic 2026, 09:30", "Ultima visita=2 mar 2026 · Igiene", "Visite=2", "Da trattare=36",
+      "Appuntamento=lun 21 dic 2026, 09:30", "Ultima visita=2 mar 2026 · Igiene", "Visite=2", "Da trattare=36",
     ]);
   });
 

@@ -12,6 +12,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { DocumentViewer } from "../components/DocumentViewer";
 import { UploadDialog } from "../components/UploadDialog";
 import { useFileDrop } from "../components/useFileDrop";
+import { PatientBar } from "../components/AllergyNote";
 import { ClinicalSummaryLine, toTreatOf } from "../components/ClinicalSummaryLine";
 import { todayIso } from "../dates";
 import { formatBirth, patientIdentity } from "../format";
@@ -142,20 +143,15 @@ export function PatientScreen(props: {
         </div>
       )}
 
+      <PatientBar title={`${patient.lastName} ${patient.firstName}`} birth={formatBirth(patient.birthDate)} allergies={patient.anamnesis.allergies} />
+
       <header className="patient-head">
         <div>
-          <h1>
-            {patient.lastName} {patient.firstName}
-          </h1>
-          <p className="patient-sub">
-            {formatBirth(patient.birthDate)}
-            {patient.fiscalCode && <span className="mono-ish"> · {patient.fiscalCode}</span>}
-          </p>
+          {patient.fiscalCode && <p className="patient-sub mono-ish">{patient.fiscalCode}</p>}
           <ClinicalSummaryLine
             summary={{
               ...patient.summary,
-              // allergie e denti seguono le modifiche fatte nella scheda, senza ricaricarla
-              allergies: patient.anamnesis.allergies.replace(/\s+/g, " ").trim() || null,
+              // i denti seguono le modifiche fatte nella scheda, senza ricaricarla
               toTreat: toTreatOf(patient.chart),
             }}
             variant="record"
@@ -313,6 +309,7 @@ export function PatientScreen(props: {
 
       {viewer && viewerDocs[viewer.index] && (
         <DocumentViewer
+          patient={{ name: `${patient.lastName} ${patient.firstName}`, birthDate: patient.birthDate, allergies: patient.anamnesis.allergies }}
           docs={viewerDocs}
           index={viewer.index}
           onIndex={(index) => setViewer((v) => (v ? { ...v, index } : v))}

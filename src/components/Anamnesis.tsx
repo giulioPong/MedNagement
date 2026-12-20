@@ -1,5 +1,6 @@
 import { toCommandError } from "../api/client";
 import { useState, type FormEvent } from "react";
+import { allergyState, joinAllergies, NO_ALLERGIES } from "../allergies";
 import { api } from "../api/commands";
 import type { Anamnesis, AnamnesisInput } from "../api/types";
 import { compareVersions, joinTexts } from "../conflict";
@@ -12,7 +13,7 @@ const FIELD_MAX = 2000;
 const NOTES_MAX = 10_000;
 
 const FIELDS: { key: keyof AnamnesisInput; label: string; hint: string; max: number; rows: number }[] = [
-  { key: "allergies", label: "Allergie", hint: "Farmaci, lattice, anestetici… Compaiono in rosso sotto il nome e nell'elenco dei pazienti.", max: FIELD_MAX, rows: 2 },
+  { key: "allergies", label: "Allergie", hint: "Farmaci, lattice, anestetici… Compaiono in rosso accanto al nome, nella scheda, nei documenti, in agenda e sul telefono.", max: FIELD_MAX, rows: 2 },
   { key: "conditions", label: "Patologie rilevanti", hint: "Diabete, cardiopatie, anticoagulanti, gravidanza…", max: FIELD_MAX, rows: 3 },
   { key: "medications", label: "Terapie / farmaci in corso", hint: "Nome del farmaco e dosaggio, se noti.", max: FIELD_MAX, rows: 3 },
   { key: "clinicalNotes", label: "Note cliniche", hint: "Tutto il resto: protesi, abitudini, preferenze del paziente.", max: NOTES_MAX, rows: 5 },
@@ -146,6 +147,11 @@ export function AnamnesisPanel(props: {
               <p className="hint" id={`an-${f.key}-hint`}>
                 {f.hint}
               </p>
+              {f.key === "allergies" && !draft.allergies.trim() && (
+                <button type="button" className="button small" disabled={busy} onClick={() => setDraft({ ...draft, allergies: NO_ALLERGIES })}>
+                  {NO_ALLERGIES}
+                </button>
+              )}
             </div>
           ))}
           {stale && (
@@ -154,7 +160,7 @@ export function AnamnesisPanel(props: {
               updated={stale.updated}
               onMine={(k) => choose(k)}
               onTheirs={(k) => choose(k, (x) => base[x])}
-              onBoth={(k) => choose(k, (x) => joinTexts(base[x], draft[x]))}
+              onBoth={(k) => choose(k, (x) => (x === "allergies" ? joinAllergies(base[x], draft[x], joinTexts) : joinTexts(base[x], draft[x])))}
             />
           )}
           {error && (
@@ -178,9 +184,9 @@ export function AnamnesisPanel(props: {
         <>
           <dl className="anamnesis-view">
             {FIELDS.map((f) => (
-              <div key={f.key} className={f.key === "allergies" && a.allergies.trim() ? "an-item an-alert" : "an-item"}>
+              <div key={f.key} className={f.key === "allergies" && allergyState(a.allergies) === "known" ? "an-item an-alert" : "an-item"}>
                 <dt>{f.label}</dt>
-                <dd className={a[f.key].trim() ? undefined : "unset"}>{a[f.key].trim() || "nessuna indicazione"}</dd>
+                <dd className={a[f.key].trim() ? undefined : "unset"}>{a[f.key].trim() || (f.key === "allergies" ? "non indicate" : "nessuna indicazione")}</dd>
               </div>
             ))}
           </dl>

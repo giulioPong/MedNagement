@@ -60,7 +60,7 @@ interface Item {
 /**
  * Colpo d'occhio sul caso clinico: visite registrate fino a oggi, denti da trattare, ultima
  * visita, richiamo o appuntamento. Nell'elenco (`list`) piccole etichette su una riga; nella scheda
- * (`record`) etichetta e valore, prima le allergie e poi il prossimo appuntamento.
+ * (`record`) etichetta e valore, prima il prossimo appuntamento. Le allergie sono in `PatientBar`.
  */
 export function ClinicalSummaryLine({ summary: s, variant }: { summary: ClinicalSummary; variant: "list" | "record" }) {
   const agendaOn = useAgendaOn();
@@ -81,8 +81,7 @@ export function ClinicalSummaryLine({ summary: s, variant }: { summary: Clinical
     const late = s.nextVisit < todayIso();
     next = { key: "r", cls: late ? "cs-recall late" : "cs-recall", label: late ? "Richiamo scaduto" : "Richiamo", value: short(s.nextVisit) };
   }
-  const allergies: Item | null = record && s.allergies ? { key: "a", cls: "cs-allergy", label: "Allergie", value: s.allergies } : null;
-  const items = (record ? [allergies, next, last, visits, treat] : [visits, treat, last, next]).filter((i) => i !== null);
+  const items = (record ? [next, last, visits, treat] : [visits, treat, last, next]).filter((i) => i !== null);
 
   if (record) {
     return (
