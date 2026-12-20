@@ -64,6 +64,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   /** Una chiave di recupero era a schermo, non confermata, quando l'archivio si è bloccato. */
   const keyShown = useRef(false);
   const keyDropped = useRef(false);
+  const isUnlocked = useRef(false);
   const draftLoss = useRef<"none" | "lost" | "asked">("none");
 
   const pushNotice = useCallback((tone: Notice["tone"], text: string) => {
@@ -79,7 +80,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     keyShown.current = false;
     setPendingRecoveryKey(null); // mai a schermo ad archivio bloccato
     setPhase((p) => (p === "setup" ? p : "locked"));
-    setSessionKey((k) => k + 1);
+    // il blocco si annuncia anche più volte (pulsante, evento, risposte LOCKED in ritardo): solo la
+    // prima rifà la schermata, le altre cancellerebbero la password che si sta già scrivendo
+    if (isUnlocked.current) setSessionKey((k) => k + 1);
+    isUnlocked.current = false;
   }, []);
 
   // stato iniziale ed eventi di Rust
@@ -178,6 +182,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     (info: UnlockInfo) => {
       setAudit(info);
       setSessionKey((k) => k + 1);
+      isUnlocked.current = true;
       setPhase("unlocked");
       checkUpdatesOnce();
       if (draftLoss.current === "lost")
