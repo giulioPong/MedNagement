@@ -2,7 +2,7 @@
 // (`#k=...`), che il browser non manda al server. Foto e documenti fotografati vengono
 // ridimensionati in JPEG (questo toglie anche i dati nascosti, come la posizione), gli altri
 // file partono così come sono. Ogni invio è cifrato con nacl.secretbox: tipo (`Kind` in Rust),
-// scheda, nome scelto qui e file. Nota di seduta, dati del paziente e anamnesi passano da
+// scheda, nome scelto qui e file. Nota di seduta, dati del paziente, anamnesi e appuntamenti passano da
 // `/scheda` come JSON cifrato, e la risposta (i dati attuali) torna cifrata.
 //
 // La pagina segue la scheda aperta sul computer (`/paziente`, ogni pochi secondi). Se qui c'è
@@ -49,7 +49,7 @@
     Array.prototype.forEach.call(document.querySelectorAll(".button"), function (b) {
       b.classList.add("off");
     });
-    Array.prototype.forEach.call(document.querySelectorAll("button, input, textarea"), function (el) {
+    Array.prototype.forEach.call(document.querySelectorAll("button, input, textarea, select"), function (el) {
       if (!el.closest(".tabs")) el.disabled = true;
     });
     confirmBox.hidden = true;
@@ -134,7 +134,7 @@
 
   // ───── sezioni ─────
 
-  var tabs = ["files", "note", "card"];
+  var tabs = ["files", "note", "card", "agenda"];
 
   function showTab(name) {
     tabs.forEach(function (t) {
@@ -519,7 +519,7 @@
   var saving = false;
   /** Un salvataggio alla volta: mentre uno è in corso tutti i "Salva" sono spenti, così un
    * secondo tocco non va perso dietro il messaggio di riuscita del primo. */
-  var SAVE_BUTTONS = ["note-send", "contacts-send", "anamnesis-send"];
+  var SAVE_BUTTONS = ["note-send", "contacts-send", "anamnesis-send", "ag-send"];
 
   function setSaving(on) {
     saving = on;
@@ -685,6 +685,115 @@
     saveForm("anamnesis", ANAMNESIS, "Anamnesi salvata");
   });
 
+  // ───── appuntamento ─────
+
+  var AGENDA_FIELDS = ["ag-day", "ag-time", "ag-reason"];
+  /** Orari occupati del giorno scelto, `[inizio, fine]` in minuti; `null` se non si sanno. */
+  var taken = null;
+  $("ag-day").min = today();
+
+  function clock(min) {
+    var pad = function (n) {
+      return (n < 10 ? "0" : "") + n;
+    };
+    return pad(Math.floor(min / 60)) + ":" + pad(min % 60);
+  }
+
+  /** Minuti dalla mezzanotte dell'ora scritta; `null` se manca. */
+  function startMin() {
+    var m = /^(\d\d):(\d\d)/.exec($("ag-time").value);
+    return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+  }
+
+  function showTaken() {
+    var line = $("ag-busy");
+    line.hidden = !taken;
+    if (taken) {
+      line.textContent = taken.length
+        ? "Già occupato: " +
+          taken
+            .map(function (t) {
+              return clock(t[0]) + "–" + clock(t[1]);
+            })
+            .join(", ") +
+          "."
+        : "Nessun appuntamento in questo giorno.";
+    }
+    var start = startMin();
+    var end = start + Number($("ag-duration").value);
+    $("ag-clash").hidden =
+      !taken ||
+      start === null ||
+      !taken.some(function (t) {
+        return t[0] < end && start < t[1];
+      });
+  }
+
+  async function loadDay() {
+    var day = $("ag-day").value;
+    taken = null;
+    showTaken();
+    // se una lettura è già in corso, alla fine si accorge che il giorno è cambiato
+    if (!day || day < today() || saving) return;
+    var to = patient;
+    var answer = await record({ op: "day", day: day });
+    if (patient !== to) return;
+    if ($("ag-day").value !== day) return loadDay();
+    taken = answer ? answer.busy : null;
+    showTaken();
+  }
+
+  function clearAgenda() {
+    AGENDA_FIELDS.forEach(function (id) {
+      $(id).value = "";
+    });
+    $("ag-duration").value = "30";
+    taken = null;
+    showTaken();
+  }
+
+  $("ag-day").addEventListener("change", loadDay);
+  $("ag-time").addEventListener("input", showTaken);
+  $("ag-duration").addEventListener("change", showTaken);
+
+  $("ag-send").addEventListener("click", async function () {
+    var day = $("ag-day").value;
+    var start = startMin();
+    if (!day || start === null) {
+      setStatus("Scegli il giorno e l'ora.", true);
+      return;
+    }
+    if (day < today()) {
+      setStatus("Questo giorno è già passato.", true);
+      return;
+    }
+    setStatus("Salvataggio…", false);
+    var to = patient;
+    var card = await record({
+      op: "appointment",
+      day: day,
+      startMin: start,
+      durationMin: Number($("ag-duration").value),
+      reason: $("ag-reason").value.trim(),
+    });
+    if (!card || patient !== to) return;
+    clearAgenda();
+    var when = day.split("-").reverse().join("/") + ", ore " + clock(start);
+    setStatus("Appuntamento fissato: " + when + ".", false);
+    var row = addRow("Appuntamento");
+    row.className = "ok";
+    row.textContent = "Appuntamento " + when + " (" + to.name + "): fissato.";
+    follow();
+  });
+
+  /** L'agenda si può disattivare dalle Impostazioni del computer, anche a telefono collegato. */
+  function setAgenda(on) {
+    $("tab-agenda").hidden = !on;
+    if (on) return;
+    if (!$("agenda").hidden) showTab("files");
+    clearAgenda();
+  }
+
   // ───── scheda aperta sul computer ─────
 
   function filled(ids) {
@@ -697,7 +806,7 @@
   function unsent() {
     return (
       pending !== null ||
-      filled(["note-reason", "note-body", "note-next"]) ||
+      filled(["note-reason", "note-body", "note-next"].concat(AGENDA_FIELDS)) ||
       (cardLoaded && !(unchanged(CONTACTS, values(CONTACTS)) && unchanged(ANAMNESIS, values(ANAMNESIS))))
     );
   }
@@ -705,7 +814,7 @@
   /** Chi sta per scrivere (cursore in un campo) o ha la fotocamera aperta non cambia scheda. */
   function occupied() {
     var el = document.activeElement;
-    return picking || saving || unsent() || (!!el && /^(INPUT|TEXTAREA)$/.test(el.tagName) && el.type !== "file");
+    return picking || saving || unsent() || (!!el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && el.type !== "file");
   }
 
   function show(next) {
@@ -719,6 +828,7 @@
       $(id).value = "";
     });
     $("note-date").value = today();
+    clearAgenda();
     saved = null;
     cardLoaded = false;
     $("card-forms").hidden = true;
@@ -808,6 +918,7 @@
       var answer = openReply(new Uint8Array(await res.arrayBuffer()));
       if (!answer) return;
       setOffline(false);
+      setAgenda(answer.agenda);
       remote = answer.patient;
       synced = true;
       follow();

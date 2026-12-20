@@ -48,7 +48,9 @@ export function PreferencesBlock() {
     setSaved(null);
     apply(next);
     try {
-      const savedPrefs = await api.setPreferences(next);
+      // solo quello che è cambiato qui: nome dello studio e orario si salvano in altri riquadri
+      const changed = Object.entries(next).filter(([k, v]) => prev?.[k as keyof Preferences] !== v);
+      const savedPrefs = await api.setPreferences({ ...(await api.getPreferences()), ...Object.fromEntries(changed) });
       setPrefs(savedPrefs);
       preferencesChanged(savedPrefs);
       setSaved(what);

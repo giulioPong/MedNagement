@@ -2,7 +2,7 @@
 
 export type DateCheck = { ok: true; iso: string } | { ok: false; error: string };
 
-const MIN_YEAR = 1900;
+export const MIN_YEAR = 1900;
 
 function pad(n: number): string {
   return String(n).padStart(2, "0");

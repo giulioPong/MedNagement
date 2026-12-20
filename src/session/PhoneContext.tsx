@@ -148,6 +148,11 @@ export function usePhone(): Phone {
   return p;
 }
 
+/** Cambia a ogni modifica salvata dal telefono, in qualunque scheda: per chi mostra l'agenda. */
+export function usePhoneUpdates(): number {
+  return useContext(PhoneContext)?.status?.updates ?? 0;
+}
+
 /** Chiama `onFiles` e `onUpdates` quando dal telefono arriva qualcosa per quella scheda. */
 export function usePhoneArrivals(patientId: string, onFiles: () => void, onUpdates: () => void) {
   const now = usePhone().arrivals[patientId] ?? NO_ARRIVALS;

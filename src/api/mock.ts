@@ -7,7 +7,7 @@
 // archivio da creare, `?audit` simula il registro alterato.
 
 import type { ArgsOf, Command, RetOf } from "./commandMap";
-import type { ClinicalSummary, CommandError, DocumentInfo, Guardian, GuardianInput, NoteInput, Patient, PatientFilters, PatientNote, PhoneEnd, PhoneStatus, Preferences, PrintTemplates, RestoreReport } from "./types";
+import type { Appointment, AppointmentInput, ClinicalSummary, CommandError, DocumentInfo, Guardian, GuardianInput, NoteInput, Patient, PatientFilters, PatientNote, PhoneEnd, PhoneStatus, Preferences, PrintTemplates, RestoreReport } from "./types";
 import { DEMO_PASSWORD, DEMO_STUDIO_NAME } from "../demo";
 import { buildDemoCases } from "./demoCases";
 import { isTooth } from "../teeth";
@@ -117,6 +117,7 @@ documents.find((d) => d.id === "d3")!.deletedAt = daysAgo(25);
 
 const prefs: Preferences = {
   idleTimeoutMinutes: 15, fontScale: "normal", checkUpdatesOnStart: true, theme: "light", studioName: __DEMO__ ? DEMO_STUDIO_NAME : "", patientTab: "overview", lockOnSessionEvents: true, animations: true, autoHideBar: true,
+  agenda: true, openingHours: { open: 540, close: 1140, breakStart: 780, breakEnd: 840 },
 };
 const dayIso = (n: number) => daysAgo(-n).slice(0, 10);
 const templates: PrintTemplates = { consent: null, privacy: null };
@@ -142,6 +143,14 @@ const notes: PatientNote[] = [
     id: "n3", patientId: "p2", visitDate: dayIso(-190), reason: "Igiene", body: "Tartaro abbondante arcata inferiore.",
     nextVisitDate: dayIso(-7), documentIds: [], teeth: [], createdAt: daysAgo(190), updatedAt: null,
   },
+];
+// agenda di oggi, con e senza scheda; nessuno di questi pazienti ha un richiamo da fare
+type MockAppointment = Pick<Appointment, "id" | "patientId" | "day" | "startMin" | "durationMin" | "reason" | "status"> & { label: string };
+const appointments: MockAppointment[] = [
+  { id: "a1", patientId: "p3", label: "", day: todayIso(), startMin: 540, durationMin: 30, reason: "Controllo", status: "completato" },
+  { id: "a2", patientId: "p5", label: "", day: todayIso(), startMin: 600, durationMin: 60, reason: "Otturazione 26", status: "fissato" },
+  { id: "a3", patientId: null, label: "Mario, tel. 333 000 1122", day: todayIso(), startMin: 690, durationMin: 30, reason: "Prima visita", status: "annullato" },
+  { id: "a4", patientId: "p4", label: "", day: todayIso(), startMin: 930, durationMin: 45, reason: "Igiene", status: "fissato" },
 ];
 const opened = new Map<string, string>([["p2", daysAgo(1)], ["p1", daysAgo(3)]]);
 if (__DEMO__) {
@@ -239,6 +248,42 @@ function checkNote(raw: unknown): NoteInput {
   if (teeth.some((t) => !isTooth(t))) fail("INVALID_INPUT", "Dato non valido: numero di dente non valido (numerazione FDI, es. 36).");
   return { visitDate: n.visitDate, reason, body, nextVisitDate: next, documentIds: [...new Set(n.documentIds)], teeth };
 }
+/** Come in `db::appointments`: o il paziente o un nome, giorno vero, fine entro mezzanotte. */
+function checkAppointment(i: AppointmentInput, status: Appointment["status"]) {
+  if ((i.patientId !== null) === !!i.label.trim()) fail("INVALID_INPUT", "Dato non valido: indica il paziente oppure un nome.");
+  if (i.patientId && findPatient(i.patientId).inTrash) fail("PATIENT_IN_TRASH", "Il paziente è nel cestino.");
+  if (i.durationMin < 5 || i.durationMin > 720) fail("INVALID_INPUT", "Dato non valido: durata dell'appuntamento non valida.");
+  if (i.startMin + i.durationMin > 1440) fail("INVALID_INPUT", "Dato non valido: l'appuntamento deve finire entro la mezzanotte.");
+  checkAppointmentStatus(status, i.day);
+  return { patientId: i.patientId, label: i.label.trim(), day: i.day, startMin: i.startMin, durationMin: i.durationMin, reason: i.reason.trim() };
+}
+function checkAppointmentStatus(status: Appointment["status"], day: string) {
+  if ((status === "completato" || status === "assente") && day > todayIso())
+    fail("INVALID_INPUT", "Dato non valido: l'appuntamento è in un giorno futuro: non può essere già completato o assente.");
+}
+function findAppointment(id: string): MockAppointment {
+  return appointments.find((x) => x.id === id) ?? fail("NOT_FOUND", "Elemento non trovato.");
+}
+function appointmentOf({ label, ...a }: MockAppointment): Appointment {
+  const p = a.patientId ? findPatient(a.patientId) : null;
+  return {
+    ...a, name: p ? `${p.lastName} ${p.firstName}` : label, birthDate: p?.birthDate ?? null,
+    phone: p ? (p.phone || p.guardian?.phone || null) : null, allergies: p?.anamnesis.allergies.trim() || null,
+  };
+}
+/** Richiamo ancora da fare, con la regola degli appuntamenti di `RECALL_STILL_DUE` in Rust. */
+function visitsOf(id: string) {
+  const own = notes.filter((n) => n.patientId === id);
+  const v = lastVisitOf(own);
+  const due = v.nextVisit;
+  if (!due) return v;
+  const from = todayIso(new Date(new Date(`${due}T12:00`).getTime() - 30 * 86_400_000));
+  const noted = own.filter((n) => n.nextVisitDate === due).map((n) => n.visitDate).sort().at(-1) ?? "";
+  const handled = appointments.some(
+    (a) => a.patientId === id && ((a.status === "fissato" && a.day >= todayIso()) || (a.status === "completato" && a.day > noted && a.day >= from)),
+  );
+  return handled ? { ...v, nextVisit: null } : v;
+}
 /** Come `Db::clinical_summary` in Rust. */
 function summaryOf(id: string): ClinicalSummary {
   const p = patients.find((x) => x.id === id);
@@ -246,7 +291,10 @@ function summaryOf(id: string): ClinicalSummary {
   const allergies = !raw ? null : raw.length > 60 ? `${raw.slice(0, 59).trimEnd()}…` : raw;
   const toTreat = (p?.chart ?? []).filter((t) => t.conditions.some((c) => c === "carie" || c === "da_estrarre")).map((t) => t.tooth);
   const own = notes.filter((n) => n.patientId === id);
-  return { allergies, toTreat: toTreat.sort((x, y) => x - y), ...lastVisitOf(own), visits: own.length };
+  const next = appointments
+    .filter((a) => a.patientId === id && a.status === "fissato" && a.day >= todayIso())
+    .sort((x, y) => x.day.localeCompare(y.day) || x.startMin - y.startMin)[0];
+  return { allergies, toTreat: toTreat.sort((x, y) => x - y), ...visitsOf(id), nextAppointment: next ? { day: next.day, startMin: next.startMin } : null, visits: own.length };
 }
 
 function matchesQuery(p: MockPatient, query: string): boolean {
@@ -258,7 +306,7 @@ function matchesQuery(p: MockPatient, query: string): boolean {
 function matchesFilters(p: MockPatient, f: PatientFilters): boolean {
   const today = todayIso();
   const own = notes.filter((n) => n.patientId === p.id);
-  const { lastVisitDate, nextVisit } = lastVisitOf(own);
+  const { lastVisitDate, nextVisit } = visitsOf(p.id);
   const age = ageFrom(p.birthDate) ?? 0;
   const inDays = (n: number) => todayIso(new Date(Date.now() + n * 86_400_000));
   const monthsAgo = (n: number) => {
@@ -625,7 +673,7 @@ const handlers: MockHandlers = {
     return { ...audit };
   },
   system_info: async (a) => {
-    return { appVersion: "0.3.1", schemaVersion: 12, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" };
+    return { appVersion: "0.3.1", schemaVersion: 13, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" };
   },
   verify_archive: async (a) => {
     const list = documents;
@@ -750,7 +798,7 @@ const handlers: MockHandlers = {
     const latest: { note: PatientNote; date: string }[] = [];
     for (const id of new Set(notes.map((n) => n.patientId))) {
       const own = notes.filter((n) => n.patientId === id);
-      const date = lastVisitOf(own).nextVisit;
+      const date = visitsOf(id).nextVisit;
       const note = date ? [...own].sort((x, y) => y.visitDate.localeCompare(x.visitDate)).find((x) => x.nextVisitDate === date) : undefined;
       if (note && date) latest.push({ note, date });
     }
@@ -761,6 +809,31 @@ const handlers: MockHandlers = {
         const p = findPatient(note.patientId);
         return { patientId: p.id, firstName: p.firstName, lastName: p.lastName, birthDate: p.birthDate, nextVisitDate: date, reason: note.reason };
       });
+  },
+  list_appointments: async (a) => {
+    return appointments
+      .filter((x) => x.day === a.day && !(x.patientId && findPatient(x.patientId).inTrash))
+      .sort((x, y) => x.startMin - y.startMin)
+      .map(appointmentOf);
+  },
+  add_appointment: async (a) => {
+    const x: MockAppointment = { id: `a${Date.now()}`, status: "fissato", ...checkAppointment(a.appointment, "fissato") };
+    appointments.push(x);
+    return appointmentOf(x);
+  },
+  update_appointment: async (a) => {
+    const x = findAppointment(a.id);
+    Object.assign(x, checkAppointment(a.appointment, x.status));
+    return appointmentOf(x);
+  },
+  set_appointment_status: async (a) => {
+    const x = findAppointment(a.id);
+    checkAppointmentStatus(a.status, x.day);
+    x.status = a.status;
+    return appointmentOf(x);
+  },
+  delete_appointment: async (a) => {
+    appointments.splice(appointments.indexOf(findAppointment(a.id)), 1);
   },
   get_stats: async (a) => {
     // stesse regole di Rust: schede e visite fuori dal cestino, visite = annotazioni del diario

@@ -4,6 +4,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { PhoneButton, PhoneDialog } from "./components/PhoneDialog";
 import { RecoveryKeyDialog } from "./components/RecoveryKeyDialog";
 import { AuditBanner, Notices } from "./components/Notices";
+import { AgendaScreen } from "./screens/AgendaScreen";
 import { Home } from "./screens/Home";
 import { ImportWizard } from "./screens/ImportWizard";
 import { LockScreen } from "./screens/LockScreen";
@@ -15,7 +16,7 @@ import { TrashScreen } from "./screens/TrashScreen";
 import { PhoneProvider, usePhone } from "./session/PhoneContext";
 import { SessionProvider, useSession } from "./session/SessionContext";
 import { NO_FILTERS } from "./filters";
-import { useStudioName } from "./preferences";
+import { useAgendaOn, useStudioName } from "./preferences";
 import { confirmDiscard } from "./unsaved";
 
 // "stats" è la pagina iniziale (si apre dopo lo sblocco, e dal logo); "home" è la ricerca
@@ -25,13 +26,15 @@ type View =
   | { kind: "patient"; id: string }
   | { kind: "new" }
   | { kind: "edit"; patient: Patient }
+  | { kind: "agenda" }
   | { kind: "trash" }
   | { kind: "stats" }
   | { kind: "import" }
   | { kind: "settings" };
 
-type Section = "patients" | "trash" | "settings";
+type Section = "patients" | "agenda" | "trash" | "settings";
 const SECTIONS: { id: Section; label: string }[] = [
+  { id: "agenda", label: "Agenda" },
   { id: "patients", label: "Pazienti" },
   { id: "trash", label: "Cestino" },
   { id: "settings", label: "Impostazioni" },
@@ -42,7 +45,7 @@ function sectionOf(v: View): Section | null {
   if (v.kind === "stats") return null;
   // l'importazione si apre dalle Impostazioni: resta evidenziata quella sezione
   if (v.kind === "import") return "settings";
-  return v.kind === "trash" || v.kind === "settings" ? v.kind : "patients";
+  return v.kind === "agenda" || v.kind === "trash" || v.kind === "settings" ? v.kind : "patients";
 }
 
 /** Pulsante del telefono e, quando serve, la sua finestra. */
@@ -60,6 +63,7 @@ function PhoneLinkControl() {
 function UnlockedApp() {
   const { lock, pendingRecoveryKey, confirmRecoveryKey } = useSession();
   const studioName = useStudioName();
+  const agendaOn = useAgendaOn();
   const [view, setView] = useState<View>({ kind: "stats" });
   const [query, setQuery] = useState(""); // resta tornando dalla scheda alla ricerca
   const [filters, setFilters] = useState(NO_FILTERS); // come la ricerca; spenti a ogni sblocco
@@ -137,6 +141,9 @@ function UnlockedApp() {
         />
       );
       break;
+    case "agenda":
+      content = <AgendaScreen onOpenPatient={openPatient} />;
+      break;
     case "trash":
       content = <TrashScreen onOpenPatient={openPatient} />;
       break;
@@ -149,6 +156,7 @@ function UnlockedApp() {
           }}
           onNew={() => navigate({ kind: "new" })}
           onOpenPatient={openPatient}
+          onAgenda={agendaOn ? () => navigate({ kind: "agenda" }) : undefined}
         />
       );
       break;
@@ -190,7 +198,7 @@ function UnlockedApp() {
             {studioName && <span className="brand-studio">{studioName}</span>}
           </button>
           <nav aria-label="Sezioni">
-            {SECTIONS.map((s) => (
+            {SECTIONS.filter((s) => agendaOn || s.id !== "agenda").map((s) => (
               <button
                 key={s.id}
                 type="button"

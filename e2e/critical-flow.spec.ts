@@ -113,3 +113,60 @@ test("archivio, nuovo paziente, diario e documenti", async ({ page }) => {
 
   expect(box.unexpected).toEqual([]);
 });
+
+test("agenda: dalla scheda all'appuntamento, fino alla pagina iniziale", async ({ page }) => {
+  const box = dialogs(page);
+  await page.goto("/");
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByLabel("Password").press("Enter");
+  // De Luca ha un richiamo scaduto: si apre la scheda da lì
+  await page.getByRole("button", { name: /^De Luca/ }).click();
+  await expect(page.getByText(/Richiamo scaduto/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Fissa appuntamento" }).click();
+  const dialog = page.getByRole("dialog", { name: "Nuovo appuntamento" });
+  await expect(dialog.getByText("De Luca Maria Grazia")).toBeVisible();
+  await dialog.getByLabel("Ora").fill("1530");
+  await expect(dialog.getByText(/Si sovrappone a: 15:30 Romano/)).toBeVisible();
+
+  // Esc con il modulo a metà: chiede prima di perdere le modifiche
+  box.answer("confirm", false);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel(/Motivo/).fill("Igiene");
+  await dialog.getByRole("button", { name: "Fissa appuntamento" }).click();
+
+  await expect(page.getByText(/^Appuntamento fissato: .*ore 15:30/)).toBeVisible();
+  await expect(page.getByText(/Richiamo scaduto/)).toHaveCount(0);
+  await expect(page.locator(".cs-item", { hasText: "Appuntamento" })).toBeVisible();
+
+  await page.getByRole("button", { name: /^MedNagement/ }).click();
+  await expect(page.locator(".recall", { hasText: "De Luca" })).toHaveCount(0);
+  const today = page.getByRole("region", { name: "La giornata" });
+  await expect(today.getByText("4 appuntamenti")).toBeVisible();
+  await expect(today.getByRole("button", { name: /De Luca/ })).toBeVisible();
+  await today.getByRole("button", { name: "Apri agenda" }).click();
+  await page.getByRole("button", { name: /15:30–16:00 · De Luca/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("Si sovrappone a 15:30 Romano");
+  await page.getByRole("dialog").getByRole("button", { name: "Chiudi" }).click();
+
+  // disattivata nelle Impostazioni, dell'agenda non resta traccia; riattivandola torna com'era
+  const menu = page.getByRole("navigation", { name: "Sezioni", exact: true });
+  await menu.getByRole("button", { name: "Impostazioni" }).click();
+  await page.getByRole("radio", { name: "Disattivata" }).check();
+  await expect(menu.getByRole("button", { name: "Agenda" })).toHaveCount(0);
+  await expect(page.getByLabel("Apertura", { exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: /^MedNagement/ }).click();
+  await expect(page.getByRole("heading", { name: /^Buon/ })).toBeVisible();
+  await expect(page.getByRole("region", { name: "La giornata" })).toHaveCount(0);
+  await menu.getByRole("button", { name: "Pazienti" }).click();
+  await expect(page.getByRole("option", { name: /De Luca/ })).not.toContainText("Appuntamento");
+  await page.getByRole("option", { name: /De Luca/ }).click();
+  await expect(page.getByRole("button", { name: "Modifica dati" })).toBeVisible();
+  await expect(page.getByText(/appuntamento/i)).toHaveCount(0);
+  await menu.getByRole("button", { name: "Impostazioni" }).click();
+  await page.getByRole("radio", { name: "Attiva", exact: true }).check();
+  await menu.getByRole("button", { name: "Agenda" }).click();
+  await expect(page.getByRole("button", { name: /15:30–16:00 · De Luca/ })).toBeVisible();
+  expect(box.unexpected).toEqual([]);
+});

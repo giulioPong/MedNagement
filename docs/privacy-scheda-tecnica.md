@@ -25,7 +25,7 @@ Informazioni**.
 | **Finalità** | Prestazioni odontoiatriche (diagnosi, cura, follow-up e richiami); tenuta della documentazione clinica; gestione dei consensi; riscontro alle richieste degli interessati |
 | **Base giuridica** | `[da indicare a cura dello studio, es. art. 6.1.b e art. 9.2.h GDPR]` |
 | **Categorie di interessati** | Pazienti; genitori, tutori legali o amministratori di sostegno dei pazienti |
-| **Categorie di dati** | Dati anagrafici e codice fiscale; sesso e luogo di nascita (se indicati); recapiti (telefono, email, indirizzo); dati relativi alla salute (art. 9): anamnesi (allergie, patologie, terapie, note cliniche), diario clinico, odontogramma, immagini radiologiche e altri documenti clinici; consensi e informativa firmati; dati del genitore o tutore |
+| **Categorie di dati** | Dati anagrafici e codice fiscale; sesso e luogo di nascita (se indicati); recapiti (telefono, email, indirizzo); dati relativi alla salute (art. 9): anamnesi (allergie, patologie, terapie, note cliniche), diario clinico, odontogramma, immagini radiologiche e altri documenti clinici; appuntamenti (giorno, ora, motivo, esito), anche di persone senza scheda di cui si scrive il nome a mano; consensi e informativa firmati; dati del genitore o tutore |
 | **Destinatari** | Nessuno tramite il programma: MedNagement non trasmette dati a terzi né a servizi cloud. Le comunicazioni a terzi (es. laboratorio, altri professionisti) avvengono fuori dal programma, a cura dello studio. |
 | **Trasferimenti extra UE** | Nessuno tramite il programma |
 | **Luogo di conservazione** | Computer dello studio su cui è installato il programma, e la cartella o il disco del backup scelto dallo studio (`[indicare]`) |
@@ -36,7 +36,7 @@ Informazioni**.
 
 ### Cifratura dei dati conservati
 
-- **Database** (anagrafiche, anamnesi, diario clinico, registro degli accessi): cifrato con
+- **Database** (anagrafiche, anamnesi, diario clinico, agenda, registro degli accessi): cifrato con
   SQLCipher, AES-256.
 - **Documenti** (radiografie, consensi, ecc.): ogni file è cifrato con AES-256-GCM, con una chiave
   derivata per ciascun file e autenticazione del contenuto. Integrità e dimensione si verificano a
@@ -98,12 +98,13 @@ Informazioni**.
   firma non corrisponde, vengono scartati.
 - **Dal telefono** (facoltativo): solo dopo aver premuto "Collega telefono", il programma
   accetta da un telefono sulla **rete locale** dello studio, senza internet, foto, documenti
-  fotografati e altri file, note di seduta per il diario clinico e correzioni a nome, recapiti e
-  anamnesi. Tutto viaggia cifrato, va solo nelle schede aperte sul computer durante il collegamento
+  fotografati e altri file, note di seduta per il diario clinico, correzioni a nome, recapiti e
+  anamnesi e appuntamenti nuovi. Tutto viaggia cifrato, va solo nelle schede aperte sul computer durante il collegamento
   ed è annotato nel registro degli accessi come arrivato dal telefono. Il collegamento resta attivo
   finché non lo si chiude dal computer o dal telefono, o finché l'archivio non si blocca. Il telefono
   riceve il nome del paziente della scheda aperta in quel momento e, solo se si apre la sezione per
-  correggerli, i suoi recapiti e la sua anamnesi; non vede altri dati né elenchi. Le copie rimaste sul
+  correggerli, i suoi recapiti e la sua anamnesi; per fissare un appuntamento, gli orari occupati del giorno
+  scelto, senza nomi; non vede altri dati né elenchi. Le copie rimaste sul
   telefono (galleria, scansioni, file scaricati, cronologia del browser) vanno cancellate. La
   **dettatura vocale** delle tastiere spesso passa da servizi di Apple o Google: per i dati
   sanitari è meglio scrivere, o usare la dettatura solo dove avviene sul telefono.
@@ -116,9 +117,9 @@ Informazioni**.
 
 | Diritto | Come lo si esercita con il programma |
 |---|---|
-| **Accesso** (art. 15) e **portabilità** (art. 20) | Esportazione **ZIP** dalla scheda: anagrafica, anamnesi, diario clinico (in testo e in formato JSON leggibile da altri programmi) e tutti i documenti. Il programma avvisa se la cartella scelta è sincronizzata con un servizio cloud. |
+| **Accesso** (art. 15) e **portabilità** (art. 20) | Esportazione **ZIP** dalla scheda: anagrafica, anamnesi, diario clinico e appuntamenti (in testo e in formato JSON leggibile da altri programmi) e tutti i documenti. Il programma avvisa se la cartella scelta è sincronizzata con un servizio cloud. |
 | **Rettifica** (art. 16) | Modifica della scheda; ogni modifica è registrata nel registro degli accessi. |
-| **Cancellazione** (art. 17) | Scheda nel cestino, poi eliminazione definitiva con password. `[Valutare a cura dello studio gli obblighi di conservazione della documentazione clinica prima di cancellare.]` |
+| **Cancellazione** (art. 17) | Scheda nel cestino, poi eliminazione definitiva con password, appuntamenti compresi. Gli appuntamenti senza scheda si eliminano dall'agenda, subito e senza cestino (nei backup già fatti restano finché quelle copie esistono). `[Valutare a cura dello studio gli obblighi di conservazione della documentazione clinica prima di cancellare.]` |
 | **Limitazione** (art. 18) | `[Misura organizzativa a cura dello studio.]` |
 
 > Lo ZIP esportato contiene i dati **in chiaro**, perché è destinato al paziente. Va consegnato in

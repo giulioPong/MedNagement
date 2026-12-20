@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { PhoneEnd } from "../api/types";
+import { useAgendaOn } from "../preferences";
 import { usePhone } from "../session/PhoneContext";
 
 const END_TEXT: Record<PhoneEnd, string> = {
@@ -73,6 +74,7 @@ export function PhoneButton() {
  */
 export function PhoneDialog() {
   const { link, status, error, patientName, closeDialog, start, disconnect } = usePhone();
+  const agendaOn = useAgendaOn();
   const ref = useRef<HTMLDialogElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const state = usePhoneState();
@@ -120,7 +122,7 @@ export function PhoneDialog() {
             <ol className="phone-steps">
               <li>Collega il telefono al Wi-Fi dello studio.</li>
               <li>Inquadra il codice con la fotocamera e tocca il link.</li>
-              <li>Invia foto e documenti, scrivi note, aggiorna recapiti e anamnesi.</li>
+              <li>Invia foto e documenti, scrivi note, aggiorna recapiti e anamnesi{agendaOn && ", fissa appuntamenti"}.</li>
             </ol>
             {__DEMO__ && (
               <p className="callout info demo-note">Nella demo il codice è finto: fra pochi secondi il telefono si collega da solo, per mostrarti come funziona.</p>

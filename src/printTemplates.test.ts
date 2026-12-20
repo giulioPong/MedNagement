@@ -7,7 +7,7 @@ const p = {
   createdAt: "", updatedAt: null, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, guardian: null,
   anamnesis: { allergies: "", conditions: "", medications: "", clinicalNotes: "", updatedAt: null },
   chart: [], privacy: { signedOn: null, documentId: null },
-  summary: { allergies: null, toTreat: [], lastVisitDate: null, lastVisitReason: null, nextVisit: null, visits: 0 },
+  summary: { allergies: null, toTreat: [], lastVisitDate: null, lastVisitReason: null, nextVisit: null, nextAppointment: null, visits: 0 },
 } satisfies Patient;
 
 describe("moduli da stampare", () => {

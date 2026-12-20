@@ -1,5 +1,7 @@
 import type { ClinicalSummary, PatientNote, ToothState } from "../api/types";
+import { formatShortDay, formatTime } from "../agenda";
 import { todayIso } from "../dates";
+import { useAgendaOn } from "../preferences";
 import { formatTeeth } from "../teeth";
 
 const shortDate = new Intl.DateTimeFormat("it-IT", { day: "numeric", month: "short", year: "numeric" });
@@ -45,33 +47,65 @@ export function lastVisitOf(notes: PatientNote[]): Pick<ClinicalSummary, "lastVi
   };
 }
 
+interface Item {
+  key: string;
+  cls: string;
+  /** Davanti al valore. */
+  label: string;
+  value: string;
+  /** Testo per l'elenco, se "etichetta valore" non suona bene. */
+  short?: string;
+}
+
 /**
  * Colpo d'occhio sul caso clinico: visite registrate fino a oggi, denti da trattare, ultima
- * visita, richiamo. Sotto il nome nella scheda (`record`) prima di tutto le allergie.
+ * visita, richiamo o appuntamento. Nell'elenco (`list`) piccole etichette su una riga; nella scheda
+ * (`record`) etichetta e valore, prima le allergie e poi il prossimo appuntamento.
  */
 export function ClinicalSummaryLine({ summary: s, variant }: { summary: ClinicalSummary; variant: "list" | "record" }) {
-  const today = todayIso();
-  const items: { key: string; cls: string; text: string; title?: string }[] = [];
-  if (variant === "record" && s.allergies) items.push({ key: "a", cls: "cs-allergy", text: `Allergie: ${s.allergies}` });
+  const agendaOn = useAgendaOn();
+  const record = variant === "record";
   const n = s.visits;
-  items.push({ key: "n", cls: "cs-count", text: n === 0 ? "Nessuna visita" : n === 1 ? "1 visita" : `${n} visite`, title: "Annotazioni del diario clinico" });
-  if (s.toTreat.length > 0) items.push({ key: "t", cls: "cs-treat", text: `Da trattare: ${formatTeeth(s.toTreat)}`, title: "Denti con carie o da estrarre" });
-  if (s.lastVisitDate) {
-    const reason = s.lastVisitReason ? ` · ${s.lastVisitReason}` : "";
-    items.push({ key: "v", cls: "cs-visit", text: `Ultima visita ${short(s.lastVisitDate)}${reason}`, title: `Ultima visita ${short(s.lastVisitDate)}${reason}` });
+  const visits: Item = { key: "n", cls: "cs-count", label: "Visite", value: String(n), short: n === 0 ? "Nessuna visita" : n === 1 ? "1 visita" : `${n} visite` };
+  const treat: Item | null = s.toTreat.length > 0 ? { key: "t", cls: "cs-treat", label: "Da trattare", value: formatTeeth(s.toTreat) } : null;
+  const last: Item | null = s.lastVisitDate
+    ? { key: "v", cls: "cs-visit", label: "Ultima visita", value: `${short(s.lastVisitDate)}${s.lastVisitReason ? ` · ${s.lastVisitReason}` : ""}` }
+    : null;
+  let next: Item | null = null;
+  if (agendaOn && s.nextAppointment) {
+    // con un appuntamento fissato il richiamo è già a posto (stessa regola di Rust)
+    const { day, startMin } = s.nextAppointment;
+    const when = `${short(day)}, ${formatTime(startMin)}`;
+    next = { key: "p", cls: "cs-next", label: "Appuntamento", value: `${formatShortDay(day)} ${when}`, short: `Appuntamento ${when}` };
+  } else if (s.nextVisit) {
+    const late = s.nextVisit < todayIso();
+    next = { key: "r", cls: late ? "cs-recall late" : "cs-recall", label: late ? "Richiamo scaduto" : "Richiamo", value: short(s.nextVisit) };
   }
-  if (s.nextVisit) {
-    const late = s.nextVisit < today;
-    items.push({ key: "r", cls: late ? "cs-recall late" : "cs-recall", text: `${late ? "Richiamo scaduto" : "Richiamo"} ${short(s.nextVisit)}` });
+  const allergies: Item | null = record && s.allergies ? { key: "a", cls: "cs-allergy", label: "Allergie", value: s.allergies } : null;
+  const items = (record ? [allergies, next, last, visits, treat] : [visits, treat, last, next]).filter((i) => i !== null);
+
+  if (record) {
+    return (
+      <dl className="record-summary">
+        {items.map((i) => (
+          <div key={i.key} className={`cs-item ${i.cls}`}>
+            <dt>{i.label}</dt>
+            <dd>{i.value}</dd>
+          </div>
+        ))}
+      </dl>
+    );
   }
-  if (items.length === 0) return null;
   return (
     <span className="clinical-summary">
-      {items.map((i) => (
-        <span key={i.key} className={`cs-item ${i.cls}`} title={i.title}>
-          {i.text}
-        </span>
-      ))}
+      {items.map((i) => {
+        const text = i.short ?? `${i.label}${i.key === "t" ? ":" : ""} ${i.value}`;
+        return (
+          <span key={i.key} className={`cs-item ${i.cls}`} title={text}>
+            {text}
+          </span>
+        );
+      })}
     </span>
   );
 }

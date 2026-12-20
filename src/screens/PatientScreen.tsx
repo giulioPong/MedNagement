@@ -1,18 +1,21 @@
 import { useEffect, useState } from "react";
 import { pickFiles } from "../api/dialogs";
+import { formatDay, formatTime } from "../agenda";
 import { AnamnesisPanel } from "../components/Anamnesis";
 import { ClinicalDiary } from "../components/ClinicalDiary";
 import { Odontogram } from "../components/Odontogram";
 import { FormSheet, PatientSheet, PrintArea } from "../components/Print";
 import { PrivacyPanel } from "../components/PrivacyPanel";
 import type { DocumentInfo, Patient, PatientTab, UploadReport } from "../api/types";
+import { AppointmentDialog, newDraft } from "../components/AppointmentDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { DocumentViewer } from "../components/DocumentViewer";
 import { UploadDialog } from "../components/UploadDialog";
 import { useFileDrop } from "../components/useFileDrop";
 import { ClinicalSummaryLine, toTreatOf } from "../components/ClinicalSummaryLine";
+import { todayIso } from "../dates";
 import { formatAge } from "../format";
-import { savedPatientTab, savePatientTab, useStudioName } from "../preferences";
+import { savedPatientTab, savePatientTab, useAgendaOn, useStudioName } from "../preferences";
 import { PrintMenu } from "../components/PrintMenu";
 import { confirmDiscard, hasUnsavedChanges } from "../unsaved";
 import { usePhone, usePhoneArrivals } from "../session/PhoneContext";
@@ -41,10 +44,12 @@ export function PatientScreen(props: {
   onEdit: (p: Patient) => void;
 }) {
   const studio = useStudioName();
+  const agendaOn = useAgendaOn();
   const p = usePatientActions(props.id, { studio, onDeleted: props.onBack });
   const { patient, docs, feedback, setFeedback, isPending } = p;
   const [filter, setFilter] = useState<DocFilter>("Tutti");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [appointment, setAppointment] = useState(false);
   /** Documenti aperti nel visualizzatore, per id: i dati arrivano sempre da `docs` aggiornati. */
   const [viewer, setViewer] = useState<{ ids: string[]; index: number } | null>(null);
   const [tab, setTab] = useState<PatientTab>(savedPatientTab);
@@ -60,7 +65,7 @@ export function PatientScreen(props: {
       setDiaryVersion((n) => n + 1);
     },
   );
-  const overlayOpen = confirmDelete || viewer !== null || pendingPaths !== null || phoneOpen || p.saveDialog !== null;
+  const overlayOpen = confirmDelete || appointment || viewer !== null || pendingPaths !== null || phoneOpen || p.saveDialog !== null;
   const { hovering } = useFileDrop(patient !== null && !patient.inTrash && !overlayOpen, setPendingPaths);
   const viewerDocs = viewer ? viewer.ids.map((id) => docs.find((d) => d.id === id)).filter((d): d is DocumentInfo => !!d) : [];
   const openViewer = (list: DocumentInfo[], index: number) => setViewer({ ids: list.map((d) => d.id), index });
@@ -158,6 +163,11 @@ export function PatientScreen(props: {
         </div>
         {!patient.inTrash && (
           <div className="patient-actions">
+            {agendaOn && (
+              <button type="button" className="button" onClick={() => setAppointment(true)}>
+                Fissa appuntamento
+              </button>
+            )}
             <button type="button" className="button" onClick={() => props.onEdit(patient)}>
               Modifica dati
             </button>
@@ -314,6 +324,18 @@ export function PatientScreen(props: {
                   await p.saveDocumentTeeth(d, teeth);
                 }
           }
+        />
+      )}
+
+      {appointment && (
+        <AppointmentDialog
+          initial={newDraft(todayIso(), 9 * 60, { patient: { id: patient.id, name: `${patient.lastName} ${patient.firstName}` } })}
+          onSaved={(a) => {
+            setAppointment(false);
+            setFeedback({ tone: "info", text: `Appuntamento fissato: ${formatDay(a.day)}, ore ${formatTime(a.startMin)}.` });
+            void p.reloadPatient(); // riassunto: appuntamento al posto del richiamo
+          }}
+          onClose={() => setAppointment(false)}
         />
       )}
 

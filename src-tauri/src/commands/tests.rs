@@ -1219,6 +1219,8 @@ fn preferenze_validate_e_applicate_subito() {
         lock_on_session_events: false,
         animations: false,
         auto_hide_bar: false,
+        agenda: false,
+        opening_hours: OpeningHours { open: 8 * 60, close: 13 * 60, break_start: None, break_end: None },
     };
     assert_eq!(code(c.set_preferences(p.clone())), ErrorCode::Locked);
     c.setup_vault(PW).unwrap();
@@ -1228,6 +1230,15 @@ fn preferenze_validate_e_applicate_subito() {
     // solo le scelte offerte
     let bad = Preferences { idle_timeout_minutes: 7, ..Preferences::default() };
     assert_eq!(code(c.set_preferences(bad)), ErrorCode::InvalidInput);
+    // orario dello studio: chiusura dopo l'apertura, pausa in mezzo e completa
+    let hours = |open, close, break_start, break_end| OpeningHours { open, close, break_start, break_end };
+    for bad in [hours(600, 600, None, None), hours(540, 1500, None, None), hours(540, 1140, Some(780), None), hours(540, 1140, Some(1100), Some(1200))] {
+        let p = Preferences { opening_hours: bad, ..Preferences::default() };
+        assert_eq!(code(c.set_preferences(p)), ErrorCode::InvalidInput, "{bad:?}");
+    }
+    fs::write(dir.join(PREFERENCES_FILE), r#"{"theme": "dark", "openingHours": {"open": 900, "close": 100, "breakStart": null, "breakEnd": null}}"#).unwrap();
+    assert_eq!(c.get_preferences().opening_hours, OpeningHours::default());
+    assert_eq!(c.get_preferences().theme, Theme::Dark, "un orario sbagliato non azzera il resto");
     // un file modificato a mano non disattiva il blocco
     fs::write(dir.join(PREFERENCES_FILE), r#"{"idleTimeoutMinutes": 100000, "fontScale": "large"}"#).unwrap();
     assert_eq!(c.get_preferences().idle_timeout_minutes, 30);
@@ -1270,7 +1281,7 @@ fn stato_di_backup_registro_e_sistema() {
     assert!(again.checked_at_ms >= a.checked_at_ms);
 
     let info = c.system_info().unwrap();
-    assert_eq!(info.schema_version, 12);
+    assert_eq!(info.schema_version, 13);
     assert_eq!(info.app_version, env!("CARGO_PKG_VERSION"));
     fs::remove_dir_all(dir).ok();
 }
@@ -2530,6 +2541,43 @@ fn telefono_scrive_nota_dati_e_anamnesi() {
     let st = c.phone_status();
     assert_eq!((st.updates, st.received), (3, 0));
     assert_eq!(events.lock().unwrap().iter().map(|s| s.updates).max(), Some(3));
+    c.lock().unwrap();
+}
+
+#[test]
+fn appuntamento_dal_telefono() {
+    let (_dir, c) = core();
+    let c = Arc::new(c.with_phone_ip(std::net::Ipv4Addr::LOCALHOST));
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let book = |label, start_min| {
+        c.add_appointment(&crate::db::AppointmentFields { patient_id: None, label, day: "2099-03-02", start_min, duration_min: 30, reason: "" }).unwrap().id
+    };
+    book("Bianchi Anna", 540);
+    c.set_appointment_status(&book("Verdi", 600), "annullato").unwrap();
+    let mut phone = PhoneClient::pair(&c.phone_start(|_| {}, || {}).unwrap(), &pid);
+    c.phone_patient(Some(&pid)).unwrap();
+
+    // gli orari occupati, senza nomi; l'annullato ha liberato il suo
+    let day = r#"{"op":"day","day":"2099-03-02"}"#;
+    assert_eq!(phone.record(day), (200, r#"{"busy":[[540,570]]}"#.to_string()));
+    assert_eq!(phone.record(r#"{"op":"day","day":"2099-02-30"}"#).0, 422);
+
+    let add = r#"{"op":"appointment","day":"2099-03-02","startMin":630,"durationMin":45,"reason":"Igiene"}"#;
+    assert_eq!(phone.record(add).0, 200);
+    let a = c.list_appointments("2099-03-02").unwrap().pop().unwrap();
+    assert_eq!((a.patient_id.as_deref(), a.start_min, a.duration_min, a.reason.as_str()), (Some(pid.as_str()), 630, 45, "Igiene"));
+    assert_eq!(audit_details(&c, "UPDATE_PATIENT"), ["appointment_added=1;from_phone=1"]);
+    assert_eq!(c.phone_status().updates, 1, "il PC ricarica la scheda");
+    assert_eq!(phone.record(&add.replace("45", "2")).0, 422, "durata non valida");
+
+    // agenda disattivata: dal telefono né si legge né si scrive, e quello che c'era resta
+    c.set_preferences(Preferences { agenda: false, ..c.get_preferences() }).unwrap();
+    for req in [day, add] {
+        let (status, msg) = phone.record(req);
+        assert!(status == 422 && msg.contains("disattivata"), "{msg}");
+    }
+    assert_eq!(c.list_appointments("2099-03-02").unwrap().len(), 3);
     c.lock().unwrap();
 }
 

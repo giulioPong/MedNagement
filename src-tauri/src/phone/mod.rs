@@ -23,7 +23,7 @@
 //!    all'archivio (`Hooks::save`), che lo cifra come ogni altro documento. Niente file
 //!    temporanei in chiaro.
 //! 6. Dalla stessa pagina si scrivono una nota di seduta nel diario, i dati del paziente
-//!    (nome e recapiti) e l'anamnesi (`Server::record`): richiesta e risposta sono cifrate con
+//!    (nome e recapiti), l'anamnesi e un appuntamento (`Server::record`): richiesta e risposta sono cifrate con
 //!    la stessa chiave, perché la risposta contiene i dati attuali da correggere.
 //! 7. Dal telefono si può anche chiudere il collegamento, e volendo bloccare l'archivio
 //!    (`Server::finish`): stesso accesso, stessa chiave.
@@ -241,6 +241,8 @@ struct Follow {
     current: Option<Target>,
     /// Schede aperte sul PC durante il collegamento: le sole in cui il telefono può scrivere.
     opened: HashSet<String>,
+    /// L'agenda è in uso (preferenza): il telefono mostra la sezione "Agenda".
+    agenda: bool,
 }
 
 struct Running {
@@ -348,6 +350,11 @@ impl PhoneBridge {
             f.opened.insert(t.id.clone());
         }
         f.current = target;
+    }
+
+    /// L'agenda è stata attivata o disattivata nelle Impostazioni.
+    pub fn set_agenda(&self, on: bool) {
+        guard(&self.follow).agenda = on;
     }
 
     /// Nome cambiato per la scheda aperta (corretto dal telefono stesso).
@@ -623,7 +630,7 @@ impl Server {
         Ok(plain)
     }
 
-    /// Quale scheda è aperta sul PC: `{"patient": {"id", "name"} | null}`, cifrata. La pagina lo
+    /// Quale scheda è aperta sul PC: `{"patient": {"id", "name"} | null, "agenda": bool}`, cifrata. La pagina lo
     /// chiede ogni pochi secondi; non conta come attività.
     fn follow(&mut self, stream: &mut TcpStream, head: &mut http::Head, deadline: Instant) -> Outcome {
         if let Err(outcome) = self.open_sealed(stream, head, deadline, NONCE_LEN + TAG_LEN + 1) {
@@ -631,7 +638,7 @@ impl Server {
         }
         let json = {
             let f = guard(&self.follow);
-            Zeroizing::new(serde_json::json!({ "patient": f.current }).to_string().into_bytes())
+            Zeroizing::new(serde_json::json!({ "patient": f.current, "agenda": f.agenda }).to_string().into_bytes())
         };
         let _ = http::respond(stream, 200, "application/octet-stream", &[], &seal(&self.secrets.key, &json));
         Outcome::Ok

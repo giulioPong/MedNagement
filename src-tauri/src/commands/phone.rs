@@ -1,6 +1,6 @@
 //! "Collega telefono": avvio e chiusura del collegamento (`crate::phone`), scheda aperta sul
 //! computer che il telefono segue (`phone_patient`), salvataggio di quello che arriva (file con il nome scelto sul telefono,
-//! note di seduta, dati del paziente e anamnesi) e blocco dell'archivio chiesto dal telefono.
+//! note di seduta, dati del paziente, anamnesi e appuntamenti) e blocco dell'archivio chiesto dal telefono.
 //! Nel registro degli accessi tutto quello che arriva dal telefono porta `from_phone=1`.
 //!
 //! Quello che si salva dal telefono conta come attività e rinvia il blocco, come usare il
@@ -8,7 +8,7 @@
 //! il collegamento.
 
 use super::*;
-use crate::db::GuardianFields;
+use crate::db::{AppointmentFields, GuardianFields};
 use serde::Deserialize;
 use crate::phone::{End, Hooks, Kind, Limits, RecordReply, Received, SaveError, Snapshot, Target};
 use std::sync::{Arc, Weak};
@@ -154,6 +154,18 @@ enum PhoneRequest {
     Contacts { last_name: String, first_name: String, phone: String, email: String, address: String },
     #[serde(rename_all = "camelCase")]
     Anamnesis { allergies: String, conditions: String, medications: String, clinical_notes: String },
+    /// Orari già occupati di un giorno, per scegliere quando fissare. La risposta è `PhoneDay`.
+    Day { day: String },
+    /// Appuntamento per questo paziente.
+    #[serde(rename_all = "camelCase")]
+    Appointment { day: String, start_min: u16, duration_min: u16, reason: String },
+}
+
+/// Un giorno dell'agenda come lo vede il telefono: solo gli orari, mai di chi sono.
+#[derive(Debug, Serialize)]
+struct PhoneDay {
+    /// Inizio e fine in minuti dalla mezzanotte, in ordine. Annullati e assenti non occupano.
+    busy: Vec<(u16, u16)>,
 }
 
 /// Quello che il telefono mostra e corregge: risposta a ogni richiesta per la scheda.
@@ -238,6 +250,7 @@ impl AppCore {
             alive: Box::new(move || Weak::upgrade(&w_alive).is_some_and(|c| c.still_current(epoch))),
             on_change: Box::new(move |s| on_change(PhoneStatus::from_snapshot(Some(s)))),
         };
+        self.phone.set_agenda(self.get_preferences().agenda);
         let link = self
             .phone
             .start(ip, Limits::default(), hooks)
@@ -306,8 +319,21 @@ impl AppCore {
         let patient_id = patient_id.as_str();
         self.phone_may_use(patient_id)?;
         let keys = self.keystore.keys_quiet().map_err(|_| SaveError::Locked)?;
+        if matches!(req, PhoneRequest::Day { .. } | PhoneRequest::Appointment { .. }) && !self.get_preferences().agenda {
+            return Err(SaveError::Invalid("L'agenda è disattivata nelle Impostazioni del computer.".into()));
+        }
         let mut db = self.heavy_db(&keys).map_err(|_| SaveError::Failed)?;
         db.mark_audit("from_phone=1");
+        if let PhoneRequest::Day { day } = &req {
+            let list = db.list_appointments(day).map_err(phone_db_error)?;
+            let busy = list
+                .iter()
+                .filter(|a| matches!(a.status.as_str(), "fissato" | "completato"))
+                .map(|a| (a.start_min, a.start_min + a.duration_min))
+                .collect();
+            let json = serde_json::to_vec(&PhoneDay { busy }).map_err(|_| SaveError::Failed)?;
+            return Ok(RecordReply { json: Zeroizing::new(json), changed: None });
+        }
         let changed = match &req {
             // il telefono mostra dati e anamnesi: conta come apertura della scheda
             PhoneRequest::Read {} => {
@@ -365,6 +391,20 @@ impl AppCore {
                 let after = db.save_anamnesis(patient_id, &f).map_err(phone_db_error)?;
                 after != before
             }
+            PhoneRequest::Appointment { day, start_min, duration_min, reason } => {
+                let f = AppointmentFields {
+                    patient_id: Some(patient_id),
+                    label: "",
+                    day,
+                    start_min: *start_min,
+                    duration_min: *duration_min,
+                    reason,
+                };
+                Self::check_appointment(&f).map_err(|e| phone_message(&e.message))?;
+                db.add_appointment(&f).map_err(phone_db_error)?;
+                true
+            }
+            PhoneRequest::Day { .. } => false, // già risposto sopra
         };
         let card = Self::phone_card(&db, patient_id).map_err(phone_db_error)?;
         let json = Zeroizing::new(serde_json::to_vec(&card).map_err(|_| SaveError::Failed)?);

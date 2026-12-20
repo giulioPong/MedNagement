@@ -5,6 +5,8 @@ import { NO_FILTERS } from "../filters";
 import { call } from "./client";
 import type {
   AnamnesisInput,
+  AppointmentInput,
+  AppointmentStatus,
   CategoryTag,
   GuardianInput,
   Patient,
@@ -46,6 +48,13 @@ export const api = {
   updateNote: (noteId: string, note: NoteInput) => call("update_note", { noteId, note }),
   /** Richiami in scadenza o scaduti da poco, per la pagina iniziale. */
   listRecalls: () => call("list_recalls"),
+  /** Agenda di un giorno (`AAAA-MM-GG`), in ordine di orario. */
+  listAppointments: (day: string) => call("list_appointments", { day }),
+  addAppointment: (appointment: AppointmentInput) => call("add_appointment", { appointment }),
+  updateAppointment: (id: string, appointment: AppointmentInput) => call("update_appointment", { id, appointment }),
+  setAppointmentStatus: (id: string, status: AppointmentStatus) => call("set_appointment_status", { id, status }),
+  /** Eliminazione definitiva: non passa dal cestino. */
+  deleteAppointment: (id: string) => call("delete_appointment", { id }),
   /** Statistiche dell'archivio: totali, spazio e serie mensili (solo conteggi). */
   getStats: () => call("get_stats"),
   saveAnamnesis: (patientId: string, anamnesis: AnamnesisInput) => call("save_anamnesis", { patientId, anamnesis }),

@@ -31,6 +31,11 @@ try {
 
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1140, height: 960 }, deviceScaleFactor: 1.5, locale: "it-IT" });
+  // un mercoledì a metà mattina: l'agenda non mostra una domenica o una giornata già finita
+  const when = new Date();
+  when.setDate(when.getDate() - ((when.getDay() + 4) % 7));
+  when.setHours(11, 5, 0, 0);
+  await page.clock.setFixedTime(when);
   page.on("dialog", (d) => d.dismiss());
   const shot = async (name, { height, jpeg } = {}) => {
     await page.waitForTimeout(400);
@@ -77,7 +82,7 @@ try {
   await page.keyboard.press("Enter");
   await page.getByRole("tab", { name: "Panoramica" }).waitFor();
   await shot("scheda");
-  await shot("menu", { height: 70.5 }); // solo la barra in alto: le tre voci di menu
+  await shot("menu", { height: 70.5 }); // solo la barra in alto: le voci di menu
 
   await page.getByRole("tab", { name: "Odontogramma" }).click();
   await shot("odontogramma");
@@ -95,6 +100,10 @@ try {
   await shot("anteprima", { jpeg: true });
 
   await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Agenda", exact: true }).click();
+  await page.getByRole("region", { name: "Pomeriggio" }).waitFor();
+  await shot("agenda");
+
   await page.getByRole("button", { name: "Collega telefono" }).click();
   await page.getByRole("heading", { name: "Collega telefono" }).waitFor();
   await shot("telefono");

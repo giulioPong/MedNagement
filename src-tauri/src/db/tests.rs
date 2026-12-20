@@ -1896,3 +1896,150 @@ fn filtri_denti_privacy_recapiti_documenti_e_ricerca() {
         assert!(matches!(d.filter_patients("", &bad, PatientSort::Name, 10, 0), Err(DbError::InvalidInput(_))), "{bad:?}");
     }
 }
+
+// ── Agenda ──
+
+fn appt<'a>(patient: &'a str, day: &'a str, start_min: u16) -> AppointmentFields<'a> {
+    AppointmentFields { patient_id: Some(patient), day, start_min, duration_min: 30, reason: "Controllo", ..Default::default() }
+}
+
+#[test]
+fn agenda_del_giorno_con_e_senza_scheda() {
+    let d = db();
+    let p = d
+        .create_patient(&PatientFields { phone: Some("333 1234567"), ..PatientFields::new("Mario", "Rossi", "1980-05-12", None) })
+        .unwrap();
+    d.save_anamnesis(&p, &AnamnesisFields { allergies: "Lattice", conditions: "", medications: "", clinical_notes: "" }).unwrap();
+    let today = day(&d, 0);
+    let a = d.add_appointment(&appt(&p, &today, 600)).unwrap();
+    assert_eq!((a.name.as_str(), a.phone.as_deref(), a.allergies.as_deref(), a.status.as_str()), ("Rossi Mario", Some("333 1234567"), Some("Lattice"), "fissato"));
+    let free = AppointmentFields { label: " Mario, tel 333 ", day: &today, start_min: 540, duration_min: 60, ..Default::default() };
+    let b = d.add_appointment(&free).unwrap();
+    assert_eq!((b.name.as_str(), b.patient_id.clone()), ("Mario, tel 333", None));
+    d.add_appointment(&appt(&p, &day(&d, 1), 600)).unwrap();
+    // in ordine di orario, solo quel giorno; le sovrapposizioni sono permesse
+    d.add_appointment(&appt(&p, &today, 610)).unwrap();
+    let starts = |d: &Db| d.list_appointments(&today).unwrap().iter().map(|a| a.start_min).collect::<Vec<_>>();
+    assert_eq!(starts(&d), [540, 600, 610]);
+    assert_eq!(d.patient_appointments(&p).unwrap().len(), 3);
+
+    // con la scheda nel cestino spariscono dall'agenda e non si toccano; tornano con lei
+    d.soft_delete_patient(&p).unwrap();
+    assert_eq!(starts(&d), [540]);
+    assert!(matches!(d.set_appointment_status(&a.id, "annullato"), Err(DbError::PatientInTrash)));
+    assert!(matches!(d.delete_appointment(&a.id), Err(DbError::PatientInTrash)));
+    d.restore_patient(&p).unwrap();
+    assert_eq!(starts(&d), [540, 600, 610]);
+
+    // senza scheda: si elimina davvero
+    d.delete_appointment(&b.id).unwrap();
+    let left: i64 = d.conn.query_row("SELECT count(*) FROM appointments WHERE label <> ''", [], |r| r.get(0)).unwrap();
+    assert_eq!(left, 0);
+    assert!(matches!(d.delete_appointment(&b.id), Err(DbError::NotFound)));
+}
+
+#[test]
+fn agenda_controlli() {
+    let d = db();
+    let p = patient(&d, "Mario", "Rossi", "1980-05-12");
+    let today = day(&d, 0);
+    let ok = appt(&p, &today, 600);
+    for bad in [
+        AppointmentFields { label: "anche un nome", ..ok },
+        AppointmentFields { patient_id: None, label: "  ", ..ok },
+        AppointmentFields { day: "2026-02-30", ..ok },
+        AppointmentFields { day: "", ..ok },
+        AppointmentFields { duration_min: 0, ..ok },
+        AppointmentFields { duration_min: u16::MAX, ..ok },
+        AppointmentFields { start_min: 1440, ..ok },
+        AppointmentFields { start_min: u16::MAX, ..ok },
+        AppointmentFields { start_min: 1420, ..ok }, // finirebbe il giorno dopo
+    ] {
+        assert!(matches!(d.add_appointment(&bad), Err(DbError::InvalidInput(_))), "{bad:?}");
+    }
+    assert!(matches!(d.add_appointment(&appt(&new_uuid(), &today, 600)), Err(DbError::NotFound)));
+    // domani non può essere già completato o assente, nemmeno spostandolo
+    let tomorrow = day(&d, 1);
+    let a = d.add_appointment(&appt(&p, &tomorrow, 600)).unwrap();
+    for s in ["completato", "assente", "boh"] {
+        assert!(matches!(d.set_appointment_status(&a.id, s), Err(DbError::InvalidInput(_))), "{s}");
+    }
+    d.update_appointment(&a.id, &ok).unwrap();
+    d.set_appointment_status(&a.id, "completato").unwrap();
+    assert!(matches!(d.update_appointment(&a.id, &appt(&p, &tomorrow, 600)), Err(DbError::InvalidInput(_))));
+}
+
+#[test]
+fn agenda_nel_registro_senza_nomi() {
+    let d = db();
+    let p = patient(&d, "Mario", "Rossi", "1980-05-12");
+    let q = patient(&d, "Anna", "Verdi", "1980-05-12");
+    let today = day(&d, 0);
+    let rows = |d: &Db| d.conn.query_row("SELECT count(*) FROM audit_log", [], |r| r.get::<_, i64>(0)).unwrap();
+    let before = rows(&d);
+    let a = d.add_appointment(&AppointmentFields { patient_id: None, label: "Mario, tel 333", ..appt("", &today, 600) }).unwrap();
+    assert_eq!(rows(&d), before, "senza scheda non c'è un paziente a cui riferirlo");
+    // la scheda è stata creata dopo: si collega, poi si corregge il paziente
+    d.update_appointment(&a.id, &appt(&p, &today, 600)).unwrap();
+    d.update_appointment(&a.id, &appt(&q, &today, 615)).unwrap();
+    d.set_appointment_status(&a.id, "annullato").unwrap();
+    d.set_appointment_status(&a.id, "annullato").unwrap(); // già così: nessuna riga
+    d.delete_appointment(&a.id).unwrap();
+    d.add_appointment(&appt(&q, &today, 600)).unwrap();
+    assert_eq!(audit_details(&d, &p)[1..], ["appointment_updated=1", "appointment_updated=1"]);
+    assert_eq!(
+        audit_details(&d, &q)[1..],
+        ["appointment_updated=1", "appointment_updated=1", "appointment_deleted=1", "appointment_added=1"]
+    );
+    assert!(d.verify_audit_chain(None).is_ok());
+}
+
+#[test]
+fn appuntamento_e_richiami() {
+    let d = db();
+    let p = patient(&d, "Mario", "Rossi", "1980-05-12");
+    let (seen, due) = (day(&d, -200), day(&d, -10));
+    d.add_note(&p, &NoteFields { next_visit_date: Some(&due), ..visit(&seen, "Igiene", "") }).unwrap();
+    let in_queue = |d: &Db| {
+        let n = d.list_recalls().unwrap().len();
+        let filtered = d.filter_patients("", &PatientFilters { recall: Some(super::filters::RecallFilter::Overdue), ..Default::default() }, PatientSort::Name, 10, 0);
+        assert_eq!(filtered.unwrap().1 as usize, n, "il filtro segue la stessa regola");
+        assert_eq!(d.stats().unwrap().pending_recalls as usize, n);
+        assert_eq!(d.clinical_summary(&p).unwrap().next_visit.is_some(), n == 1);
+        n == 1
+    };
+    assert!(in_queue(&d));
+    let next = day(&d, 5);
+    let a = d.add_appointment(&appt(&p, &next, 600)).unwrap();
+    assert!(!in_queue(&d), "ha un appuntamento");
+    assert_eq!(d.clinical_summary(&p).unwrap().next_appointment, Some((next, 600)));
+    d.set_appointment_status(&a.id, "annullato").unwrap();
+    assert!(in_queue(&d), "annullato: torna");
+    assert_eq!(d.clinical_summary(&p).unwrap().next_appointment, None);
+    // oggi: vale finché è fissato, poi conta l'esito
+    d.update_appointment(&a.id, &appt(&p, &day(&d, 0), 600)).unwrap();
+    d.set_appointment_status(&a.id, "fissato").unwrap();
+    assert!(!in_queue(&d));
+    d.set_appointment_status(&a.id, "assente").unwrap();
+    assert!(in_queue(&d), "non si è presentato: torna");
+    d.set_appointment_status(&a.id, "completato").unwrap();
+    assert!(!in_queue(&d), "è venuto, anche senza visita nel diario");
+    // ieri, rimasto fissato: nessuno ha detto com'è andata, torna da richiamare
+    d.set_appointment_status(&a.id, "fissato").unwrap();
+    d.update_appointment(&a.id, &appt(&p, &day(&d, -1), 600)).unwrap();
+    assert!(in_queue(&d));
+    // completato mesi prima della data del richiamo: non c'entra
+    d.update_appointment(&a.id, &appt(&p, &day(&d, -100), 600)).unwrap();
+    d.set_appointment_status(&a.id, "completato").unwrap();
+    assert!(in_queue(&d));
+}
+
+#[test]
+fn purge_del_paziente_toglie_gli_appuntamenti() {
+    let d = db();
+    let p = patient(&d, "Mario", "Rossi", "1980-05-12");
+    d.add_appointment(&appt(&p, &day(&d, 3), 600)).unwrap();
+    d.conn.execute("DELETE FROM patients WHERE id = ?1", params![p]).unwrap();
+    let n: i64 = d.conn.query_row("SELECT count(*) FROM appointments", [], |r| r.get(0)).unwrap();
+    assert_eq!(n, 0);
+}

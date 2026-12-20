@@ -14,6 +14,9 @@ import type {
   ArchiveExport,
   AuditExportResult,
   AuditStatus,
+  Appointment,
+  AppointmentInput,
+  AppointmentStatus,
   BackupConfig,
   BackupStatus,
   CategoryTag,
@@ -88,6 +91,11 @@ export interface CommandMap {
   update_note: Cmd<{ noteId: string; note: NoteInput }, PatientNote>;
   delete_note: Cmd<{ noteId: string }, void>;
   list_recalls: Cmd<NoArgs, Recall[]>;
+  list_appointments: Cmd<{ day: string }, Appointment[]>;
+  add_appointment: Cmd<{ appointment: AppointmentInput }, Appointment>;
+  update_appointment: Cmd<{ id: string; appointment: AppointmentInput }, Appointment>;
+  set_appointment_status: Cmd<{ id: string; status: AppointmentStatus }, Appointment>;
+  delete_appointment: Cmd<{ id: string }, void>;
   get_stats: Cmd<NoArgs, StatsReport>;
   save_anamnesis: Cmd<{ patientId: string; anamnesis: AnamnesisInput }, Anamnesis>;
   set_tooth: Cmd<{ patientId: string; tooth: number; conditions: ToothCondition[] }, ToothCondition[]>;
