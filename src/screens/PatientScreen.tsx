@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/commands";
 import { pickFiles } from "../api/dialogs";
-import { formatDay, formatTime } from "../agenda";
+import { addDays, firstFree, formatDay, formatTime, SEARCH_DAYS } from "../agenda";
 import { AnamnesisPanel } from "../components/Anamnesis";
 import { ClinicalDiary } from "../components/ClinicalDiary";
 import { Odontogram } from "../components/Odontogram";
 import { FormSheet, PatientSheet, PrintArea } from "../components/Print";
 import { PrivacyPanel } from "../components/PrivacyPanel";
 import type { DocumentInfo, Patient, PatientTab, TrashSettings, UploadReport } from "../api/types";
-import { AppointmentDialog, newDraft } from "../components/AppointmentDialog";
+import { AppointmentDialog, newDraft, type AppointmentDraft } from "../components/AppointmentDialog";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { DocumentViewer } from "../components/DocumentViewer";
 import { UploadDialog } from "../components/UploadDialog";
@@ -66,7 +66,29 @@ export function PatientScreen(props: {
       open = false;
     };
   }, [confirmDelete]);
-  const [appointment, setAppointment] = useState(false);
+  /** Appuntamento da fissare; "finding" mentre si cerca il primo spazio libero. */
+  const [appointment, setAppointment] = useState<AppointmentDraft | "finding" | null>(null);
+
+  /** Il dialogo parte dal primo spazio libero di oggi o dei giorni dopo, mai da un'ora passata. */
+  async function newAppointment() {
+    if (!patient || appointment !== null) return;
+    setAppointment("finding");
+    const today = todayIso();
+    const now = new Date();
+    let at: { day: string; startMin: number } | null = null;
+    let open = 9 * 60;
+    try {
+      const hours = (await api.getPreferences()).openingHours;
+      open = hours.open;
+      const days = Array.from({ length: SEARCH_DAYS }, (_, i) => addDays(today, i));
+      const lists = await Promise.all(days.map((day) => api.listAppointments(day)));
+      at = firstFree(days.map((day, i) => ({ day, list: lists[i] })), hours, today, now);
+    } catch {
+      // agenda non leggibile: si propone domani all'apertura, e l'ora si cambia nel dialogo
+    }
+    at ??= { day: addDays(today, 1), startMin: open };
+    setAppointment(newDraft(at.day, at.startMin, { patient: { id: patient.id, name: patientIdentity(patient) } }));
+  }
   /** Documenti aperti nel visualizzatore, per id: i dati arrivano sempre da `docs` aggiornati. */
   const [viewer, setViewer] = useState<{ ids: string[]; index: number } | null>(null);
   const [tab, setTab] = useState<PatientTab>(savedPatientTab);
@@ -82,7 +104,7 @@ export function PatientScreen(props: {
       setDiaryVersion((n) => n + 1);
     },
   );
-  const overlayOpen = confirmDelete || appointment || viewer !== null || pendingPaths !== null || phoneOpen || p.saveDialog !== null;
+  const overlayOpen = confirmDelete || appointment !== null || viewer !== null || pendingPaths !== null || phoneOpen || p.saveDialog !== null;
   const { hovering } = useFileDrop(patient !== null && !patient.inTrash && !overlayOpen, setPendingPaths);
   const viewerDocs = viewer ? viewer.ids.map((id) => docs.find((d) => d.id === id)).filter((d): d is DocumentInfo => !!d) : [];
   const openViewer = (list: DocumentInfo[], index: number) => setViewer({ ids: list.map((d) => d.id), index });
@@ -93,6 +115,9 @@ export function PatientScreen(props: {
       const t = e.target as HTMLElement;
       // gestito da un menu o da un editor (che chiamano preventDefault): non è per la scheda
       if (e.key !== "Escape" || e.defaultPrevented || overlayOpen || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+      // anche le finestre aperte dai pannelli (conferme del diario, dell'informativa): Esc chiude
+      // quelle, non la scheda
+      if (t.closest("dialog[open]") || document.querySelector("dialog[open]")) return;
       props.onBack();
     };
     window.addEventListener("keydown", onKey);
@@ -176,7 +201,7 @@ export function PatientScreen(props: {
         {!patient.inTrash && (
           <div className="patient-actions">
             {agendaOn && (
-              <button type="button" className="button" onClick={() => setAppointment(true)}>
+              <button type="button" className="button" onClick={() => void newAppointment()} disabled={appointment === "finding"} aria-busy={appointment === "finding"}>
                 Fissa appuntamento
               </button>
             )}
@@ -341,15 +366,15 @@ export function PatientScreen(props: {
         />
       )}
 
-      {appointment && (
+      {appointment !== null && appointment !== "finding" && (
         <AppointmentDialog
-          initial={newDraft(todayIso(), 9 * 60, { patient: { id: patient.id, name: patientIdentity(patient) } })}
+          initial={appointment}
           onSaved={(a) => {
-            setAppointment(false);
+            setAppointment(null);
             setFeedback({ tone: "info", text: `Appuntamento fissato: ${formatDay(a.day)}, ore ${formatTime(a.startMin)}.` });
             void p.reloadPatient(); // riassunto: appuntamento al posto del richiamo
           }}
-          onClose={() => setAppointment(false)}
+          onClose={() => setAppointment(null)}
         />
       )}
 

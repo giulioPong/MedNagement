@@ -53,6 +53,8 @@ export function LockScreen({ mode: initialMode }: { mode: "setup" | "unlock" }) 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [waitUntil, setWaitUntil] = useState<number | null>(null);
+  /** Secondi di attesa all'inizio del blocco: annunciati una volta sola. */
+  const [waitFor, setWaitFor] = useState(0);
   const [restoring, setRestoring] = useState(false);
   const [now, setNow] = useState(Date.now());
   const inFlight = useRef(false);
@@ -91,6 +93,7 @@ export function LockScreen({ mode: initialMode }: { mode: "setup" | "unlock" }) 
       if (err.code === "TOO_MANY_ATTEMPTS") {
         const secs = Number(err.detail) || 30;
         setWaitUntil(Date.now() + secs * 1000);
+        setWaitFor(secs);
         setNow(Date.now());
         setError(null);
       } else {
@@ -184,9 +187,16 @@ export function LockScreen({ mode: initialMode }: { mode: "setup" | "unlock" }) 
             />
           )}
 
-          <div role="alert" aria-live="assertive" className="form-message">
-            {blocked ? `Troppi tentativi. Puoi riprovare tra ${secondsLeft} secondi.` : error}
+          {/* Il lettore di schermo legge il messaggio una volta; il conto alla rovescia che scorre
+              si vede ma non si legge, altrimenti lo ripeterebbe a ogni secondo. */}
+          <div role="alert" aria-live="assertive" className={blocked ? "visually-hidden" : "form-message"}>
+            {blocked ? `Troppi tentativi. Puoi riprovare tra ${waitFor} secondi.` : error}
           </div>
+          {blocked && (
+            <div className="form-message" aria-hidden="true">
+              Troppi tentativi. Puoi riprovare tra {secondsLeft} secondi.
+            </div>
+          )}
 
           <button type="submit" className="button primary large" disabled={busy || blocked} aria-busy={busy}>
             {busy ? (

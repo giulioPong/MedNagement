@@ -126,6 +126,10 @@ test("agenda: dalla scheda all'appuntamento, fino alla pagina iniziale", async (
   await page.getByRole("button", { name: "Fissa appuntamento" }).click();
   const dialog = page.getByRole("dialog", { name: "Nuovo appuntamento" });
   await expect(dialog.getByText("De Luca Maria Grazia")).toBeVisible();
+  // il dialogo parte dal primo spazio libero (che dipende dall'ora): qui si vuole oggi alle 15:30
+  const now = new Date();
+  const day = [now.getDate(), now.getMonth() + 1].map((n) => String(n).padStart(2, "0")).join("/") + `/${now.getFullYear()}`;
+  await dialog.getByLabel("Data").fill(day);
   await dialog.getByLabel("Ora").fill("1530");
   await expect(dialog.getByText(/Si sovrappone a: 15:30 Romano/)).toBeVisible();
 

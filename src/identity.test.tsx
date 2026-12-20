@@ -62,6 +62,17 @@ describe("omonimi", () => {
     expect(await screen.findByRole("button", { name: /^Omonimo Mario · 14\/03\/1958/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: /^Omonimo Mario · 02\/09\/1958/ })).toBeTruthy();
   });
+
+  it("con più di 8 risultati ne mostra 8 e chiede di precisare", async () => {
+    const user = userEvent.setup();
+    const hits = Array.from({ length: 9 }, (_, i) => ({ id: `p${i}`, firstName: "Mario", lastName: "Omonimo", birthDate: `1958-03-${String(i + 1).padStart(2, "0")}`, summary: { allergies: null, toTreat: [], lastVisitDate: null, lastVisitReason: null, nextVisit: null, nextAppointment: null, visits: 0 } }));
+    const search = vi.spyOn(api, "searchPatients").mockImplementation(async (_q, limit = 20) => hits.slice(0, limit));
+    render(<PatientPicker id="x" chosen={null} onChoose={() => {}} />);
+    await user.type(screen.getByLabelText("Paziente"), "omonimo");
+    expect(await screen.findByText("Ci sono altri pazienti: scrivi anche il nome, o il codice fiscale.")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /^Omonimo Mario/ })).toHaveLength(8);
+    expect(search).toHaveBeenLastCalledWith("omonimo", 9);
+  });
 });
 
 describe("Invio nella ricerca", () => {

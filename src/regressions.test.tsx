@@ -86,6 +86,16 @@ describe("regressioni dello Sprint 1", () => {
     expect(screen.queryByRole("tablist", { name: "Sezioni della scheda" })).toBeNull();
   });
 
+  it("Esc in una conferma aperta da un pannello chiude la conferma, non la scheda", async () => {
+    const user = await openArchive();
+    await openPatient(user, /^Rossi Mario/);
+    await user.click(await screen.findByRole("button", { name: "Togli" }));
+    expect(screen.getByRole("dialog", { name: "Togliere l'informativa firmata?" })).toBeTruthy();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("tablist", { name: "Sezioni della scheda" })).toBeTruthy();
+  });
+
   it("senza bozze Esc torna alla ricerca senza domande", async () => {
     const user = await openArchive();
     await openPatient(user, /^Rossi Mario/);

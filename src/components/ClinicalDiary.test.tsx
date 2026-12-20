@@ -84,3 +84,36 @@ it("rilettura e salvataggio insieme: la visita appena salvata non sparisce, e du
   expect(await screen.findByText("Nuova")).toBeTruthy();
   expect(screen.getByText("Prima")).toBeTruthy();
 });
+
+it("se l'elenco non si carica lo dice, con Riprova, e non si scrive una visita che sembrerebbe l'unica", async () => {
+  vi.mocked(api.listNotes).mockRejectedValueOnce({ code: "IO", message: "Disco occupato." });
+  render(diary("p1", 0));
+  expect((await screen.findByRole("alert")).textContent).toMatch(/Il diario clinico non si è caricato: Disco occupato\./);
+  expect(screen.queryByText("Il diario clinico è vuoto.")).toBeNull();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Registra una visita" }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Riprova" }));
+  expect(await screen.findByText("Prima")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Registra una visita" }).disabled).toBe(false);
+});
+
+it("una visita aggiunta mentre l'elenco si sta ancora caricando non nasconde le altre", async () => {
+  let release!: () => void;
+  vi.mocked(api.listNotes).mockImplementationOnce(async (id) => {
+    await new Promise<void>((r) => (release = r));
+    return [...stored[id]];
+  });
+  vi.spyOn(api, "addNote").mockImplementation(async (_p, input) => {
+    const n = { ...note("9", input.body), visitDate: input.visitDate };
+    stored.p1.push(n);
+    return n;
+  });
+  render(diary("p1", 0));
+  fireEvent.click(screen.getByRole("button", { name: "Registra una visita" }));
+  write("Nuova");
+  fireEvent.click(screen.getByRole("button", { name: "Aggiungi al diario" }));
+  await screen.findByText("Nuova");
+  release();
+  expect(await screen.findByText("Prima")).toBeTruthy();
+  expect(screen.getByText("Nuova")).toBeTruthy();
+});

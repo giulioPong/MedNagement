@@ -12,6 +12,7 @@ const openDocument = vi.fn(
   (id: string) => new Promise<ArrayBuffer>((resolve, reject) => pending.set(id, { resolve, reject })),
 );
 vi.mock("../api/commands", () => ({ api: { openDocument } }));
+vi.mock("../api/dialogs", async (original) => ({ ...(await original<object>()), askDiscardChanges: async () => window.confirm("perdi?") }));
 
 const { DocumentViewer } = await import("./DocumentViewer");
 
@@ -28,8 +29,8 @@ const doc = (id: string): DocumentInfo => ({
 });
 const DOCS = [doc("a"), doc("b"), doc("c")];
 
-function Viewer({ index, onIndex }: { index: number; onIndex: (i: number) => void }) {
-  return <DocumentViewer patient={{ name: "Rossi Mario", birthDate: "1958-03-14", allergies: "Penicillina" }} docs={DOCS} index={index} onIndex={onIndex} onClose={() => {}} />;
+function Viewer({ index, onIndex, onSaveTeeth }: { index: number; onIndex: (i: number) => void; onSaveTeeth?: () => Promise<void> }) {
+  return <DocumentViewer patient={{ name: "Rossi Mario", birthDate: "1958-03-14", allergies: "Penicillina" }} docs={DOCS} index={index} onIndex={onIndex} onClose={() => {}} onSaveTeeth={onSaveTeeth} />;
 }
 
 describe("DocumentViewer", () => {
@@ -69,5 +70,43 @@ describe("DocumentViewer", () => {
     expect(screen.queryByRole("img")).toBeNull();
     await act(async () => pending.get("a")!.resolve(new ArrayBuffer(4)));
     expect(screen.getByRole("img", { name: "a.png" }).getAttribute("src")).not.toBe(first);
+  });
+
+  it("con i denti scritti e non salvati, la freccia chiede prima di cambiare documento", async () => {
+    const user = userEvent.setup();
+    const onIndex = vi.fn();
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(<Viewer index={0} onIndex={onIndex} onSaveTeeth={async () => {}} />);
+    await user.click(screen.getByRole("button", { name: "Denti del documento" }));
+    await user.type(screen.getByLabelText(/Denti a cui si riferisce/), "36");
+    screen.getByRole("button", { name: "Chiudi" }).focus();
+    await user.keyboard("{ArrowRight}");
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(onIndex).not.toHaveBeenCalled(); // "no": si resta, con i denti scritti
+    expect(screen.getByLabelText<HTMLInputElement>(/Denti a cui si riferisce/).value).toBe("36");
+    confirm.mockReturnValue(true);
+    await user.click(screen.getByRole("button", { name: "Documento successivo" }));
+    expect(onIndex).toHaveBeenCalledWith(1);
+    confirm.mockRestore();
+  });
+
+  it("con l'immagine ingrandita le frecce la spostano invece di cambiare documento", async () => {
+    const user = userEvent.setup();
+    const onIndex = vi.fn();
+    render(<Viewer index={1} onIndex={onIndex} />);
+    await act(async () => pending.get("b")!.resolve(new ArrayBuffer(4)));
+    const img = screen.getByRole("img", { name: "b.png" });
+    await user.keyboard("{ArrowRight}");
+    expect(onIndex).toHaveBeenLastCalledWith(2); // a misura della finestra: cambia documento
+    onIndex.mockClear();
+    await user.keyboard("+");
+    await user.keyboard("{ArrowRight}{ArrowDown}");
+    expect(onIndex).not.toHaveBeenCalled();
+    expect(img.style.transform).toBe("translate(-60px, -60px)");
+    await user.keyboard("{Shift>}{ArrowLeft}{/Shift}");
+    expect(img.style.transform).toBe("translate(180px, -60px)");
+    await user.keyboard("0"); // di nuovo a misura: le frecce cambiano documento
+    await user.keyboard("{ArrowLeft}");
+    expect(onIndex).toHaveBeenLastCalledWith(0);
   });
 });

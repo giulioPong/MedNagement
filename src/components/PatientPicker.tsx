@@ -3,6 +3,8 @@ import { api } from "../api/commands";
 import type { PatientHit } from "../api/types";
 import { patientIdentity } from "../format";
 
+const SHOWN = 8;
+
 /** Campo che cerca un paziente mentre si scrive; scelto uno, mostra il nome e "Cambia". */
 export function PatientPicker(props: {
   id: string;
@@ -12,6 +14,7 @@ export function PatientPicker(props: {
 }) {
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<PatientHit[] | null>(null); // null: niente da mostrare
+  const [more, setMore] = useState(false);
   const picking = props.chosen === null;
 
   useEffect(() => {
@@ -19,8 +22,12 @@ export function PatientPicker(props: {
     if (!picking || query.trim().length < 2) return;
     let current = true;
     const t = setTimeout(() => {
-      api.searchPatients(query, 8).then(
-        (h) => current && setHits(h),
+      api.searchPatients(query, SHOWN + 1).then(
+        (h) => {
+          if (!current) return;
+          setHits(h.slice(0, SHOWN));
+          setMore(h.length > SHOWN);
+        },
         () => current && setHits([]),
       );
     }, 200);
@@ -62,6 +69,9 @@ export function PatientPicker(props: {
                 </li>
               ))}
             </ul>
+          )}
+          {hits !== null && hits.length > 0 && more && (
+            <p className="hint">Ci sono altri pazienti: scrivi anche il nome, o il codice fiscale.</p>
           )}
         </>
       )}

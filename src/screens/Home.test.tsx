@@ -4,7 +4,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import { api } from "../api/commands";
 import { NO_FILTERS, filterTags } from "../filters";
 import { Home } from "./Home";
@@ -100,5 +100,45 @@ describe("Filtri dei pazienti", () => {
     expect(label({ ageMin: 0 })).toEqual(["Età da 0"]);
     expect(label({ documentMissing: true })).toEqual([]);
     expect(label({ documentMissing: true, documentCategory: "Panoramica" })).toEqual(["Senza documenti: Panoramica"]);
+  });
+});
+
+describe("Risultati della ricerca", () => {
+  const hit = (i: number) => ({ id: `h${i}`, firstName: "Mario", lastName: `Bianchi${String(i).padStart(2, "0")}`, birthDate: "1970-01-01", summary: { allergies: null, toTreat: [], lastVisitDate: null, lastVisitReason: null, nextVisit: null, nextAppointment: null, visits: 0 } });
+
+  it("oltre i 20 mostrati lo dice e chiede di precisare, e il conteggio si annuncia", async () => {
+    const search = vi.spyOn(api, "searchPatients").mockImplementation(async (_q, limit = 20) => Array.from({ length: Math.min(limit, 30) }, (_, i) => hit(i)));
+    const user = userEvent.setup();
+    render(<App />);
+    const status = await screen.findByRole("status");
+    await waitFor(() => expect(status.textContent).toBe("5 pazienti"));
+    await user.type(screen.getByRole("combobox", { name: "Cerca un paziente" }), "bianchi");
+    await screen.findByRole("heading", { name: "Più di 20 pazienti trovati" });
+    expect(names()).toHaveLength(20);
+    expect(screen.getByText(/Ci sono altri pazienti che corrispondono/)).toBeTruthy();
+    expect(screen.getByRole("status")).toBe(status); // la stessa regione, solo il testo cambia
+    expect(status.textContent).toBe("Più di 20 pazienti trovati");
+    expect(search).toHaveBeenLastCalledWith("bianchi", 21);
+
+    search.mockImplementation(async () => [hit(1), hit(2)]);
+    await user.type(screen.getByRole("combobox", { name: "Cerca un paziente" }), " 01");
+    await waitFor(() => expect(status.textContent).toBe("2 pazienti trovati"));
+    expect(screen.queryByText(/Ci sono altri pazienti/)).toBeNull();
+    search.mockImplementation(async () => []);
+    await user.type(screen.getByRole("combobox", { name: "Cerca un paziente" }), "x");
+    await waitFor(() => expect(status.textContent).toBe("Nessun paziente trovato per “bianchi 01x”."));
+    search.mockRestore();
+  });
+
+  it("prima dei primi risultati non dice \"0 pazienti trovati\"", async () => {
+    const search = vi.spyOn(api, "searchPatients").mockImplementation(() => new Promise(() => {}));
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByRole("heading", { name: "5 pazienti" });
+    await user.type(screen.getByRole("combobox", { name: "Cerca un paziente" }), "rossi");
+    await waitFor(() => expect(search).toHaveBeenCalled());
+    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("Pazienti trovati");
+    expect(screen.getByRole("status").textContent).toBe("");
+    search.mockRestore();
   });
 });

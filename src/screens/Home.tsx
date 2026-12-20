@@ -11,6 +11,8 @@ import { formatBirth, formatDate } from "../format";
 
 const SEARCH_DELAY_MS = 150;
 const PAGE = 50;
+/** Risultati della ricerca mostrati; se ce ne sono altri si chiede di precisarla. */
+const SEARCH_SHOWN = 20;
 const SORT_KEY = "mednagement.patientSort";
 
 const SORTS: { id: PatientSort; label: string }[] = [
@@ -85,6 +87,8 @@ export function Home(props: {
   /** Elenco a pagine (tutti, o filtrati); altrimenti i risultati della sola ricerca. */
   const listing = query.trim() === "" || tags.length > 0;
   const [results, setResults] = useState<PatientHit[]>([]);
+  /** La ricerca ha trovato più di quelli mostrati. */
+  const [moreHits, setMoreHits] = useState(false);
   const [list, setList] = useState<PatientListItem[]>([]);
   const [total, setTotal] = useState(0);
   /** Primo elenco arrivato: prima non si sa ancora se l'archivio è vuoto. */
@@ -148,15 +152,17 @@ export function Home(props: {
     const q = query.trim();
     if (q === "" || listing) {
       setResults([]);
+      setMoreHits(false);
       setSearched("");
       return;
     }
     let current = true;
     const t = setTimeout(async () => {
       try {
-        const hits = await api.searchPatients(q, 20);
+        const hits = await api.searchPatients(q, SEARCH_SHOWN + 1); // uno in più: ce ne sono altri?
         if (!current) return;
-        setResults(hits);
+        setResults(hits.slice(0, SEARCH_SHOWN));
+        setMoreHits(hits.length > SEARCH_SHOWN);
         setActive(0);
         setSearched(q);
         setError(null);
@@ -241,6 +247,17 @@ export function Home(props: {
   // archivio vuoto: niente da filtrare né da ordinare
   const headShown = !listing || (loaded && !(browsing && total === 0));
   const showEmpty = !listing && searched !== "" && results.length === 0 && error === null;
+  // prima dei primi risultati di una ricerca non c'è ancora un numero da dire
+  const heading = !listing
+    ? searched === ""
+      ? "Pazienti trovati"
+      : moreHits
+        ? `Più di ${SEARCH_SHOWN} pazienti trovati`
+        : countText(results.length, true)
+    : countText(total, !browsing);
+  // Annuncio per chi usa un lettore di schermo: sempre nella pagina, cambia solo il testo
+  // (una regione che compare insieme al testo spesso non viene letta).
+  const announced = error !== null ? "" : showEmpty ? `Nessun paziente trovato per “${searched}”.` : !listing ? (searched !== "" ? heading : "") : loaded ? heading : "";
   return (
     <section className="home">
       <div className="home-head">
@@ -296,6 +313,10 @@ export function Home(props: {
         </div>
       )}
 
+      <p className="visually-hidden" role="status">
+        {announced}
+      </p>
+
       {query.trim() === "" && <Recalls onOpen={onOpen} />}
 
       {listing && !loaded && error === null && (
@@ -306,9 +327,7 @@ export function Home(props: {
 
       {headShown && (
         <div className="list-head">
-          <h2 id="all-patients" aria-live="polite">
-            {!listing ? "Pazienti trovati" : countText(total, !browsing)}
-          </h2>
+          <h2 id="all-patients">{heading}</h2>
           <div className="list-tools">
             {listing && (
               <label className="sort-select">
@@ -407,6 +426,11 @@ export function Home(props: {
           );
         })}
       </ul>
+      {!listing && moreHits && (
+        <p className="hint more">
+          Ci sono altri pazienti che corrispondono: aggiungi lettere del nome o del cognome, oppure cerca per codice fiscale.
+        </p>
+      )}
       {listing && list.length < total && (
         <div className="more">
           <button type="button" className="button" onClick={loadMore} disabled={loadingMore}>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, formatDuration, formatTime, formatWeek, freeFrom, freeSlots, isOpen, layoutDay, overlapsOf, parseTime, weekOf, weekSpan } from "./agenda";
+import { addDays, firstFree, formatDuration, formatTime, formatWeek, freeFrom, freeSlots, isOpen, layoutDay, overlapsOf, parseTime, weekOf, weekSpan } from "./agenda";
 import type { Appointment, AppointmentStatus } from "./api/types";
 
 const HOURS = { open: 540, close: 1140, breakStart: 780, breakEnd: 840 };
@@ -65,5 +65,18 @@ describe("agenda", () => {
     expect([addDays("2026-12-31", 1), addDays("2027-03-01", -1), addDays("2026-03-28", 1), addDays("2026-03-29", 1)]).toEqual([
       "2027-01-01", "2027-02-28", "2026-03-29", "2026-03-30",
     ]);
+  });
+
+  it("appuntamento nuovo: il primo spazio libero da adesso, mai un'ora passata", () => {
+    const at = (h: number, m = 0) => new Date(2026, 11, 21, h, m);
+    const days = (...lists: Appointment[][]) => lists.map((list, i) => ({ day: addDays("2026-12-21", i), list }));
+    // alle 10:05 di oggi: dal prossimo quarto d'ora
+    expect(firstFree(days([]), HOURS, "2026-12-21", at(10, 5))).toEqual({ day: "2026-12-21", startMin: 615 });
+    // occupato fino alle 11, poi un buco di 20 minuti (troppo corto per 30), poi libero
+    expect(firstFree(days([appt(615, 45), appt(680, 40)]), HOURS, "2026-12-21", at(10, 5))).toEqual({ day: "2026-12-21", startMin: 720 });
+    // oggi è già chiuso: domani all'apertura
+    expect(firstFree(days([], []), HOURS, "2026-12-21", at(19, 30))).toEqual({ day: "2026-12-22", startMin: 540 });
+    // nessun posto nei giorni guardati
+    expect(firstFree(days([appt(540, 600)]), HOURS, "2026-12-21", at(8))).toBeNull();
   });
 });

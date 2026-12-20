@@ -12,6 +12,9 @@
 
   /* Bordi */
   --border-subtle: #3E3E4A;
+  /* Bordo di campi e pulsanti: >= 3:1 su sfondo, superfici, campi e hover (WCAG 1.4.11).
+     --border-subtle resta per i separatori, che non sono comandi. */
+  --border-control: #767B90;
   --border-focus: #6366F1;
 
   /* Testi */
@@ -102,6 +105,7 @@
   --bg-input: #FFFFFF;
 
   --border-subtle: #D2D6E1;
+  --border-control: #808594;
   --border-focus: #4F46E5;
 
   --text-primary: #111827;
@@ -198,7 +202,7 @@ textarea {
   width: 100%;
   min-height: 52px;
   padding: 0.6rem 0.9rem;
-  border: 2px solid var(--linea);
+  border: 2px solid var(--border-control);
   border-radius: var(--raggio-piccolo);
   background: var(--bg-input);
 }
@@ -239,7 +243,7 @@ label {
   gap: 0.6rem;
   min-height: 48px;
   padding: 0.5rem 1.2rem;
-  border: 2px solid var(--linea);
+  border: 2px solid var(--border-control);
   border-radius: var(--raggio-piccolo);
   background: var(--superficie);
   color: var(--text-primary);
@@ -1309,7 +1313,7 @@ input.search {
 .chip {
   min-height: 44px;
   padding: 0.3rem 1rem;
-  border: 2px solid var(--linea);
+  border: 2px solid var(--border-control);
   border-radius: 999px;
   background: var(--superficie);
   font-weight: 700;
@@ -1455,7 +1459,7 @@ button.tag-button:hover {
   justify-content: center;
   width: 44px;
   height: 44px;
-  border: 1px solid var(--linea);
+  border: 1px solid var(--border-control);
   border-radius: var(--raggio-piccolo);
   background: var(--superficie);
   color: var(--inchiostro);
@@ -1819,6 +1823,7 @@ dialog.import-running::backdrop {
   --bg-surface-hover: #32323C;
   --bg-input: #16161B;
   --border-subtle: #3E3E4A;
+  --border-control: #767B90;
   --border-focus: #818CF8;
   --text-primary: #F8FAFC;
   --text-secondary: #A3B1C6;
@@ -1951,7 +1956,7 @@ dialog.import-running::backdrop {
 
 .button.dark {
   background: var(--bg-surface);
-  border-color: var(--border-subtle);
+  border-color: var(--border-control);
   color: var(--text-primary);
   min-width: 48px;
 }
@@ -2807,7 +2812,7 @@ dialog.import-running[open] {
   align-items: center;
   gap: 0.45rem;
   padding: 0.5rem 0.95rem;
-  border: 2px solid var(--linea);
+  border: 2px solid var(--border-control);
   border-radius: var(--raggio-piccolo);
   cursor: pointer;
 }
@@ -4089,7 +4094,7 @@ input.recovery-input {
   align-items: flex-start;
   gap: 0.75rem;
   padding: 0.75rem 1rem;
-  border: 2px solid var(--linea);
+  border: 2px solid var(--border-control);
   border-radius: var(--raggio-piccolo);
   background: var(--superficie);
   cursor: pointer;

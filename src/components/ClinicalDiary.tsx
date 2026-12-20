@@ -4,6 +4,7 @@ import { api } from "../api/commands";
 import type { DocumentInfo, NoteInput, PatientNote } from "../api/types";
 import { todayIso } from "../dates";
 import { formatDate, formatDateTime } from "../format";
+import { ErrorCallout } from "./ErrorCallout";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DateField } from "./DateField";
 import { TagBadge, TrashIcon } from "./DocTag";
@@ -255,6 +256,9 @@ export function ClinicalDiary(props: {
   const [confirmDelete, setConfirmDelete] = useState<PatientNote | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Lettura dell'elenco non riuscita: si dice, con "Riprova"; l'elenco già a schermo resta. */
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const docById = new Map(props.docs.map((d) => [d.id, d]));
   const today = todayIso();
 
@@ -270,16 +274,19 @@ export function ClinicalDiary(props: {
           before = changes.current;
           list = await api.listNotes(props.patientId);
         } while (current && before !== changes.current);
-        if (current) setNotes(list);
+        if (current) {
+          setNotes(list);
+          setLoadError(null);
+        }
       } catch (e) {
-        if (current) setError(errorMessage(e));
+        if (current) setLoadError(errorMessage(e));
       }
     };
     void read();
     return () => {
       current = false;
     };
-  }, [props.patientId, props.version]);
+  }, [props.patientId, props.version, attempt]);
 
   const sorted = (l: PatientNote[]) =>
     [...l].sort((x, y) => y.visitDate.localeCompare(x.visitDate) || y.createdAt.localeCompare(x.createdAt));
@@ -345,7 +352,9 @@ export function ClinicalDiary(props: {
           </div>
         ) : (
           <div className="diary-actions">
-            <button type="button" className="button primary" onClick={() => setAdding(true)} disabled={editing !== null}>
+            {/* elenco non caricato: la visita nuova sembrerebbe l'unica (mentre carica invece va bene,
+                la lettura si ripete se intanto se ne aggiunge una) */}
+            <button type="button" className="button primary" onClick={() => setAdding(true)} disabled={editing !== null || (notes === null && loadError !== null)}>
               Registra una visita
             </button>
           </div>
@@ -353,6 +362,20 @@ export function ClinicalDiary(props: {
       {error && (
         <p className="callout danger" role="alert">
           {error}
+        </p>
+      )}
+      {loadError && (
+        <ErrorCallout
+          message={notes === null ? `Il diario clinico non si è caricato: ${loadError}` : `Il diario clinico non si è aggiornato: ${loadError}`}
+          onRetry={() => {
+            setLoadError(null);
+            setAttempt((n) => n + 1);
+          }}
+        />
+      )}
+      {notes === null && loadError === null && (
+        <p className="hint" role="status">
+          <span className="spinner" aria-hidden="true" /> Caricamento del diario clinico…
         </p>
       )}
       {notes && notes.length === 0 && <p className="empty">Il diario clinico è vuoto.</p>}
