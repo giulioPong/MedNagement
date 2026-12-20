@@ -12,7 +12,7 @@ import { ageFrom, formatBirth, formatDate } from "../format";
 import type { GuardianRole } from "../api/types";
 import { computedFiscalCode, FIELD_IDS, guardianValues, hasGuardian, fiscalCodeInput, isPatientDirty, normalizeFiscalCode, PATIENT_FIELDS, patientFieldText, patientValues, toPatientInput, validatePatient } from "../patientValidation";
 import type { FieldKey, PatientValues as Values } from "../patientValidation";
-import { useUnsavedChanges } from "../unsaved";
+import { trackSave, useUnsavedChanges } from "../unsaved";
 
 /** Codice fiscale già usato da un'altra scheda attiva. */
 interface CfConflict {
@@ -119,8 +119,14 @@ export function PatientForm(props: {
     setStale((s) => s && { ...s, open: s.open.filter((x) => x !== k) });
   }
 
-  async function save(values: Values) {
+  /** Chi lascia la schermata intanto aspetta l'esito (vedi `trackSave`). */
+  function save(values: Values) {
     if (inFlight.current) return;
+    void trackSave(saveNow(values));
+  }
+
+  /** `true` se la scheda è salvata. */
+  async function saveNow(values: Values): Promise<boolean> {
     setError(null);
     setConflict(null);
     setSubmitted(true);
@@ -128,14 +134,14 @@ export function PatientForm(props: {
     if (Object.keys(found).length > 0) {
       const first = FIELD_IDS.find(([k]) => found[k]);
       if (first) document.getElementById(first[1])?.focus();
-      return;
+      return false;
     }
     if (stale && stale.open.length > 0) {
       setError(`Scegli prima quale versione tenere: ${stale.open.map(fieldLabel).join(", ")}.`);
-      return;
+      return false;
     }
     const input = toPatientInput(values);
-    if (!input) return; // già escluso da validatePatient(): qui solo per il tipo
+    if (!input) return false; // già escluso da validatePatient(): qui solo per il tipo
     inFlight.current = true;
     setBusy(true);
     try {
@@ -145,11 +151,13 @@ export function PatientForm(props: {
       } else {
         props.onSaved(await api.createPatient(input));
       }
+      return true;
     } catch (raw) {
       let e = toCommandError(raw);
       if (e.code === "STALE_DATA") {
         try {
-          return await compare(values);
+          await compare(values);
+          return false;
         } catch (again) {
           e = toCommandError(again);
         }
@@ -161,6 +169,7 @@ export function PatientForm(props: {
       } else {
         setError(e.message);
       }
+      return false;
     } finally {
       inFlight.current = false;
       setBusy(false);

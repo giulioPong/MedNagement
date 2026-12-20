@@ -11,6 +11,19 @@ import { useEffect } from "react";
 import { askDiscardChanges } from "./api/dialogs";
 
 const dirty = new Set<symbol>();
+/** Salvataggi in corso: `true` se riusciti. */
+const saving = new Set<Promise<boolean>>();
+
+/**
+ * Registra un salvataggio in corso (`true` se riuscito). Chi intanto vuole lasciare la schermata
+ * aspetta l'esito: se è riuscito procede, se no resta dov'è e vede l'errore.
+ */
+export function trackSave(p: Promise<boolean>): Promise<boolean> {
+  const settled = p.catch(() => false);
+  saving.add(settled);
+  void settled.finally(() => saving.delete(settled));
+  return p;
+}
 
 /** Registra una bozza finché `isDirty` è vero e il componente è montato. */
 export function useUnsavedChanges(isDirty: boolean) {
@@ -38,9 +51,16 @@ function ask(): Promise<boolean> {
   return asking;
 }
 
-/** `true` se si può procedere: nessuna bozza in giro, o l'utente accetta di perderle. */
-export function confirmDiscard(): Promise<boolean> {
-  return dirty.size === 0 ? Promise.resolve(true) : ask();
+/**
+ * `true` se si può procedere: nessuna bozza in giro, o l'utente accetta di perderle. Con un
+ * salvataggio in corso prima se ne aspetta l'esito; se non è riuscito si resta (`false`).
+ */
+export async function confirmDiscard(): Promise<boolean> {
+  while (saving.size > 0) {
+    const results = await Promise.all([...saving]);
+    if (results.includes(false)) return false;
+  }
+  return dirty.size === 0 ? true : ask();
 }
 
 /** Per l'"Annulla" di una singola bozza: chiede solo se quella bozza è cambiata. */
