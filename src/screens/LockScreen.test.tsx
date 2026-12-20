@@ -35,7 +35,7 @@ describe("LockScreen", () => {
 
     const dialog = await screen.findByRole("dialog", { name: "Chiave di recupero dell'archivio" }, { timeout: 3000 });
     expect(within(dialog).getByLabelText(`Chiave: ${RECOVERY_KEY.split("-").join(" ")}`)).toBeTruthy();
-    const proceed = within(dialog).getByRole("button", { name: "Continua" }) as HTMLButtonElement;
+    const proceed = within(dialog).getByRole("button", { name: "Attiva la chiave" }) as HTMLButtonElement;
     expect(proceed.disabled).toBe(true);
     await user.keyboard("{Escape}"); // non si chiude con Esc
     expect(screen.getByRole("dialog")).toBe(dialog);

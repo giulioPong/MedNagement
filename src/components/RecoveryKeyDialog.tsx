@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { errorMessage } from "../api/client";
 import { printPage } from "../print";
 import { formatDate } from "../format";
 import { todayIso } from "../dates";
@@ -7,11 +8,27 @@ import { todayIso } from "../dates";
  * Foglio di emergenza con la chiave di recupero, mostrato una volta sola (alla creazione o
  * a una rigenerazione). Non si chiude con Esc né senza conferma: perderlo vorrebbe dire non
  * avere più un modo per rientrare se si dimentica la password. Nessuna copia negli appunti:
- * resterebbe in giro sul PC.
+ * resterebbe in giro sul PC. La chiave vale solo da quando si conferma: se prima l'archivio si
+ * blocca, resta valida quella di prima.
  */
-export function RecoveryKeyDialog({ recoveryKey, onConfirm }: { recoveryKey: string; onConfirm: () => void }) {
+export function RecoveryKeyDialog({ recoveryKey, replaces, onConfirm }: { recoveryKey: string; replaces: boolean; onConfirm: () => Promise<void> }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function confirm() {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onConfirm(); // se riesce la finestra si chiude
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     const d = ref.current;
@@ -47,9 +64,18 @@ export function RecoveryKeyDialog({ recoveryKey, onConfirm }: { recoveryKey: str
           <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
           Ho stampato o trascritto la chiave e l'ho messa al sicuro
         </label>
+        <p className="hint">
+          Questa chiave vale solo dopo che premi “Attiva la chiave”
+          {replaces ? ": da quel momento quella vecchia non funziona più, e il suo foglio si può buttare." : "."}
+        </p>
+        {error && (
+          <p className="callout danger" role="alert">
+            Chiave non attivata{replaces ? ", vale ancora quella vecchia" : ""}: {error}
+          </p>
+        )}
         <div className="dialog-actions">
-          <button type="button" className="button primary" disabled={!confirmed} onClick={onConfirm}>
-            Continua
+          <button type="button" className="button primary" disabled={!confirmed || busy} aria-busy={busy} onClick={() => void confirm()}>
+            Attiva la chiave
           </button>
         </div>
       </div>

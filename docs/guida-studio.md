@@ -16,7 +16,8 @@ dei pazienti va su internet.
    e difficile da indovinare, per esempio tre o quattro parole a caso.
 3. Subito dopo compare la **chiave di recupero**: 32 lettere e cifre a gruppi di quattro.
    **Stampala** con "Stampa il foglio" (o trascrivila a mano) e conserva il foglio in un posto
-   sicuro, per esempio in cassaforte, lontano dal computer.
+   sicuro, per esempio in cassaforte, lontano dal computer. Poi spunta la casella e premi
+   **"Attiva la chiave"**: solo da quel momento la chiave vale.
 
 > **Importante.** Se si dimenticano sia la password sia la chiave di recupero, l'archivio non si
 > può più aprire, da nessuno: nemmeno da chi ha scritto il programma. È il prezzo della
@@ -129,6 +130,8 @@ Nella schermata della password: **"Password dimenticata? Usa la chiave di recupe
 chiave del foglio stampato e scegli una password nuova. Schede e documenti restano come sono.
 
 Dopo, conviene stampare una **chiave di recupero nuova** da **Impostazioni → Chiave di recupero**.
+Quella vecchia smette di funzionare solo quando attivi la nuova. Se l'archivio si blocca prima, il
+foglio appena stampato non vale e va buttato: resta buono quello di prima.
 
 ### Il computer si è rotto, o cambio computer
 

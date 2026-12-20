@@ -358,6 +358,7 @@ async function openBackup(a: ArgsOf<"verify_backup">, restore: boolean): Promise
   if (restore) {
     if (state.unlocked) fail("INVALID_STATE", "Blocca l'archivio prima di ripristinare una copia.");
     state.initialized = true;
+    recovery.valid = MOCK_RECOVERY_KEY;
   }
   return {
     patients: patients.filter((p) => !p.inTrash).length, documents: documents.length, missingFiles: 0, auditOk: true,
@@ -365,15 +366,19 @@ async function openBackup(a: ArgsOf<"verify_backup">, restore: boolean): Promise
   };
 }
 
+/** Come in Rust: quella mostrata vale solo dopo la conferma. */
+const recovery: { valid: string | null; shown: string | null } = { valid: state.initialized ? MOCK_RECOVERY_KEY : null, shown: null };
+
 type MockHandlers = { [K in Command]: (a: ArgsOf<K>) => RetOf<K> | Promise<RetOf<K>> };
 
 const handlers: MockHandlers = {
   status: async (a) => {
-    return { initialized: state.initialized, unlocked: state.unlocked, hasRecovery: state.initialized };
+    return { initialized: state.initialized, unlocked: state.unlocked, hasRecovery: recovery.valid !== null };
   },
   setup_vault: async (a) => {
     if ([...String(a.password ?? "")].length < 10) fail("INVALID_INPUT", "Password troppo corta (minimo 10 caratteri).");
     Object.assign(state, { initialized: true, unlocked: true });
+    Object.assign(recovery, { valid: null, shown: MOCK_RECOVERY_KEY });
     return { auditOk: true, auditMessage: null, auditRowId: null, recoveryKey: MOCK_RECOVERY_KEY };
   },
   unlock: async (a) => {
@@ -390,6 +395,7 @@ const handlers: MockHandlers = {
   lock_vault: async (a) => {
     phoneEnd("locked");
     state.unlocked = false;
+    recovery.shown = null; // non confermata: si scarta
     listeners.get("vault-locked")?.forEach((h) => h(null));
     return;
   },
@@ -400,7 +406,7 @@ const handlers: MockHandlers = {
     if (state.unlocked) fail("INVALID_STATE", "L'archivio è già aperto: cambia la password dalle Impostazioni.");
     if (String(a.recoveryKey).replace(/[^0-9A-Za-z]/g, "").length !== 32)
       fail("INVALID_INPUT", "Chiave di recupero non valida: controlla di averla copiata tutta (32 lettere e cifre, a gruppi di 4).");
-    if (String(a.recoveryKey).toUpperCase() !== MOCK_RECOVERY_KEY) fail("WRONG_PASSWORD", "Chiave di recupero errata.");
+    if (String(a.recoveryKey).toUpperCase() !== recovery.valid) fail("WRONG_PASSWORD", "Chiave di recupero errata.");
     if ([...String(a.newPassword ?? "")].length < 10) fail("INVALID_INPUT", "Password troppo corta (minimo 10 caratteri).");
     state.unlocked = true;
     return { auditOk: true, auditMessage: null, auditRowId: null };
@@ -408,7 +414,11 @@ const handlers: MockHandlers = {
   regenerate_recovery_key: async (a) => {
     await wait(450);
     if (a.password !== MOCK_PASSWORD) fail("WRONG_PASSWORD", "La password non è corretta.");
-    return "7K3Q-9XMT-0P2A-H6WN-4RZB-8CJD-1FVE-5GSY";
+    return (recovery.shown = "7K3Q-9XMT-0P2A-H6WN-4RZB-8CJD-1FVE-5GSY");
+  },
+  confirm_recovery_key: async (a) => {
+    if (recovery.shown === null) fail("INVALID_STATE", "Nessuna chiave di recupero da confermare: generane una nuova.");
+    Object.assign(recovery, { valid: recovery.shown, shown: null });
   },
   search_patients: async (a) => {
     if (!a.query.trim()) return [];

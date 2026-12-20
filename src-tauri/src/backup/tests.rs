@@ -308,6 +308,7 @@ fn il_segnale_di_backup_sparisce_anche_in_caso_di_errore() {
 fn archive_with_document(data: &Path, bytes: &[u8]) -> String {
     let c = app_core(data);
     c.setup_vault(PW).unwrap();
+    c.confirm_recovery_key().unwrap();
     let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let src = tmpdir();
     let f = src.join("panoramica.jpg");

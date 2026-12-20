@@ -75,6 +75,7 @@ export interface CommandMap {
   unlock: Cmd<{ password: string }, UnlockInfo>;
   recover_vault: Cmd<{ recoveryKey: string; newPassword: string }, UnlockInfo>;
   regenerate_recovery_key: Cmd<{ password: string }, string>;
+  confirm_recovery_key: Cmd<NoArgs, void>;
   lock_vault: Cmd<NoArgs, void>;
   keep_alive: Cmd<NoArgs, void>;
   change_password: Cmd<{ oldPassword: string; newPassword: string }, void>;

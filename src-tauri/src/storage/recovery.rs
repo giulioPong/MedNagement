@@ -3,18 +3,18 @@
 use super::*;
 use crate::crypto::RecoveryKey;
 
+/// Master key già avvolta con una chiave di recupero non ancora confermata. Sta solo in memoria.
+pub struct SealedRecovery(Vec<u8>);
+
 impl Storage {
     pub fn has_recovery(&self) -> bool {
         self.recovery_path().is_file()
     }
 
-    /// Genera una nuova chiave di recupero e la scrive in `vault.recovery` (alla creazione
-    /// dell'archivio e quando si rigenera). Serve la password attuale. Sequenza a prova di
-    /// crash: `.tmp` sincronizzato, la versione precedente in `.bak`, `rename`, verifica che
-    /// la nuova chiave apra davvero il file, poi via il `.bak` (che conterrebbe la chiave
-    /// vecchia, quella da invalidare). La chiave si restituisce una volta sola: non viene
-    /// salvata in chiaro da nessuna parte.
-    pub fn create_recovery(&self, password: &str) -> Result<RecoveryKey> {
+    /// Genera una nuova chiave di recupero SENZA scrivere nulla: restituisce la chiave, da mostrare
+    /// una volta, e il contenuto di `vault.recovery` da passare a `commit_recovery` quando chi la
+    /// legge conferma di averla al sicuro. Fino ad allora vale quella di prima. Serve la password.
+    pub fn prepare_recovery(&self, password: &str) -> Result<(RecoveryKey, SealedRecovery)> {
         let meta = match fs::read(self.meta_path()) {
             Ok(b) => b,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(StorageError::VaultMissing),
@@ -22,37 +22,26 @@ impl Storage {
         };
         let key = RecoveryKey::generate();
         let sealed = crypto::seal_recovery(&meta, password, &key)?;
-        let previous = match fs::read(self.recovery_path()) {
-            Ok(b) => Some(b),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-            Err(e) => return Err(e.into()),
-        };
-        write_new_synced(&self.recovery_tmp(), &sealed)?;
-        if let Some(prev) = &previous {
-            write_new_synced(&self.recovery_bak(), prev)?;
+        crypto::check_recovery(&sealed, &key)?; // la chiave mostrata apre davvero l'archivio
+        Ok((key, SealedRecovery(sealed)))
+    }
+
+    /// Rende valida la chiave preparata e, con lo stesso `rename`, toglie la precedente: in ogni
+    /// istante `vault.recovery` è tutto il vecchio o tutto il nuovo. Il `.tmp` si rilegge prima, così
+    /// un disco che scrive male si scopre quando la chiave vecchia è ancora al suo posto. Si può
+    /// ripetere dopo un errore.
+    pub fn commit_recovery(&self, sealed: &SealedRecovery) -> Result<()> {
+        write_new_synced(&self.recovery_tmp(), &sealed.0)?;
+        if fs::read(self.recovery_tmp())? != sealed.0 {
+            let _ = remove_if_exists(&self.recovery_tmp());
+            return Err(io::Error::other("vault.recovery.tmp riletto diverso da come è stato scritto").into());
         }
         fs::rename(self.recovery_tmp(), self.recovery_path())?;
-        sync_dir(&self.root)?;
-        match crypto::check_recovery(&fs::read(self.recovery_path())?, &key) {
-            Ok(()) => {
-                remove_if_exists(&self.recovery_bak())?;
-                sync_dir(&self.root)?;
-                Ok(key)
-            }
-            Err(e) => {
-                // si torna com'era: la chiave vecchia (o nessuna) resta quella valida
-                match &previous {
-                    Some(prev) => {
-                        write_new_synced(&self.recovery_tmp(), prev)?;
-                        fs::rename(self.recovery_tmp(), self.recovery_path())?;
-                    }
-                    None => remove_if_exists(&self.recovery_path())?,
-                }
-                let _ = remove_if_exists(&self.recovery_bak());
-                sync_dir(&self.root)?;
-                Err(e.into())
-            }
+        // da qui la chiave nuova è quella valida: un errore direbbe il contrario
+        if let Err(e) = sync_dir(&self.root) {
+            tracing::warn!(error = %e, "cartella dell'archivio non sincronizzata dopo la nuova chiave di recupero");
         }
+        Ok(())
     }
 
     /// Password dimenticata: con la chiave di recupero scrive un nuovo `vault.meta` con la

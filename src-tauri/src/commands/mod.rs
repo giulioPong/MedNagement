@@ -35,7 +35,7 @@ pub mod tauri_api;
 
 use crate::crypto::{CryptoError, KdfParams, KeyStore, Keys};
 use crate::db::{AuditCheckpoint, Db, DbError, DocumentRecord, AnamnesisFields, NoteFields, PatientFields, PurgeScope};
-use crate::storage::{Storage, StorageError, UploadRequest};
+use crate::storage::{SealedRecovery, Storage, StorageError, UploadRequest};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fs::{self, File};
@@ -139,6 +139,9 @@ pub struct AppCore {
     /// Il blocco (`lock`, inattività, Win+L) NON passa di qui: non deve mai aspettare.
     /// Ordine dei lock: questo prima di quello della sessione, mai il contrario.
     auth_serial: Mutex<()>,
+    /// Chiave di recupero mostrata e non ancora confermata. Non esce dalla memoria e vale solo per
+    /// la sua sessione: il blocco la scarta, e resta valida quella su disco.
+    pending_recovery: Mutex<Option<PendingRecovery>>,
     kdf: KdfParams,
     viewer_limit: usize,
     view_audit_interval: Duration,
@@ -150,6 +153,14 @@ pub struct AppCore {
     phone: crate::phone::PhoneBridge,
     /// Solo nei test: indirizzo su cui aprire il collegamento invece di quello della rete.
     phone_ip: Option<std::net::Ipv4Addr>,
+}
+
+struct PendingRecovery {
+    sealed: SealedRecovery,
+    /// Sessione (`AppCore::epoch`) in cui è stata mostrata.
+    epoch: u64,
+    /// Chiesta dalle Impostazioni, non alla creazione dell'archivio.
+    renewal: bool,
 }
 
 struct OpGuard<'a>(&'a AppCore);
@@ -180,6 +191,7 @@ impl AppCore {
             epoch: AtomicU64::new(0),
             maintenance_lock: Mutex::new(()),
             auth_serial: Mutex::new(()),
+            pending_recovery: Mutex::new(None),
             kdf: KdfParams::DEFAULT,
             viewer_limit: MAX_VIEWER_BYTES,
             view_audit_interval: VIEW_AUDIT_INTERVAL,
@@ -244,10 +256,10 @@ impl AppCore {
         Status { initialized: self.meta_path().exists(), unlocked, has_recovery: self.storage.has_recovery() }
     }
 
-    /// Primo avvio: crea `vault.meta`, la chiave di recupero e il database. Se qualcosa
-    /// fallisce, `vault.meta` e `vault.recovery` vengono rimossi (è sicuro: `create_vault`
-    /// rifiuta se esistono già `.enc`). La chiave di recupero torna una volta sola, in
-    /// `UnlockInfo::recovery_key`: va stampata o trascritta subito.
+    /// Primo avvio: crea `vault.meta` e il database. Se qualcosa fallisce, `vault.meta` viene
+    /// rimosso (è sicuro: `create_vault` rifiuta se esistono già `.enc`). La chiave di recupero
+    /// torna una volta sola, in `UnlockInfo::recovery_key`: va stampata o trascritta subito, e
+    /// vale dopo `confirm_recovery_key`.
     pub fn setup_vault(&self, password: &str) -> Res<UnlockInfo> {
         let _serial = self.serialize_auth();
         if self.meta_path().exists() {
@@ -256,9 +268,8 @@ impl AppCore {
         let keys = self.storage.create_vault_with_params(password, self.kdf)?;
         let undo = || {
             let _ = fs::remove_file(self.meta_path());
-            let _ = fs::remove_file(self.vault_dir.join("vault.recovery"));
         };
-        let recovery = match self.storage.create_recovery(password) {
+        let (recovery, sealed) = match self.storage.prepare_recovery(password) {
             Ok(k) => k,
             Err(e) => {
                 undo();
@@ -275,6 +286,7 @@ impl AppCore {
         // checkpoint subito: da qui in poi un checkpoint mancante è un'anomalia
         let cp = self.write_checkpoint(&db);
         self.start_session(keys, db);
+        self.hold_recovery(sealed, self.epoch.load(Ordering::SeqCst), false);
         let mut info = match cp {
             Ok(()) => UnlockInfo::ok(),
             Err(e) => UnlockInfo::warn(e.message, None),
@@ -312,14 +324,15 @@ impl AppCore {
         Ok(info)
     }
 
-    /// Nuova chiave di recupero (quella stampata è persa o compromessa): la precedente smette
-    /// di funzionare. Serve la password attuale. Restituisce la chiave una volta sola.
+    /// Nuova chiave di recupero (quella stampata è persa o compromessa), restituita una volta sola.
+    /// Serve la password attuale. Non cambia ancora nulla: la precedente vale finché la nuova non
+    /// si conferma con `confirm_recovery_key`.
     pub fn regenerate_recovery_key(&self, password: &str) -> Res<String> {
-        let _op = self.begin_op(); // la chiusura dell'app aspetta la scrittura di vault.recovery
         self.auth()?;
         let _serial = self.serialize_auth();
         self.lock_throttle().check()?;
-        let key = match self.storage.create_recovery(password) {
+        let epoch = self.epoch.load(Ordering::SeqCst);
+        let (key, sealed) = match self.storage.prepare_recovery(password) {
             Ok(k) => k,
             Err(StorageError::Crypto(CryptoError::WrongPasswordOrCorrupted)) => {
                 self.lock_throttle().fail();
@@ -328,8 +341,40 @@ impl AppCore {
             Err(e) => return Err(e.into()),
         };
         self.lock_throttle().reset();
-        self.with_db(|db| db.log_audit("CHANGE_PASSWORD", None, Some("recovery_key_renewed=1")))?;
+        self.hold_recovery(sealed, epoch, true);
+        self.auth()?; // bloccato nel frattempo: la chiave non si mostra
         Ok(key.formatted().to_string())
+    }
+
+    fn pending_recovery(&self) -> MutexGuard<'_, Option<PendingRecovery>> {
+        self.pending_recovery.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn hold_recovery(&self, sealed: SealedRecovery, epoch: u64, renewal: bool) {
+        *self.pending_recovery() = Some(PendingRecovery { sealed, epoch, renewal });
+    }
+
+    /// Chi ha davanti la chiave dice di averla al sicuro: da adesso vale lei e non più la
+    /// precedente. Se la scrittura fallisce resta tutto com'era e si può riprovare.
+    pub fn confirm_recovery_key(&self) -> Res<()> {
+        let _op = self.begin_op(); // la chiusura dell'app aspetta la scrittura di vault.recovery
+        self.auth()?;
+        let _serial = self.serialize_auth();
+        let mut pending = self.pending_recovery();
+        let epoch = self.epoch.load(Ordering::SeqCst);
+        let Some(p) = pending.as_ref().filter(|p| p.epoch == epoch) else {
+            *pending = None;
+            return Err(CommandError::new(ErrorCode::InvalidState, "Nessuna chiave di recupero da confermare: generane una nuova."));
+        };
+        self.storage.commit_recovery(&p.sealed)?;
+        let renewal = p.renewal;
+        *pending = None;
+        drop(pending);
+        // la chiave è già cambiata: un registro non scritto non deve farla credere non valida
+        if renewal && let Err(e) = self.with_db(|db| db.log_audit("CHANGE_PASSWORD", None, Some("recovery_key_renewed=1"))) {
+            tracing::warn!(code = ?e.code, "audit della nuova chiave di recupero non scritto");
+        }
+        Ok(())
     }
 
     pub fn unlock(&self, password: &str) -> Res<UnlockInfo> {
@@ -357,6 +402,7 @@ impl AppCore {
 
     fn start_session(&self, keys: Keys, db: Db) {
         self.write_archive_id(&keys);
+        *self.pending_recovery() = None; // di una sessione finita
         self.epoch.fetch_add(1, Ordering::SeqCst);
         self.keystore.unlock(keys.clone());
         *self.lock_session() = Some(Session { db, keys, views: HashMap::new() });
@@ -432,6 +478,10 @@ impl AppCore {
         // anche senza sessione (già scaduta): il collegamento non sopravvive al blocco
         self.phone.stop(crate::phone::End::Locked);
         self.phone.forget_targets();
+        // se è occupata, una conferma è già in corso e la toglie lei: il blocco non aspetta
+        if let Ok(mut pending) = self.pending_recovery.try_lock() {
+            *pending = None;
+        }
         let Some(s) = self.lock_session().take() else {
             return Ok(false);
         };

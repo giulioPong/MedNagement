@@ -29,6 +29,8 @@ export const api = {
   recoverVault: (recoveryKey: string, newPassword: string) => call("recover_vault", { recoveryKey, newPassword }),
   /** Nuova chiave di recupero: la precedente smette di valere. Serve la password attuale. */
   regenerateRecoveryKey: (password: string) => call("regenerate_recovery_key", { password }),
+  /** La chiave mostrata è al sicuro: da adesso vale lei, e la precedente non più. */
+  confirmRecoveryKey: () => call("confirm_recovery_key"),
   keepAlive: () => call("keep_alive"),
   changePassword: (oldPassword: string, newPassword: string) =>
     call("change_password", { oldPassword, newPassword }),

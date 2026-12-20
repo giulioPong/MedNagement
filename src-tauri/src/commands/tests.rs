@@ -60,6 +60,8 @@ fn flusso_completo_e_sblocco_successivo() {
     assert_eq!(code(c.search_patients("ross", 10)), ErrorCode::Locked);
 
     assert!(c.setup_vault(PW).unwrap().audit_ok);
+    assert_eq!(c.status(), Status { initialized: true, unlocked: true, has_recovery: false }); // chiave ancora da confermare
+    c.confirm_recovery_key().unwrap();
     assert_eq!(c.status(), Status { initialized: true, unlocked: true, has_recovery: true });
     assert_eq!(code(c.setup_vault(PW)), ErrorCode::AlreadyInitialized);
 
@@ -356,6 +358,7 @@ fn upload_si_ferma_se_l_archivio_si_blocca_a_meta() {
 fn shutdown_aspetta_le_operazioni_pesanti() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
+    c.confirm_recovery_key().unwrap();
     let start = Instant::now();
     std::thread::scope(|sc| {
         let op = c.begin_op();
@@ -1152,6 +1155,7 @@ fn chiave_di_recupero_dalla_creazione_al_recupero() {
     let info = c.setup_vault(PW).unwrap();
     let key = info.recovery_key.expect("la chiave si mostra alla creazione");
     assert_eq!(key.len(), 39);
+    c.confirm_recovery_key().unwrap();
     assert!(c.status().has_recovery);
     let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let f = dir.join("rx.jpg");
@@ -1194,9 +1198,13 @@ fn chiave_di_recupero_dalla_creazione_al_recupero() {
 fn rigenerare_la_chiave_invalida_la_precedente() {
     let (dir, c) = core();
     let old = c.setup_vault(PW).unwrap().recovery_key.unwrap();
+    c.confirm_recovery_key().unwrap();
     assert_eq!(code(c.regenerate_recovery_key("password sbagliata")), ErrorCode::WrongPassword);
     let new = c.regenerate_recovery_key(PW).unwrap();
     assert_ne!(old, new);
+    c.confirm_recovery_key().unwrap();
+    assert_eq!(code(c.confirm_recovery_key()), ErrorCode::InvalidState); // niente più da confermare
+    assert_eq!(count(&audit_actions(&c), "CHANGE_PASSWORD"), 1); // si registra la conferma, non la richiesta
     c.lock().unwrap();
     assert_eq!(code(c.recover_vault(&old, "altra password lunga")), ErrorCode::WrongPassword);
     c.recover_vault(&new, "altra password lunga").unwrap();
@@ -1210,6 +1218,7 @@ fn rigenerare_la_chiave_invalida_la_precedente() {
 fn archivio_senza_chiave_di_recupero() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
+    c.confirm_recovery_key().unwrap();
     c.lock().unwrap();
     fs::remove_file(dir.join("vault").join("vault.recovery")).unwrap(); // archivio "vecchio"
     assert!(!c.status().has_recovery);
@@ -1217,7 +1226,71 @@ fn archivio_senza_chiave_di_recupero() {
     // dopo lo sblocco si può creare dalle Impostazioni
     c.unlock(PW).unwrap();
     c.regenerate_recovery_key(PW).unwrap();
+    assert!(!c.status().has_recovery);
+    c.confirm_recovery_key().unwrap();
     assert!(c.status().has_recovery);
+    fs::remove_dir_all(dir).ok();
+}
+
+/// Bloccato con la chiave nuova a schermo: vale ancora il foglio vecchio e quella mostrata è
+/// carta straccia, anche dopo aver riaperto.
+#[test]
+fn blocco_prima_di_confermare_la_chiave_di_recupero() {
+    let (dir, c) = core();
+    let file = dir.join("vault").join("vault.recovery");
+    // alla creazione: nessuna chiave valida, e l'app lo sa
+    let first = c.setup_vault(PW).unwrap().recovery_key.unwrap();
+    c.lock().unwrap();
+    assert!(!c.status().has_recovery && !file.exists());
+    assert_eq!(code(c.recover_vault(&first, PW)), ErrorCode::NotFound);
+    c.unlock(PW).unwrap();
+    assert_eq!(code(c.confirm_recovery_key()), ErrorCode::InvalidState);
+
+    let old = c.regenerate_recovery_key(PW).unwrap();
+    c.confirm_recovery_key().unwrap();
+    let on_disk = fs::read(&file).unwrap();
+    let locks: [&dyn Fn(); 2] = [
+        &|| assert!(c.lock().unwrap()),
+        // inattività: scade e basta, chi se ne accorge è il comando dopo
+        &|| {
+            c.keystore.set_idle_timeout(Duration::from_millis(1));
+            std::thread::sleep(Duration::from_millis(20));
+        },
+    ];
+    for lock in locks {
+        let shown = c.regenerate_recovery_key(PW).unwrap();
+        lock();
+        assert_eq!(code(c.confirm_recovery_key()), ErrorCode::Locked);
+        assert!(c.pending_recovery().is_none());
+        c.keystore.set_idle_timeout(Duration::from_secs(600));
+        c.unlock(PW).unwrap();
+        assert_eq!(code(c.confirm_recovery_key()), ErrorCode::InvalidState); // non si recupera dopo
+        c.lock().unwrap();
+        assert_eq!(fs::read(&file).unwrap(), on_disk);
+        assert_eq!(code(c.recover_vault(&shown, PW)), ErrorCode::WrongPassword);
+        c.recover_vault(&old, PW).unwrap();
+    }
+    // una chiave chiesta due volte: vale solo l'ultima mostrata
+    let a = c.regenerate_recovery_key(PW).unwrap();
+    let b = c.regenerate_recovery_key(PW).unwrap();
+    c.confirm_recovery_key().unwrap();
+    c.lock().unwrap();
+    assert_eq!(code(c.recover_vault(&a, PW)), ErrorCode::WrongPassword);
+    c.recover_vault(&b, PW).unwrap();
+    fs::remove_dir_all(dir).ok();
+}
+
+/// Il processo muore con la chiave nuova a schermo: sul disco c'è ancora solo la vecchia.
+#[test]
+fn chiusura_improvvisa_prima_di_confermare_la_chiave() {
+    let (dir, c) = core();
+    let old = c.setup_vault(PW).unwrap().recovery_key.unwrap();
+    c.confirm_recovery_key().unwrap();
+    c.regenerate_recovery_key(PW).unwrap();
+    drop(c); // senza lock()
+    let c = AppCore::new(&dir.join("vault"), &dir.join("gestionale.db"), Duration::from_secs(600)).unwrap().with_kdf_params(KdfParams { m_kib: 8, t: 2, p: 1 });
+    c.recover_vault(&old, PW).unwrap();
+    assert_eq!(code(c.confirm_recovery_key()), ErrorCode::InvalidState);
     fs::remove_dir_all(dir).ok();
 }
 
@@ -2018,6 +2091,7 @@ fn copia_completa_dell_archivio_e_segnale_di_disinstallazione() {
     use std::io::Read;
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
+    c.confirm_recovery_key().unwrap();
     let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     let f = dir.join("rx.jpg");
     fs::write(&f, data(4000)).unwrap();
@@ -2196,6 +2270,7 @@ fn cambio_password_e_recupero_portano_argon2_ai_parametri_attuali() {
     let params_on_disk = |dir: &Path| crate::crypto::vault_meta_params(&fs::read(dir.join("vault").join("vault.meta")).unwrap()).unwrap();
     let (dir, c) = core(); // archivio creato con i parametri "vecchi"
     let recovery = c.setup_vault(PW).unwrap().recovery_key.unwrap();
+    c.confirm_recovery_key().unwrap();
     c.lock().unwrap();
     drop(c);
     assert_eq!(params_on_disk(&dir), old);
