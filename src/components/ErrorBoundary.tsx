@@ -41,8 +41,8 @@ export class ErrorBoundary extends Component<
         <h1>Questa schermata non si è caricata</h1>
         <p>
           Si è verificato un errore nell'interfaccia. I dati dell'archivio non
-          sono stati toccati. Puoi riprovare o tornare alla ricerca dei
-          pazienti.
+          sono stati toccati.{" "}
+          {this.props.onReset ? "Puoi tornare alla pagina iniziale e riaprire da lì quello che stavi facendo." : "Puoi riprovare."}
         </p>
         <p className="hint">Dettaglio tecnico: {this.state.error.message}</p>
         <div className="row">
@@ -54,7 +54,7 @@ export class ErrorBoundary extends Component<
               this.props.onReset?.();
             }}
           >
-            {this.props.onReset ? "Torna alla ricerca" : "Riprova"}
+            {this.props.onReset ? "Torna alla pagina iniziale" : "Riprova"}
           </button>
           <button
             type="button"
