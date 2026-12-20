@@ -528,12 +528,6 @@ impl Server {
             }
         };
         tracing::info!(reason = ?end, received = guard(&self.state).received, "collegamento con il telefono chiuso");
-        let snap = {
-            let mut s = guard(&self.state);
-            s.ended = Some(end);
-            s.online = false;
-            s.clone()
-        };
         if let Some(mut stream) = self.waiting.take() {
             let (status, message) = match end {
                 End::Locked | End::PhoneLocked => (423, "Il computer ha bloccato l'archivio."),
@@ -543,8 +537,14 @@ impl Server {
             let _ = stream.set_write_timeout(Some(POLL));
             self.reply(&mut stream, status, message, Outcome::Ok);
         }
-        drop(self.listener); // porta chiusa prima di avvisare il PC
+        drop(self.listener); // porta chiusa prima di dire al PC che è finito
         drop(self.secrets);
+        let snap = {
+            let mut s = guard(&self.state);
+            s.ended = Some(end);
+            s.online = false;
+            s.clone()
+        };
         (self.hooks.on_change)(snap);
     }
 
