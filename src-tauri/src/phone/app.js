@@ -285,6 +285,8 @@
     tabs.forEach(function (t) {
       $(t).hidden = t !== name;
       $("tab-" + t).setAttribute("aria-selected", t === name ? "true" : "false");
+      // con Tab si entra solo nella sezione scelta; tra le sezioni ci si muove con le frecce
+      $("tab-" + t).tabIndex = t === name ? 0 : -1;
     });
     setStatus("", false);
     if (name === "card") loadCard();
@@ -295,6 +297,25 @@
     $("tab-" + t).addEventListener("click", function () {
       showTab(t);
     });
+  });
+
+  // frecce, Inizio e Fine tra le sezioni visibili, come nelle schede del computer
+  document.querySelector(".tabs").addEventListener("keydown", function (e) {
+    var shown = tabs.filter(function (t) {
+      return !$("tab-" + t).hidden;
+    });
+    var at = shown.indexOf(String(e.target.id).replace("tab-", ""));
+    if (at < 0) return;
+    var to =
+      e.key === "ArrowRight" ? (at + 1) % shown.length
+      : e.key === "ArrowLeft" ? (at - 1 + shown.length) % shown.length
+      : e.key === "Home" ? 0
+      : e.key === "End" ? shown.length - 1
+      : -1;
+    if (to < 0) return;
+    e.preventDefault();
+    showTab(shown[to]);
+    $("tab-" + shown[to]).focus();
   });
 
   // ───── cifratura ─────

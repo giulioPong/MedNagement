@@ -83,6 +83,12 @@
         height: 1px;
         opacity: 0;
       }
+      /* il campo file è invisibile: con la tastiera il fuoco si vede sul pulsante che lo contiene */
+      .button:has(input:focus-visible),
+      .tabs button:focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 3px;
+      }
       #who {
         overflow-wrap: anywhere;
       }
@@ -388,9 +394,9 @@
         </div>
         <div class="tabs" role="tablist">
           <button type="button" role="tab" id="tab-files" aria-controls="files" aria-selected="true">Foto e file</button>
-          <button type="button" role="tab" id="tab-note" aria-controls="note" aria-selected="false">Nota</button>
-          <button type="button" role="tab" id="tab-card" aria-controls="card" aria-selected="false">Scheda</button>
-          <button type="button" role="tab" id="tab-agenda" aria-controls="agenda" aria-selected="false" hidden>Agenda</button>
+          <button type="button" role="tab" id="tab-note" aria-controls="note" aria-selected="false" tabindex="-1">Nota</button>
+          <button type="button" role="tab" id="tab-card" aria-controls="card" aria-selected="false" tabindex="-1">Scheda</button>
+          <button type="button" role="tab" id="tab-agenda" aria-controls="agenda" aria-selected="false" tabindex="-1" hidden>Agenda</button>
         </div>
 
         <section id="files" role="tabpanel" aria-labelledby="tab-files">

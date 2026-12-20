@@ -799,6 +799,28 @@ describe("pagina del telefono", () => {
     expect($<HTMLInputElement>("ag-day").value).toBe("");
   });
 
+  it("sezioni con la tastiera: frecce, Inizio e Fine tra quelle visibili, e Tab solo su quella scelta", async () => {
+    const key = (k: string) => (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
+    const tabIndexes = () => ["files", "note", "card", "agenda"].map((t) => $("tab-" + t).tabIndex);
+    expect(tabIndexes()).toEqual([0, -1, -1, -1]);
+    $("tab-files").focus();
+    key("ArrowRight");
+    expect([document.activeElement?.id, $("note").hidden, tabIndexes()]).toEqual(["tab-note", false, [-1, 0, -1, -1]]);
+    key("End");
+    expect(document.activeElement?.id).toBe("tab-agenda"); // agenda accesa in questi test
+    key("ArrowRight");
+    expect(document.activeElement?.id).toBe("tab-files"); // si ricomincia
+    key("ArrowLeft");
+    expect(document.activeElement?.id).toBe("tab-agenda");
+    agenda = false;
+    await tick();
+    $("tab-card").focus();
+    key("ArrowRight");
+    expect(document.activeElement?.id).toBe("tab-files"); // l'agenda nascosta si salta
+    key("Home");
+    expect([document.activeElement?.id, $("files").hidden]).toEqual(["tab-files", false]);
+  });
+
   it("agenda disattivata sul computer: la sezione sparisce anche a telefono collegato", async () => {
     $("tab-agenda").click();
     agenda = false;
