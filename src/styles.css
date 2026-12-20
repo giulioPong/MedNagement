@@ -347,6 +347,41 @@ label {
   margin: 0 0 1rem;
 }
 
+/* popover: sopra a tutto, finestre e documenti compresi */
+.idle-warning {
+  position: fixed;
+  inset: 1rem 1rem auto;
+  width: fit-content;
+  max-width: min(44rem, calc(100vw - 2rem));
+  margin: 0 auto;
+  padding: 1rem 1.25rem;
+  border: 2px solid var(--allarme);
+  border-radius: var(--raggio-piccolo);
+  background: var(--carta);
+  color: var(--inchiostro);
+  font-size: 1.15rem;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+}
+
+.idle-warning:popover-open {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+}
+
+.idle-warning p {
+  margin: 0;
+}
+
+.idle-seconds {
+  min-width: 4ch;
+  font-size: 1.8rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--allarme);
+}
+
 .form-message {
   min-height: 1.5em;
   color: var(--allarme);

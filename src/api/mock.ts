@@ -179,6 +179,8 @@ const quarantine = [
 ];
 
 const listeners = new Map<string, Set<(p: unknown) => void>>();
+/** Solo per le prove: un evento come se arrivasse da Rust. */
+export const mockEmit = (event: string, payload: unknown) => listeners.get(event)?.forEach((h) => h(payload));
 
 function fail(code: CommandError["code"], message: string, detail?: string): never {
   throw { code, message, detail } satisfies CommandError;

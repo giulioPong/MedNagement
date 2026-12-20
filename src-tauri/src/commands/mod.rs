@@ -111,6 +111,9 @@ struct Session {
     views: HashMap<String, Instant>,
 }
 
+/// Anticipo dell'avviso prima del blocco per inattività.
+const IDLE_WARNING: Duration = Duration::from_secs(60);
+
 pub struct AppCore {
     vault_dir: PathBuf,
     db_path: PathBuf,
@@ -413,6 +416,13 @@ impl AppCore {
         } else {
             Ok(false)
         }
+    }
+
+    /// Secondi al blocco per inattività, solo quando ne mancano al massimo `IDLE_WARNING`: è
+    /// l'avviso da mostrare. Guardare non rinvia il blocco.
+    pub fn idle_warning(&self) -> Option<u64> {
+        let left = self.keystore.idle_left()?;
+        (left <= IDLE_WARNING).then_some(left.as_secs())
     }
 
     /// Elimina la sessione: la connessione e la copia delle chiavi vengono rilasciate in

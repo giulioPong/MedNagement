@@ -158,6 +158,26 @@ fn i_comandi_rinviano_il_blocco() {
 }
 
 #[test]
+fn avviso_prima_del_blocco_per_inattivita() {
+    let (dir, c) = core_with(Duration::from_secs(61));
+    assert_eq!(c.idle_warning(), None); // bloccato: niente da avvisare
+    c.setup_vault(PW).unwrap();
+    assert_eq!(c.idle_warning(), None);
+    std::thread::sleep(Duration::from_millis(1300));
+    assert_eq!(c.idle_warning(), Some(59)); // e chiederlo di nuovo non rinvia il blocco
+    assert_eq!(c.idle_warning(), Some(59));
+    c.keep_alive().unwrap();
+    assert_eq!(c.idle_warning(), None);
+    // il blocco non aspetta l'avviso
+    c.keystore.set_idle_timeout(Duration::from_millis(1));
+    std::thread::sleep(Duration::from_millis(20));
+    assert_eq!(c.idle_warning(), Some(0));
+    assert!(c.expire_if_idle().unwrap());
+    assert_eq!(c.idle_warning(), None);
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn keep_alive_rinvia_il_blocco_ma_non_lo_annulla() {
     let (dir, c) = core_with(Duration::from_millis(600));
     c.setup_vault(PW).unwrap();

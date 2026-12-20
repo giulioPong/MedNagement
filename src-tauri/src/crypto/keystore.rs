@@ -86,6 +86,11 @@ impl KeyStore {
         g.is_some()
     }
 
+    /// Quanto manca al blocco per inattività; `None` se è già bloccato. Non conta come attività.
+    pub fn idle_left(&self) -> Option<Duration> {
+        self.guard().as_ref().map(|s| self.idle_timeout().saturating_sub(s.last_activity.elapsed()))
+    }
+
     /// Da chiamare periodicamente. Restituisce true se ha appena bloccato la sessione.
     pub fn expire_if_idle(&self) -> bool {
         let mut g = self.guard();

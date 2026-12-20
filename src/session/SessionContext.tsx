@@ -13,6 +13,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { errorMessage, toCommandError, setLockedHandler, on } from "../api/client";
 import { api, EVENTS } from "../api/commands";
 import type { MaintenanceReport, UnlockInfo } from "../api/types";
+import { hasUnsavedChanges } from "../unsaved";
 
 export type Phase = "loading" | "setup" | "locked" | "unlocked" | "unavailable";
 
@@ -29,6 +30,8 @@ interface Session {
   /** Esito della verifica del registro allo sblocco (null finché bloccato). */
   audit: UnlockInfo | null;
   notices: Notice[];
+  /** Secondi al blocco per inattività, solo nell'ultimo minuto. */
+  idleSeconds: number | null;
   startupError: string | null;
   /** Esiste una chiave di recupero per questo archivio. */
   hasRecovery: boolean;
@@ -56,6 +59,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [hasRecovery, setHasRecovery] = useState(false);
   const [pendingRecoveryKey, setPendingRecoveryKey] = useState<string | null>(null);
   const nextNotice = useRef(1);
+  const [idleSeconds, setIdleSeconds] = useState<number | null>(null);
+  /** Bozze perse con l'ultimo blocco: `asked` se è stato l'utente a bloccare, e quindi lo sa già. */
+  const draftLoss = useRef<"none" | "lost" | "asked">("none");
 
   const pushNotice = useCallback((tone: Notice["tone"], text: string) => {
     const id = nextNotice.current++;
@@ -63,6 +69,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const goLocked = useCallback(() => {
+    if (draftLoss.current === "none" && hasUnsavedChanges()) draftLoss.current = "lost";
+    setIdleSeconds(null);
     setAudit(null);
     setPendingRecoveryKey(null); // mai a schermo ad archivio bloccato
     setPhase((p) => (p === "setup" ? p : "locked"));
@@ -88,6 +96,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return;
       }
       unlisten.push(await on(EVENTS.vaultLocked, goLocked));
+      unlisten.push(await on<number | null>(EVENTS.idleWarning, setIdleSeconds));
       unlisten.push(
         await on<{ message: string }>(EVENTS.backupError, (p) =>
           pushNotice("warning", `Copia di sicurezza del database non salvata: ${p.message}`),
@@ -112,20 +121,32 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, [goLocked, pushNotice]);
 
+  // il conto alla rovescia scorre qui; Rust lo corregge ogni pochi secondi e decide il blocco
+  const counting = idleSeconds !== null;
+  useEffect(() => {
+    if (!counting) return;
+    const t = setInterval(() => setIdleSeconds((s) => (s === null ? s : Math.max(0, s - 1))), 1000);
+    return () => clearInterval(t);
+  }, [counting]);
+
   // keep_alive su input reale, mai su timer fisso
   useEffect(() => {
     if (phase !== "unlocked") return;
     let last = 0;
     const onInput = () => {
       const now = Date.now();
-      if (now - last < KEEP_ALIVE_EVERY_MS) return;
+      // con l'avviso a schermo si rinnova subito, anche se l'ultimo rinnovo è recente
+      if (now - last < (counting ? 1000 : KEEP_ALIVE_EVERY_MS)) return;
       last = now;
-      api.keepAlive().catch(() => {}); // LOCKED è già gestito da `call`
+      api.keepAlive().then(
+        () => setIdleSeconds(null),
+        () => {}, // LOCKED è già gestito da `call`
+      );
     };
     const evs = ["pointermove", "pointerdown", "keydown", "wheel"] as const;
     evs.forEach((e) => window.addEventListener(e, onInput, { passive: true }));
     return () => evs.forEach((e) => window.removeEventListener(e, onInput));
-  }, [phase, sessionKey]);
+  }, [phase, sessionKey, counting]);
 
   // aggiornamenti: un controllo per avvio dell'app, dopo il primo sblocco, in background.
   // Offline o server lento: nessun messaggio (il controllo a mano è in Impostazioni).
@@ -154,8 +175,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setSessionKey((k) => k + 1);
       setPhase("unlocked");
       checkUpdatesOnce();
+      if (draftLoss.current === "lost")
+        pushNotice("warning", "L'archivio si è bloccato mentre c'erano modifiche non salvate, che sono andate perse. Controlla l'ultima cosa che stavi scrivendo.");
+      draftLoss.current = "none";
     },
-    [checkUpdatesOnce],
+    [checkUpdatesOnce, pushNotice],
   );
 
   const setup = useCallback(
@@ -194,6 +218,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const confirmRecoveryKey = useCallback(() => setPendingRecoveryKey(null), []);
 
   const lock = useCallback(async () => {
+    draftLoss.current = "asked"; // la domanda sulle bozze c'è già stata
     goLocked(); // prima si nasconde tutto, poi si chiede a Rust di chiudere
     try {
       await api.lock();
@@ -207,11 +232,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
-      phase, sessionKey, audit, notices, startupError, hasRecovery, pendingRecoveryKey,
+      phase, sessionKey, audit, notices, idleSeconds, startupError, hasRecovery, pendingRecoveryKey,
       showRecoveryKey, confirmRecoveryKey, setup, unlock, recover, lock, dismissNotice,
     }),
     [
-      phase, sessionKey, audit, notices, startupError, hasRecovery, pendingRecoveryKey,
+      phase, sessionKey, audit, notices, idleSeconds, startupError, hasRecovery, pendingRecoveryKey,
       showRecoveryKey, confirmRecoveryKey, setup, unlock, recover, lock, dismissNotice,
     ],
   );

@@ -1395,7 +1395,7 @@
       return;
     }
     if (unsent() && !window.confirm("Quello che non hai inviato" + (covered ? "" : " per " + identity(patient)) + " andrà perso. Disconnettere?")) return;
-    if (lock && !window.confirm("Bloccare l'archivio sul computer? Per riaprirlo servirà la password.")) return;
+    if (lock && !window.confirm("Bloccare l'archivio sul computer? Quello che sul computer non è ancora salvato andrà perso, e per riaprirlo servirà la password.")) return;
     if (document.querySelector("#log .retry") && !window.confirm("Ci sono file non inviati o con esito sconosciuto: dopo non si potrà più riprovare. Disconnettere?"))
       return;
     var res;
