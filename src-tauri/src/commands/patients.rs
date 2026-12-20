@@ -128,12 +128,12 @@ impl AppCore {
 
     // ───── anamnesi ─────
 
-    pub fn save_anamnesis(&self, patient_id: &str, f: &AnamnesisFields) -> Res<AnamnesisDto> {
+    pub fn save_anamnesis(&self, patient_id: &str, base: Option<&str>, f: &AnamnesisFields) -> Res<AnamnesisDto> {
         for text in [f.allergies, f.conditions, f.medications] {
             check_len(text, crate::db::MAX_ANAMNESIS_FIELD_CHARS)?;
         }
         check_len(f.clinical_notes, crate::db::MAX_CLINICAL_NOTES_CHARS)?;
-        Ok(self.with_db(|db| db.save_anamnesis(patient_id, f))?.into())
+        Ok(self.with_db(|db| db.save_anamnesis_from(patient_id, base, f))?.into())
     }
 
     pub fn delete_note(&self, note_id: &str) -> Res<()> {
@@ -154,10 +154,11 @@ impl AppCore {
         self.with_db(|db| db.create_patient(f))
     }
 
-    /// Aggiorna dati e recapiti (un recapito vuoto viene cancellato).
-    pub fn update_patient(&self, id: &str, f: &PatientFields) -> Res<()> {
+    /// Aggiorna dati e recapiti (un recapito vuoto viene cancellato). `base`: la
+    /// `data_version` letta con la scheda.
+    pub fn update_patient(&self, id: &str, base: Option<&str>, f: &PatientFields) -> Res<()> {
         Self::check_patient_fields(f)?;
-        self.with_db(|db| db.update_patient(id, f))
+        self.with_db(|db| db.update_patient_from(id, base, f))
     }
 
     /// Apertura esplicita della scheda: registra VIEW_PATIENT (al massimo una volta ogni
@@ -185,7 +186,7 @@ impl AppCore {
         }
         Ok(PatientDto {
             id: p.id, first_name: p.first_name, last_name: p.last_name, birth_date: p.birth_date,
-            fiscal_code: p.fiscal_code, created_at: p.created_at, updated_at, in_trash: p.deleted_at.is_some(),
+            fiscal_code: p.fiscal_code, created_at: p.created_at, updated_at, data_version: p.updated_at, in_trash: p.deleted_at.is_some(),
             phone: p.phone, email: p.email, address: p.address, sex: p.sex, birth_place: p.birth_place,
             birth_place_code: p.birth_place_code, anamnesis: anamnesis.into(),
             chart: chart.into_iter().map(Into::into).collect(), privacy: privacy.into(),

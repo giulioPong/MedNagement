@@ -150,10 +150,12 @@ enum PhoneRequest {
     #[serde(rename_all = "camelCase")]
     Note { visit_date: String, reason: String, body: String, next_visit_date: Option<String> },
     /// Nome e recapiti; il resto della scheda (data di nascita, codice fiscale, tutore...) resta com'è.
+    /// `base`: la `contacts_version` ricevuta con i dati.
     #[serde(rename_all = "camelCase")]
-    Contacts { last_name: String, first_name: String, phone: String, email: String, address: String },
+    Contacts { base: Option<String>, last_name: String, first_name: String, phone: String, email: String, address: String },
+    /// `base`: la `anamnesis_version` ricevuta con i dati.
     #[serde(rename_all = "camelCase")]
-    Anamnesis { allergies: String, conditions: String, medications: String, clinical_notes: String },
+    Anamnesis { base: Option<String>, allergies: String, conditions: String, medications: String, clinical_notes: String },
     /// Orari già occupati di un giorno, per scegliere quando fissare. La risposta è `PhoneDay`.
     Day { day: String },
     /// Appuntamento per questo paziente.
@@ -181,6 +183,11 @@ struct PhoneCard {
     conditions: String,
     medications: String,
     clinical_notes: String,
+    /// Versioni da ridare salvando: dicono da quali dati è partito il telefono.
+    contacts_version: Option<String>,
+    anamnesis_version: Option<String>,
+    /// Non salvato: i dati erano cambiati sul computer. Gli altri campi sono quelli di adesso.
+    conflict: bool,
 }
 
 /// Messaggio per il telefono, con la maiuscola: "indirizzo email non valido" → "Indirizzo…".
@@ -334,6 +341,17 @@ impl AppCore {
             let json = serde_json::to_vec(&PhoneDay { busy }).map_err(|_| SaveError::Failed)?;
             return Ok(RecordReply { json: Zeroizing::new(json), changed: None });
         }
+        // dati cambiati sul computer dopo la lettura del telefono: non si salva niente e la
+        // risposta (cifrata) porta quelli di adesso, da confrontare con quelli scritti
+        let mut conflict = false;
+        let mut saved = |r: Result<(), crate::db::DbError>| match r {
+            Ok(()) => Ok(true),
+            Err(crate::db::DbError::StaleData) => {
+                conflict = true;
+                Ok(false)
+            }
+            Err(e) => Err(phone_db_error(e)),
+        };
         let changed = match &req {
             // il telefono mostra dati e anamnesi: conta come apertura della scheda
             PhoneRequest::Read {} => {
@@ -353,7 +371,7 @@ impl AppCore {
                 db.add_note(patient_id, &f).map_err(phone_db_error)?;
                 true
             }
-            PhoneRequest::Contacts { last_name, first_name, phone, email, address } => {
+            PhoneRequest::Contacts { base, last_name, first_name, phone, email, address } => {
                 let p = db.get_patient(patient_id).map_err(phone_db_error)?;
                 let guardian = p.guardian.as_ref().map(|g| GuardianFields {
                     role: &g.role,
@@ -380,15 +398,13 @@ impl AppCore {
                     && p.phone.as_deref().unwrap_or("") == phone.trim()
                     && p.email.as_deref().unwrap_or("") == email.trim()
                     && p.address.as_deref().unwrap_or("") == address.trim();
-                if !same {
-                    db.update_patient(patient_id, &f).map_err(phone_db_error)?;
-                }
-                !same
+                !same && saved(db.update_patient_from(patient_id, base.as_deref(), &f))?
             }
-            PhoneRequest::Anamnesis { allergies, conditions, medications, clinical_notes } => {
+            PhoneRequest::Anamnesis { base, allergies, conditions, medications, clinical_notes } => {
                 let before = db.get_anamnesis(patient_id).map_err(phone_db_error)?;
                 let f = AnamnesisFields { allergies, conditions, medications, clinical_notes };
-                let after = db.save_anamnesis(patient_id, &f).map_err(phone_db_error)?;
+                let mut after = before.clone();
+                saved(db.save_anamnesis_from(patient_id, base.as_deref(), &f).map(|a| after = a))?;
                 after != before
             }
             PhoneRequest::Appointment { day, start_min, duration_min, reason } => {
@@ -406,7 +422,7 @@ impl AppCore {
             }
             PhoneRequest::Day { .. } => false, // già risposto sopra
         };
-        let card = Self::phone_card(&db, patient_id).map_err(phone_db_error)?;
+        let card = PhoneCard { conflict, ..Self::phone_card(&db, patient_id).map_err(phone_db_error)? };
         let json = Zeroizing::new(serde_json::to_vec(&card).map_err(|_| SaveError::Failed)?);
         if !matches!(req, PhoneRequest::Read {}) {
             self.phone_activity();
@@ -428,6 +444,9 @@ impl AppCore {
             conditions: a.conditions,
             medications: a.medications,
             clinical_notes: a.clinical_notes,
+            contacts_version: p.updated_at,
+            anamnesis_version: a.updated_at,
+            conflict: false,
         })
     }
 

@@ -15,13 +15,15 @@ const TOKEN = "0a".repeat(16);
 const LINK = `#t=${TOKEN}&k=${"07".repeat(32)}`;
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
-const CARD = { lastName: "Rossi", firstName: "Mario", phone: "", email: "", address: "", allergies: "", conditions: "", medications: "", clinicalNotes: "" };
+const CARD = { lastName: "Rossi", firstName: "Mario", phone: "", email: "", address: "", allergies: "", conditions: "", medications: "", clinicalNotes: "", contactsVersion: null as string | null, anamnesisVersion: null as string | null };
 
 /** Codice di accesso del telefono abbinato. */
 let phone: string | null;
 let open: Target;
 let down: boolean;
-let sent: { path: string; patient: string; request?: { op: string } }[];
+/** La scheda com'è adesso sul computer. */
+let card: typeof CARD;
+let sent: { path: string; patient: string; request?: { op: string } & Record<string, unknown> }[];
 let confirmAnswer: boolean;
 let agenda: boolean;
 let listeners: Parameters<typeof document.addEventListener>[];
@@ -45,7 +47,15 @@ async function computer(path: string, init: { body: Uint8Array; headers: Record<
   if (path === "/scheda") {
     const { patientId, request } = JSON.parse(new TextDecoder().decode(plain));
     sent.push({ path, patient: patientId, request });
-    return reply(request.op === "day" ? { busy: [[540, 570], [600, 660]] } : CARD);
+    if (request.op === "day") return reply({ busy: [[540, 570], [600, 660]] });
+    // come `phone_record` in Rust: si salva solo partendo dalla versione di adesso
+    if (request.op === "contacts" || request.op === "anamnesis") {
+      const { op, base, ...fields } = request;
+      const version = `${op as "contacts" | "anamnesis"}Version` as const;
+      if (base !== card[version]) return reply({ ...card, conflict: true });
+      card = { ...card, ...fields, [version]: `${base}+` };
+    }
+    return reply({ ...card, conflict: false });
   }
   const idLength = plain[1];
   sent.push({ path, patient: new TextDecoder().decode(plain.subarray(2, 2 + idLength)) });
@@ -74,6 +84,7 @@ async function openPage(hash: string) {
 beforeEach(async () => {
   vi.useFakeTimers();
   open = ROSSI;
+  card = { ...CARD };
   down = false;
   sent = [];
   confirmAnswer = true;
@@ -221,6 +232,81 @@ describe("pagina del telefono", () => {
     $("anamnesis-send").click();
     await tick(10);
     expect(sent[2].patient).toBe("p2");
+  });
+
+  it("allergia aggiunta intanto sul computer: il telefono non la cancella", async () => {
+    $("tab-card").click();
+    await tick(10);
+    card = { ...card, allergies: "Penicillina", anamnesisVersion: "v1" };
+    type("a-notes", "porta bite");
+    $("anamnesis-send").click();
+    await tick(10);
+    // rifiutato: la nota resta, l'allergia arriva, e niente è stato salvato
+    expect(card).toMatchObject({ allergies: "Penicillina", clinicalNotes: "" });
+    expect($<HTMLTextAreaElement>("a-allergies").value).toBe("Penicillina");
+    expect($<HTMLTextAreaElement>("a-notes").value).toBe("porta bite");
+    expect($("anamnesis-conflict").textContent).toMatch(/Non ancora salvato.*Aggiornati con i dati del computer: Allergie\./);
+    expect($("status").textContent).not.toMatch(/Anamnesi salvata/);
+
+    $("anamnesis-send").click();
+    await tick(10);
+    expect(card).toMatchObject({ allergies: "Penicillina", clinicalNotes: "porta bite" });
+    expect($("anamnesis-conflict").hidden).toBe(true);
+    expect($("status").textContent).toMatch(/Anamnesi salvata/);
+  });
+
+  it("stesso campo cambiato da tutti e due: si vedono le due versioni e si sceglie", async () => {
+    $("tab-card").click();
+    await tick(10);
+    card = { ...card, allergies: "Penicillina", anamnesisVersion: "v1" };
+    type("a-allergies", "Lattice");
+    $("anamnesis-send").click();
+    await tick(10);
+    expect($("anamnesis-conflict").textContent).toMatch(/Sul computer: Penicillina.*Qui: Lattice/);
+
+    // senza scegliere non parte niente
+    const before = sent.length;
+    $("anamnesis-send").click();
+    await tick(10);
+    expect(sent).toHaveLength(before);
+    expect($("status").textContent).toBe("Scegli prima quale versione tenere: Allergie.");
+
+    [...$("anamnesis-conflict").querySelectorAll("button")].find((b) => b.textContent === "Tieni tutte e due")!.click();
+    $("anamnesis-send").click();
+    await tick(10);
+    expect(card.allergies).toBe("Penicillina\nLattice");
+  });
+
+  it("recapiti cambiati sul computer: conflitto anche lì, senza toccare l'anamnesi in bozza", async () => {
+    $("tab-card").click();
+    await tick(10);
+    card = { ...card, phone: "333 1234567", contactsVersion: "v1" };
+    type("a-notes", "bozza");
+    type("c-email", "mario@example.com");
+    $("contacts-send").click();
+    await tick(10);
+    expect(card.email).toBe("");
+    expect($<HTMLInputElement>("c-phone").value).toBe("333 1234567");
+    $("contacts-send").click();
+    await tick(10);
+    expect(card).toMatchObject({ phone: "333 1234567", email: "mario@example.com" });
+    expect($<HTMLTextAreaElement>("a-notes").value).toBe("bozza");
+  });
+
+  it("riaprendo \"Scheda\" i dati si rileggono, ma mai sopra una bozza", async () => {
+    $("tab-card").click();
+    await tick(10);
+    card = { ...card, allergies: "Penicillina", anamnesisVersion: "v1" };
+    $("tab-note").click();
+    $("tab-card").click();
+    await tick(10);
+    expect($<HTMLTextAreaElement>("a-allergies").value).toBe("Penicillina");
+    type("a-allergies", "Penicillina, lattice");
+    card = { ...card, allergies: "Aspirina", anamnesisVersion: "v2" };
+    $("tab-note").click();
+    $("tab-card").click();
+    await tick(10);
+    expect($<HTMLTextAreaElement>("a-allergies").value).toBe("Penicillina, lattice");
   });
 
   it("senza rete non si perde nulla e si ricollega da solo", async () => {

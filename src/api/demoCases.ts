@@ -531,7 +531,7 @@ export function buildDemoCases(today: Date): DemoCases {
     out.patients.push({
       id, firstName: c.first, lastName: c.last, birthDate: c.born, sex: c.sex, birthPlace, birthPlaceCode,
       fiscalCode: computeFiscalCode({ firstName: c.first, lastName: c.last, birthDate: c.born, sex: c.sex, placeCode: birthPlaceCode }),
-      createdAt: at(opened, "08:00"), updatedAt: at(Math.min(opened, ...days), "10:00"), inTrash: false,
+      createdAt: at(opened, "08:00"), updatedAt: at(Math.min(opened, ...days), "10:00"), dataVersion: null, inTrash: false,
       // per i minori e chi ha un amministratore i recapiti sono quelli del referente
       phone: c.guardian ? null : phone, email: c.guardian ? null : email, address: null,
       guardian: c.guardian ? { ...c.guardian, fiscalCode: null, phone, email: null } : null,

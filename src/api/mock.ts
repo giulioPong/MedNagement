@@ -22,15 +22,20 @@ const params = new URLSearchParams(location.search);
 const state = { initialized: !params.has("nuovo"), unlocked: false, failures: 0 };
 
 const now = new Date().toISOString();
+/** Come `next_version` in Rust: mai due volte la stessa. */
+let lastVersion = 0;
+const nextVersion = () => new Date((lastVersion = Math.max(Date.now(), lastVersion + 1))).toISOString();
+const stale = (): never => fail("STALE_DATA", "Questi dati sono stati cambiati nel frattempo, dal computer o dal telefono.");
+
 const emptyAnamnesis = (): Patient["anamnesis"] => ({ allergies: "", conditions: "", medications: "", clinicalNotes: "", updatedAt: null });
 /** Il riassunto si calcola a ogni lettura, come in Rust. */
 type MockPatient = Omit<Patient, "summary">;
 const patients: MockPatient[] = [
-  { id: "p1", firstName: "Mario", lastName: "Rossi", birthDate: "1958-03-14", fiscalCode: "RSSMRA58C14H501X", createdAt: now, updatedAt: now, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, guardian: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
-  { id: "p2", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", createdAt: now, updatedAt: now, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, guardian: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
-  { id: "p3", firstName: "Giovanni", lastName: "Esposito", birthDate: "1990-06-21", fiscalCode: null, createdAt: now, updatedAt: now, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, guardian: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
-  { id: "p4", firstName: "Francesca", lastName: "Romano", birthDate: "2011-01-30", fiscalCode: null, createdAt: now, updatedAt: now, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, guardian: { role: "genitore", name: "Romano Paola", fiscalCode: null, phone: "+39 347 765 4321", email: null }, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
-  { id: "p5", firstName: "Luca", lastName: "Rossini", birthDate: "1985-09-09", fiscalCode: null, createdAt: now, updatedAt: now, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, guardian: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
+  { id: "p1", firstName: "Mario", lastName: "Rossi", birthDate: "1958-03-14", fiscalCode: "RSSMRA58C14H501X", createdAt: now, updatedAt: now, dataVersion: null, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, guardian: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
+  { id: "p2", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", createdAt: now, updatedAt: now, dataVersion: null, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, guardian: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
+  { id: "p3", firstName: "Giovanni", lastName: "Esposito", birthDate: "1990-06-21", fiscalCode: null, createdAt: now, updatedAt: now, dataVersion: null, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, guardian: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
+  { id: "p4", firstName: "Francesca", lastName: "Romano", birthDate: "2011-01-30", fiscalCode: null, createdAt: now, updatedAt: now, dataVersion: null, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, guardian: { role: "genitore", name: "Romano Paola", fiscalCode: null, phone: "+39 347 765 4321", email: null }, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
+  { id: "p5", firstName: "Luca", lastName: "Rossini", birthDate: "1985-09-09", fiscalCode: null, createdAt: now, updatedAt: now, dataVersion: null, inTrash: false, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, guardian: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } },
 ];
 
 const doc = (id: string, patientId: string, name: string, mime: string, tag: DocumentInfo["categoryTag"], size: number, date: string): DocumentInfo => ({
@@ -106,9 +111,9 @@ for (const [id, days] of [["p1", 400], ["p2", 120], ["p3", 30], ["p4", 5], ["p5"
 const trashedAt = new Map<string, string>();
 const withPatient = new Set<string>();
 // vecchia scheda di De Luca con lo stesso codice fiscale della scheda attiva p2: conflitto al ripristino
-patients.push({ id: "p9", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", createdAt: now, updatedAt: now, inTrash: true, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, guardian: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } });
+patients.push({ id: "p9", firstName: "Maria Grazia", lastName: "De Luca", birthDate: "1972-11-02", fiscalCode: "DLCMGR72S42F839K", createdAt: now, updatedAt: now, dataVersion: null, inTrash: true, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, guardian: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } });
 trashedAt.set("p9", daysAgo(3));
-patients.push({ id: "p8", firstName: "Paolo", lastName: "Gallo", birthDate: "1949-07-07", fiscalCode: null, createdAt: now, updatedAt: now, inTrash: true, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, guardian: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } });
+patients.push({ id: "p8", firstName: "Paolo", lastName: "Gallo", birthDate: "1949-07-07", fiscalCode: null, createdAt: now, updatedAt: now, dataVersion: null, inTrash: true, phone: null, email: null, address: null, sex: null, birthPlace: null, birthPlaceCode: null, guardian: null, anamnesis: emptyAnamnesis(), chart: [], privacy: { signedOn: null, documentId: null } });
 trashedAt.set("p8", daysAgo(12));
 documents.push(doc("d8", "p8", "Panoramica 2019.jpg", "image/jpeg", "Panoramica", 2_100_000, "2019-04-02T09:00:00Z"));
 documents[documents.length - 1].deletedAt = daysAgo(12);
@@ -418,7 +423,7 @@ const handlers: MockHandlers = {
     const p: MockPatient = {
       id: `p${patients.length + 1}-${Date.now()}`,
       firstName: String(a.firstName), lastName: String(a.lastName), birthDate: String(a.birthDate),
-      fiscalCode, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), inTrash: false, anamnesis: emptyAnamnesis(),
+      fiscalCode, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), dataVersion: null, inTrash: false, anamnesis: emptyAnamnesis(),
       chart: [], privacy: { signedOn: null, documentId: null },
       phone: a.phone || null, email: a.email || null,
       address: a.address || null,
@@ -430,9 +435,10 @@ const handlers: MockHandlers = {
   },
   update_patient: async (a) => {
     const p = findPatient(a.id);
+    if (a.dataVersion !== p.dataVersion) stale();
     const fiscalCode = checkCf(a.fiscalCode, p.id);
     Object.assign(p, {
-      firstName: a.firstName, lastName: a.lastName, birthDate: a.birthDate, fiscalCode, updatedAt: new Date().toISOString(),
+      firstName: a.firstName, lastName: a.lastName, birthDate: a.birthDate, fiscalCode, updatedAt: new Date().toISOString(), dataVersion: nextVersion(),
       phone: a.phone || null, email: a.email || null,
       address: a.address || null,
       ...birthFields(a),
@@ -673,7 +679,7 @@ const handlers: MockHandlers = {
     return { ...audit };
   },
   system_info: async (a) => {
-    return { appVersion: "0.3.1", schemaVersion: 13, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" };
+    return { appVersion: "0.3.1", schemaVersion: 14, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" };
   },
   verify_archive: async (a) => {
     const list = documents;
@@ -866,10 +872,11 @@ const handlers: MockHandlers = {
   save_anamnesis: async (a) => {
     const p = findPatient(a.patientId);
     if (p.inTrash) fail("PATIENT_IN_TRASH", "Il paziente è nel cestino.");
+    if (a.base !== p.anamnesis.updatedAt) stale();
     const x = a.anamnesis;
     p.anamnesis = {
       allergies: x.allergies.trim(), conditions: x.conditions.trim(), medications: x.medications.trim(),
-      clinicalNotes: x.clinicalNotes.trim(), updatedAt: new Date().toISOString(),
+      clinicalNotes: x.clinicalNotes.trim(), updatedAt: nextVersion(),
     };
     return { ...p.anamnesis };
   },

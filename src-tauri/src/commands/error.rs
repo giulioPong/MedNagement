@@ -14,6 +14,7 @@ pub enum ErrorCode {
     InvalidState,
     DuplicateFiscalCode,
     PatientInTrash,
+    StaleData,
     TooLarge,
     Corrupted,
     FileMissing,
@@ -103,6 +104,7 @@ impl From<DbError> for CommandError {
                 Self::new(ErrorCode::DuplicateFiscalCode, "Esiste già una scheda con questo codice fiscale.").with_detail(existing_id)
             }
             PatientInTrash => Self::new(ErrorCode::PatientInTrash, "Il paziente è nel cestino."),
+            StaleData => Self::new(ErrorCode::StaleData, "Questi dati sono stati cambiati nel frattempo, dal computer o dal telefono."),
             AuditTampered { row_id, reason } => {
                 let e = Self::new(ErrorCode::AuditTampered, &format!("Registro degli accessi non coerente: {reason}"));
                 match row_id {

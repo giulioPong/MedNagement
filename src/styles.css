@@ -1406,6 +1406,34 @@ button.tag-button:hover {
   margin: 0;
 }
 
+/* dati cambiati da due parti: le due versioni una accanto all'altra, da scegliere */
+.version-conflict {
+  align-items: stretch;
+}
+
+.conflict-item {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 0.75rem;
+}
+
+.conflict-item h4 {
+  margin: 0 0 0.5rem;
+}
+
+.conflict-item dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0.25rem 1rem;
+  margin: 0 0 0.75rem;
+}
+
+.conflict-item dd {
+  margin: 0;
+  font-weight: 700;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* ───── caricamento ───── */
 
 .docs-head {

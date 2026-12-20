@@ -370,6 +370,7 @@
     }
     $("thumbs").textContent = "";
     pending = null;
+    nameInput.blur(); // un campo nascosto con il cursore terrebbe ferma la scheda
     confirmBox.hidden = true;
     choose.hidden = false;
   }
@@ -616,11 +617,12 @@
   var saved = null;
   var cardLoaded = false;
 
-  function fill(fields, card) {
+  function fill(op, fields, card) {
     fields.forEach(function (f) {
       $(f[0]).value = card[f[1]] || "";
-      saved[f[1]] = card[f[1]] || "";
     });
+    keep(op, fields, card);
+    closeConflict(op);
   }
 
   function values(fields) {
@@ -631,14 +633,110 @@
     return out;
   }
 
+  // Dati cambiati sul computer mentre qui si scriveva: il computer non salva e manda quelli di
+  // adesso. I campi toccati solo di là si aggiornano; per quelli cambiati da tutti e due si
+  // vedono le due versioni e si sceglie prima di salvare di nuovo.
+
+  /** Campi ancora da scegliere per modulo (`contacts`, `anamnesis`). */
+  var toChoose = { contacts: [], anamnesis: [] };
+
+  function closeConflict(op) {
+    toChoose[op] = [];
+    $(op + "-conflict").hidden = true;
+    $(op + "-conflict").textContent = "";
+  }
+
+  function line(box, text, strong) {
+    var p = document.createElement("p");
+    if (strong) {
+      var s = document.createElement("strong");
+      s.textContent = text;
+      p.appendChild(s);
+    } else p.textContent = text;
+    box.appendChild(p);
+    return p;
+  }
+
+  function openConflict(op, fields, card) {
+    var box = $(op + "-conflict");
+    closeConflict(op);
+    line(box, "Non ancora salvato: questi dati sono stati cambiati sul computer.", true);
+    var updated = [];
+    fields.forEach(function (f) {
+      var field = $(f[0]);
+      var label = document.querySelector('label[for="' + f[0] + '"]').textContent;
+      var before = (saved[f[1]] || "").trim();
+      var mine = field.value.trim();
+      var theirs = (card[f[1]] || "").trim();
+      if (theirs === before || theirs === mine) return;
+      if (mine === before) {
+        field.value = theirs;
+        updated.push(label);
+        return;
+      }
+      toChoose[op].push(label);
+      var item = document.createElement("div");
+      item.className = "versions";
+      line(item, label, true);
+      line(item, "Sul computer: " + (theirs || "(vuoto)"));
+      line(item, "Qui: " + (mine || "(vuoto)"));
+      var choose = function (text, value) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "button";
+        b.textContent = text;
+        b.addEventListener("click", function () {
+          if (ended || saving) return;
+          if (value !== null) field.value = value;
+          toChoose[op].splice(toChoose[op].indexOf(label), 1);
+          item.remove();
+          setStatus(toChoose[op].length > 0 ? "" : "Ora salva di nuovo.", false);
+        });
+        item.appendChild(b);
+      };
+      choose("Usa quella del computer", theirs);
+      choose("Tieni la mia", null);
+      if (op === "anamnesis" && mine && theirs) choose("Tieni tutte e due", theirs + "\n" + mine);
+      box.appendChild(item);
+    });
+    if (updated.length > 0) box.insertBefore(line(box, "Aggiornati con i dati del computer: " + updated.join(", ") + "."), box.children[1]);
+    keep(op, fields, card);
+    box.hidden = false;
+    setStatus("Non ancora salvato: controlla le modifiche fatte sul computer.", true);
+  }
+
+  /** Ricorda i dati del computer e la loro versione, senza toccare i campi. */
+  function keep(op, fields, card) {
+    fields.forEach(function (f) {
+      saved[f[1]] = card[f[1]] || "";
+    });
+    saved[op + "Version"] = card[op + "Version"];
+  }
+
   function unchanged(fields, v) {
     return fields.every(function (f) {
       return v[f[1]] === (saved[f[1]] || "").trim();
     });
   }
 
+  /** Scheda riaperta senza niente in sospeso: si rileggono i dati, che sul computer possono
+   * essere cambiati (un'allergia nuova non deve restare invisibile qui). */
+  async function refreshCard() {
+    if (ended || saving || cardEdited()) return;
+    var to = patient;
+    var card = await record({ op: "read" });
+    if (!card || patient !== to || cardEdited()) return;
+    fill("contacts", CONTACTS, card);
+    fill("anamnesis", ANAMNESIS, card);
+  }
+
+  function cardEdited() {
+    return !(unchanged(CONTACTS, values(CONTACTS)) && unchanged(ANAMNESIS, values(ANAMNESIS)));
+  }
+
   async function loadCard() {
-    if (cardLoaded || ended) return;
+    if (ended) return;
+    if (cardLoaded) return refreshCard();
     $("card-wait").textContent = "Caricamento dei dati…";
     var to = patient;
     var card = await record({ op: "read" });
@@ -648,8 +746,8 @@
       return;
     }
     saved = {};
-    fill(CONTACTS, card);
-    fill(ANAMNESIS, card);
+    fill("contacts", CONTACTS, card);
+    fill("anamnesis", ANAMNESIS, card);
     cardLoaded = true;
     $("card-wait").hidden = true;
     $("card-forms").hidden = false;
@@ -658,16 +756,26 @@
 
   async function saveForm(op, fields, done) {
     var v = values(fields);
+    if (toChoose[op].length > 0) {
+      setStatus("Scegli prima quale versione tenere: " + toChoose[op].join(", ") + ".", true);
+      return;
+    }
     if (unchanged(fields, v)) {
+      closeConflict(op);
       setStatus("Nessuna modifica da salvare.", false);
       return;
     }
     v.op = op;
+    v.base = saved[op + "Version"];
     setStatus("Salvataggio…", false);
     var to = patient;
     var card = await record(v);
     if (!card || patient !== to) return;
-    fill(fields, card);
+    if (card.conflict) {
+      openConflict(op, fields, card);
+      return;
+    }
+    fill(op, fields, card);
     patient.name = (card.lastName + " " + card.firstName).trim();
     $("who").textContent = patient.name;
     setStatus(done + " (" + patient.name + ")", false);
@@ -807,7 +915,7 @@
     return (
       pending !== null ||
       filled(["note-reason", "note-body", "note-next"].concat(AGENDA_FIELDS)) ||
-      (cardLoaded && !(unchanged(CONTACTS, values(CONTACTS)) && unchanged(ANAMNESIS, values(ANAMNESIS))))
+      (cardLoaded && cardEdited())
     );
   }
 
@@ -829,6 +937,8 @@
     });
     $("note-date").value = today();
     clearAgenda();
+    closeConflict("contacts");
+    closeConflict("anamnesis");
     saved = null;
     cardLoaded = false;
     $("card-forms").hidden = true;

@@ -82,7 +82,7 @@ export interface CommandMap {
   search_patients: Cmd<{ query: string; limit: number | null }, PatientHit[]>;
   list_patients: Cmd<{ query: string; filters: PatientFilters; sort: PatientSort; limit: number; offset: number }, PatientList>;
   create_patient: Cmd<{ firstName: string; lastName: string; birthDate: string; fiscalCode: string | null; phone: string | null; email: string | null; address: string | null; sex: Sex | null; birthPlace: string | null; birthPlaceCode: string | null; guardian: GuardianInput | null }, string>;
-  update_patient: Cmd<{ id: string; firstName: string; lastName: string; birthDate: string; fiscalCode: string | null; phone: string | null; email: string | null; address: string | null; sex: Sex | null; birthPlace: string | null; birthPlaceCode: string | null; guardian: GuardianInput | null }, void>;
+  update_patient: Cmd<{ id: string; dataVersion: string | null; firstName: string; lastName: string; birthDate: string; fiscalCode: string | null; phone: string | null; email: string | null; address: string | null; sex: Sex | null; birthPlace: string | null; birthPlaceCode: string | null; guardian: GuardianInput | null }, void>;
   get_patient: Cmd<{ id: string }, Patient>;
   delete_patient: Cmd<{ id: string }, void>;
   restore_patient: Cmd<{ id: string; clearFiscalCode: boolean | null }, void>;
@@ -97,7 +97,7 @@ export interface CommandMap {
   set_appointment_status: Cmd<{ id: string; status: AppointmentStatus }, Appointment>;
   delete_appointment: Cmd<{ id: string }, void>;
   get_stats: Cmd<NoArgs, StatsReport>;
-  save_anamnesis: Cmd<{ patientId: string; anamnesis: AnamnesisInput }, Anamnesis>;
+  save_anamnesis: Cmd<{ patientId: string; base: string | null; anamnesis: AnamnesisInput }, Anamnesis>;
   set_tooth: Cmd<{ patientId: string; tooth: number; conditions: ToothCondition[] }, ToothCondition[]>;
   set_document_teeth: Cmd<{ docId: string; teeth: number[] }, number[]>;
   set_privacy: Cmd<{ patientId: string; signedOn: string | null; documentId: string | null }, Privacy>;

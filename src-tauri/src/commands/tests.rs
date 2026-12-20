@@ -1281,7 +1281,7 @@ fn stato_di_backup_registro_e_sistema() {
     assert!(again.checked_at_ms >= a.checked_at_ms);
 
     let info = c.system_info().unwrap();
-    assert_eq!(info.schema_version, 13);
+    assert_eq!(info.schema_version, 14);
     assert_eq!(info.app_version, env!("CARGO_PKG_VERSION"));
     fs::remove_dir_all(dir).ok();
 }
@@ -1911,12 +1911,12 @@ fn scheda_con_anamnesi_e_richiami_via_comandi() {
     let a = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
     assert_eq!(c.get_patient(&a).unwrap().anamnesis.allergies, "");
     let f = AnamnesisFields { allergies: "Lattice", conditions: "", medications: "Cardioaspirina", clinical_notes: "" };
-    let saved = c.save_anamnesis(&a, &f).unwrap();
+    let saved = c.save_anamnesis(&a, None, &f).unwrap();
     assert_eq!(saved.allergies, "Lattice");
     // arriva con la scheda (stesso VIEW_PATIENT)
     let p = c.get_patient(&a).unwrap();
     assert_eq!((p.anamnesis.allergies.as_str(), p.anamnesis.medications.as_str()), ("Lattice", "Cardioaspirina"));
-    assert_eq!(code(c.save_anamnesis(&a, &AnamnesisFields { clinical_notes: &"x".repeat(10_001), ..f })), ErrorCode::InvalidInput);
+    assert_eq!(code(c.save_anamnesis(&a, saved.updated_at.as_deref(), &AnamnesisFields { clinical_notes: &"x".repeat(10_001), ..f })), ErrorCode::InvalidInput);
 
     let today: String = c.with_db(|db| Ok(db.conn().query_row("SELECT date('now','localtime')", [], |r| r.get(0)).unwrap())).unwrap();
     let next: String = c.with_db(|db| Ok(db.conn().query_row("SELECT date('now','localtime','+10 days')", [], |r| r.get(0)).unwrap())).unwrap();
@@ -1925,7 +1925,7 @@ fn scheda_con_anamnesi_e_richiami_via_comandi() {
     assert_eq!((r.len(), r[0].patient_id.as_str(), r[0].next_visit_date.as_str()), (1, a.as_str(), next.as_str()));
     c.lock().unwrap();
     assert_eq!(code(c.list_recalls()), ErrorCode::Locked);
-    assert_eq!(code(c.save_anamnesis(&a, &f)), ErrorCode::Locked);
+    assert_eq!(code(c.save_anamnesis(&a, None, &f)), ErrorCode::Locked);
     fs::remove_dir_all(dir).ok();
 }
 
@@ -2508,7 +2508,8 @@ fn telefono_scrive_nota_dati_e_anamnesi() {
 
     // nome e recapiti: il resto della scheda non si tocca
     let contacts = |email: &str| {
-        format!(r#"{{"op":"contacts","lastName":"Rossi","firstName":"Mario Luigi","phone":"333 1234567","email":"{email}","address":"Via Roma 1, Roma"}}"#)
+        let base = serde_json::to_string(&c.get_patient(&pid).unwrap().data_version).unwrap();
+        format!(r#"{{"op":"contacts","base":{base},"lastName":"Rossi","firstName":"Mario Luigi","phone":"333 1234567","email":"{email}","address":"Via Roma 1, Roma"}}"#)
     };
     let (status, msg) = phone.record(&contacts("non-una-email"));
     assert_eq!((status, msg.as_str()), (422, "Indirizzo email non valido"));
@@ -2523,7 +2524,7 @@ fn telefono_scrive_nota_dati_e_anamnesi() {
     assert_eq!(phone.record(&contacts("mario@example.com")).0, 200);
 
     // anamnesi
-    let anamnesis = r#"{"op":"anamnesis","allergies":"Penicillina","conditions":"","medications":"Cardioaspirina","clinicalNotes":""}"#;
+    let anamnesis = r#"{"op":"anamnesis","base":null,"allergies":"Penicillina","conditions":"","medications":"Cardioaspirina","clinicalNotes":""}"#;
     assert_eq!(phone.record(anamnesis).0, 200);
     let p = c.get_patient(&pid).unwrap();
     assert_eq!((p.anamnesis.allergies.as_str(), p.anamnesis.medications.as_str()), ("Penicillina", "Cardioaspirina"));
@@ -2541,6 +2542,83 @@ fn telefono_scrive_nota_dati_e_anamnesi() {
     let st = c.phone_status();
     assert_eq!((st.updates, st.received), (3, 0));
     assert_eq!(events.lock().unwrap().iter().map(|s| s.updates).max(), Some(3));
+    c.lock().unwrap();
+}
+
+/// PC e telefono con la stessa scheda aperta: chi salva per secondo, partendo da dati vecchi,
+/// non cancella quello che ha scritto l'altro. Nei due sensi, per anamnesi e recapiti.
+#[test]
+fn pc_e_telefono_non_si_cancellano_le_modifiche() {
+    let (_dir, c) = core();
+    let c = Arc::new(c.with_phone_ip(std::net::Ipv4Addr::LOCALHOST));
+    c.setup_vault(PW).unwrap();
+    let fields = PatientFields::new("Mario", "Rossi", "1980-05-12", None);
+    let pid = c.create_patient(&fields).unwrap();
+    let mut phone = PhoneClient::pair(&c.phone_start(|_| {}, || {}).unwrap(), &pid);
+    c.phone_patient(Some(&pid)).unwrap();
+    let json = |(status, body): (u16, String)| -> serde_json::Value {
+        assert_eq!(status, 200, "{body}");
+        serde_json::from_str(&body).unwrap()
+    };
+    let anamnesis = |base: &serde_json::Value, allergies: &str, notes: &str| {
+        format!(r#"{{"op":"anamnesis","base":{base},"allergies":"{allergies}","conditions":"","medications":"","clinicalNotes":"{notes}"}}"#)
+    };
+    let contacts = |base: &serde_json::Value, phone: &str, email: &str| {
+        format!(r#"{{"op":"contacts","base":{base},"lastName":"Rossi","firstName":"Mario","phone":"{phone}","email":"{email}","address":""}}"#)
+    };
+
+    // il telefono legge, poi il PC aggiunge un'allergia e un'email
+    let read = json(phone.record(r#"{"op":"read"}"#));
+    assert_eq!((&read["anamnesisVersion"], &read["contactsVersion"], &read["conflict"]), (&serde_json::Value::Null, &serde_json::Value::Null, &false.into()));
+    let pc = c.save_anamnesis(&pid, None, &AnamnesisFields { allergies: "Penicillina", ..Default::default() }).unwrap();
+    c.update_patient(&pid, None, &PatientFields { email: Some("mario@example.com"), ..fields }).unwrap();
+    let events = audit_details(&c, "UPDATE_PATIENT").len();
+
+    // il telefono salva partendo dai dati vecchi: rifiutato, con i dati di adesso
+    let r = json(phone.record(&anamnesis(&read["anamnesisVersion"], "", "porta bite")));
+    assert_eq!((&r["conflict"], r["allergies"].as_str(), r["clinicalNotes"].as_str()), (&true.into(), Some("Penicillina"), Some("")));
+    assert_eq!(r["anamnesisVersion"].as_str(), pc.updated_at.as_deref());
+    let k = json(phone.record(&contacts(&read["contactsVersion"], "333 1234567", "")));
+    assert_eq!((&k["conflict"], k["email"].as_str(), k["phone"].as_str()), (&true.into(), Some("mario@example.com"), Some("")));
+    let p = c.get_patient(&pid).unwrap();
+    assert_eq!((p.anamnesis, p.email.as_deref(), p.phone), (pc.clone(), Some("mario@example.com"), None));
+    assert_eq!(audit_details(&c, "UPDATE_PATIENT").len(), events, "un rifiuto non è una modifica");
+    assert_eq!(c.phone_status().updates, 0, "il PC non ha niente da ricaricare");
+
+    // visti i dati di adesso, il telefono salva
+    let r = json(phone.record(&anamnesis(&r["anamnesisVersion"], "Penicillina", "porta bite")));
+    assert_eq!((&r["conflict"], r["clinicalNotes"].as_str()), (&false.into(), Some("porta bite")));
+    let k = json(phone.record(&contacts(&k["contactsVersion"], "333 1234567", "mario@example.com")));
+    assert_eq!(k["conflict"], false);
+
+    // ora è il PC a essere indietro: stesso rifiuto
+    let stale = c.save_anamnesis(&pid, pc.updated_at.as_deref(), &AnamnesisFields { allergies: "Lattice", ..Default::default() });
+    assert_eq!(code(stale), ErrorCode::StaleData);
+    assert_eq!(code(c.update_patient(&pid, p.data_version.as_deref(), &fields)), ErrorCode::StaleData);
+    let p = c.get_patient(&pid).unwrap();
+    assert_eq!((p.anamnesis.allergies.as_str(), p.anamnesis.clinical_notes.as_str()), ("Penicillina", "porta bite"));
+    assert_eq!((p.phone.as_deref(), p.email.as_deref()), (Some("333 1234567"), Some("mario@example.com")));
+
+    // risposta persa e stesso invio ripetuto: è già salvato, non un conflitto
+    let again = json(phone.record(&anamnesis(&pc.updated_at.clone().into(), "Penicillina", "porta bite")));
+    assert_eq!(again["conflict"], false);
+    // una visita non fa scadere i moduli aperti
+    c.add_note(&pid, &NoteFields { visit_date: "2026-01-10", reason: "Igiene", ..Default::default() }).unwrap();
+    assert_eq!(c.get_patient(&pid).unwrap().data_version, p.data_version);
+
+    // archivio bloccato: niente scrittura e niente dati, anche con la versione giusta
+    c.lock().unwrap();
+    let current = serde_json::Value::from(p.anamnesis.updated_at.clone());
+    let refused = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| phone.record(&anamnesis(&current, "", ""))));
+    assert!(!matches!(refused, Ok((200, _))), "dopo il blocco il telefono non salva");
+    c.unlock(PW).unwrap();
+    assert_eq!(c.get_patient(&pid).unwrap().anamnesis, p.anamnesis);
+
+    // nuova sessione e nuovo collegamento: una versione vecchia resta vecchia
+    let mut phone = PhoneClient::pair(&c.phone_start(|_| {}, || {}).unwrap(), &pid);
+    c.phone_patient(Some(&pid)).unwrap();
+    let r = json(phone.record(&anamnesis(&read["anamnesisVersion"], "", "vecchia")));
+    assert_eq!((&r["conflict"], r["allergies"].as_str()), (&true.into(), Some("Penicillina")));
     c.lock().unwrap();
 }
 

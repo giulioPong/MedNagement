@@ -41,7 +41,7 @@ export const api = {
   createPatient: (p: Pick<Patient, "firstName" | "lastName" | "birthDate" | "fiscalCode" | "phone" | "email" | "address" | "sex" | "birthPlace" | "birthPlaceCode"> & { guardian: GuardianInput | null }) =>
     call("create_patient", { ...p }),
   updatePatient: (
-    p: Pick<Patient, "id" | "firstName" | "lastName" | "birthDate" | "fiscalCode" | "phone" | "email" | "address" | "sex" | "birthPlace" | "birthPlaceCode"> & { guardian: GuardianInput | null },
+    p: Pick<Patient, "id" | "dataVersion" | "firstName" | "lastName" | "birthDate" | "fiscalCode" | "phone" | "email" | "address" | "sex" | "birthPlace" | "birthPlaceCode"> & { guardian: GuardianInput | null },
   ) => call("update_patient", { ...p }),
   listNotes: (patientId: string) => call("list_notes", { patientId }),
   addNote: (patientId: string, note: NoteInput) => call("add_note", { patientId, note }),
@@ -57,7 +57,9 @@ export const api = {
   deleteAppointment: (id: string) => call("delete_appointment", { id }),
   /** Statistiche dell'archivio: totali, spazio e serie mensili (solo conteggi). */
   getStats: () => call("get_stats"),
-  saveAnamnesis: (patientId: string, anamnesis: AnamnesisInput) => call("save_anamnesis", { patientId, anamnesis }),
+  /** `base`: l'`updatedAt` dell'anamnesi da cui si è partiti; se è cambiata, STALE_DATA. */
+  saveAnamnesis: (patientId: string, base: string | null, anamnesis: AnamnesisInput) =>
+    call("save_anamnesis", { patientId, base, anamnesis }),
   /** Condizioni di un dente (vuoto = sano). */
   setTooth: (patientId: string, tooth: number, conditions: ToothCondition[]) =>
     call("set_tooth", { patientId, tooth, conditions }),

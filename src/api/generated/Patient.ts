@@ -10,7 +10,12 @@ export type Patient = { id: string, firstName: string, lastName: string, birthDa
 /**
  * Ultima modifica della scheda (vedi `Db::patient_last_change`).
  */
-updatedAt: string | null, inTrash: boolean, phone: string | null, email: string | null, address: string | null, 
+updatedAt: string | null, 
+/**
+ * Versione di dati e recapiti, da ridare a `update_patient`. Diversa da `updated_at`: non
+ * cambia con visite, documenti o anamnesi (che ha la sua).
+ */
+dataVersion: string | null, inTrash: boolean, phone: string | null, email: string | null, address: string | null, 
 /**
  * `"M"` o `"F"`.
  */

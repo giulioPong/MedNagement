@@ -2043,3 +2043,47 @@ fn purge_del_paziente_toglie_gli_appuntamenti() {
     let n: i64 = d.conn.query_row("SELECT count(*) FROM appointments", [], |r| r.get(0)).unwrap();
     assert_eq!(n, 0);
 }
+
+// ── versioni: salvataggi partiti da dati vecchi ──
+
+#[test]
+fn salvataggio_da_dati_vecchi_rifiutato() {
+    let d = db();
+    let base = PatientFields::new("Mario", "Rossi", "1980-05-12", Some(CF));
+    let id = d.create_patient(&base).unwrap();
+    assert_eq!(d.get_patient(&id).unwrap().updated_at, None, "mai modificata");
+
+    d.update_patient_from(&id, None, &PatientFields { phone: Some("333 1234567"), ..base }).unwrap();
+    let v1 = d.get_patient(&id).unwrap().updated_at;
+    assert!(v1.is_some());
+    for stale in [None, Some("2000-01-01T00:00:00.000Z")] {
+        assert!(matches!(d.update_patient_from(&id, stale, &base), Err(DbError::StaleData)));
+    }
+    assert_eq!(d.get_patient(&id).unwrap().phone.as_deref(), Some("333 1234567"));
+
+    let f = AnamnesisFields { allergies: "Penicillina", ..Default::default() };
+    let a1 = d.save_anamnesis_from(&id, None, &f).unwrap();
+    assert!(matches!(d.save_anamnesis_from(&id, None, &AnamnesisFields::default()), Err(DbError::StaleData)));
+    assert_eq!(d.save_anamnesis_from(&id, None, &f).unwrap(), a1, "stesso contenuto: già salvato");
+    assert_eq!(d.get_patient(&id).unwrap().updated_at, v1, "l'anamnesi ha la sua versione");
+
+    // il ripristino che toglie il codice fiscale cambia i dati: anche lui fa scadere la versione
+    d.soft_delete_patient(&id).unwrap();
+    assert_eq!(d.get_patient(&id).unwrap().updated_at, v1);
+    d.restore_patient_without_fiscal_code(&id).unwrap();
+    assert!(matches!(d.update_patient_from(&id, v1.as_deref(), &base), Err(DbError::StaleData)));
+}
+
+#[test]
+fn versione_sempre_successiva() {
+    let d = db();
+    // stesso millisecondo o orologio portato indietro: mai la versione di prima
+    let future = "2999-12-31T23:59:59.999Z";
+    assert_eq!(next_version(&d.conn, Some(future)).unwrap(), "3000-01-01T00:00:00.001Z");
+    let mut v = next_version(&d.conn, None).unwrap();
+    for _ in 0..200 {
+        let next = next_version(&d.conn, Some(&v)).unwrap();
+        assert!(next > v, "{next} dopo {v}");
+        v = next;
+    }
+}

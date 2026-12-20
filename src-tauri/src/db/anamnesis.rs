@@ -38,7 +38,8 @@ impl Db {
 
     /// Salva l'anamnesi di un paziente attivo. Se non cambia nulla non scrive niente (né
     /// registro né data di modifica). Restituisce quella salvata.
-    pub fn save_anamnesis(&self, patient_id: &str, f: &AnamnesisFields) -> Result<Anamnesis> {
+    /// `base` è l'`updated_at` letto da chi salva: se nel frattempo è cambiata, `StaleData`.
+    pub fn save_anamnesis_from(&self, patient_id: &str, base: Option<&str>, f: &AnamnesisFields) -> Result<Anamnesis> {
         let (allergies, conditions, medications, notes) =
             (f.allergies.trim(), f.conditions.trim(), f.medications.trim(), f.clinical_notes.trim());
         check(allergies, MAX_ANAMNESIS_FIELD_CHARS, "testo delle allergie troppo lungo")?;
@@ -60,16 +61,27 @@ impl Db {
             {
                 return Ok(current);
             }
+            if current.updated_at.as_deref() != base {
+                return Err(DbError::StaleData);
+            }
+            let version = next_version(c, base)?;
             c.execute(
                 "INSERT INTO patient_anamnesis (patient_id, allergies, conditions, medications, clinical_notes, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
                  ON CONFLICT(patient_id) DO UPDATE SET allergies = excluded.allergies, conditions = excluded.conditions,
                      medications = excluded.medications, clinical_notes = excluded.clinical_notes,
                      updated_at = excluded.updated_at",
-                params![patient_id, allergies, conditions, medications, notes],
+                params![patient_id, allergies, conditions, medications, notes, version],
             )?;
             self.audit_append(c, "UPDATE_PATIENT", Some(patient_id), Some("anamnesis=1"))?;
             self.get_anamnesis(patient_id)
         })
+    }
+
+    /// Salva sopra la versione attuale, qualunque sia: solo per preparare i dati nei test.
+    #[cfg(test)]
+    pub fn save_anamnesis(&self, patient_id: &str, f: &AnamnesisFields) -> Result<Anamnesis> {
+        let base = self.get_anamnesis(patient_id)?.updated_at;
+        self.save_anamnesis_from(patient_id, base.as_deref(), f)
     }
 }

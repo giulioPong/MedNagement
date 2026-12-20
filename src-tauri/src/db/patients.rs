@@ -93,16 +93,16 @@ impl Db {
 
     fn restore_patient_inner(&self, id: &str, clear_fiscal_code: bool) -> Result<()> {
         self.tx(|c| {
-            let row: Option<(Option<String>, Option<String>)> = c
-                .query_row("SELECT deleted_at, fiscal_code FROM patients WHERE id = ?1", params![id], |r| {
-                    Ok((r.get(0)?, r.get(1)?))
+            let row: Option<(Option<String>, Option<String>, Option<String>)> = c
+                .query_row("SELECT deleted_at, fiscal_code, updated_at FROM patients WHERE id = ?1", params![id], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?))
                 })
                 .optional()?;
-            let (ts, cf) = row.ok_or(DbError::NotFound)?;
+            let (ts, cf, version) = row.ok_or(DbError::NotFound)?;
             ts.ok_or(DbError::InvalidState("il paziente non è nel cestino"))?;
             let cleared = clear_fiscal_code && cf.is_some();
             if cleared {
-                c.execute("UPDATE patients SET fiscal_code = NULL WHERE id = ?1", params![id])?;
+                c.execute("UPDATE patients SET fiscal_code = NULL, updated_at = ?2 WHERE id = ?1", params![id, next_version(c, version.as_deref())?])?;
             } else if let Some(cf) = cf
                 && let Some(existing_id) = active_patient_by_cf(c, &cf, Some(id))?
             {
@@ -121,7 +121,8 @@ impl Db {
 
     /// Modifica dati e recapiti di un paziente attivo (stessi controlli della creazione); un
     /// recapito `None` o vuoto viene cancellato.
-    pub fn update_patient(&self, id: &str, f: &PatientFields) -> Result<()> {
+    /// `base` è l'`updated_at` letto da chi salva: se nel frattempo è cambiato, `StaleData`.
+    pub fn update_patient_from(&self, id: &str, base: Option<&str>, f: &PatientFields) -> Result<()> {
         let birth = f.birth_date;
         let (phone, email) = normalize_contacts(f.phone, f.email)?;
         let address = normalize_address(f.address)?;
@@ -137,6 +138,11 @@ impl Db {
                 Some(Some(_)) => return Err(DbError::PatientInTrash),
                 Some(None) => {}
             }
+            let current: Option<String> = c.query_row("SELECT updated_at FROM patients WHERE id = ?1", params![id], |r| r.get(0))?;
+            if current.as_deref() != base {
+                return Err(DbError::StaleData);
+            }
+            let version = next_version(c, base)?;
             check_birth_date(c, birth)?;
             if let Some(cf) = &cf
                 && let Some(existing_id) = active_patient_by_cf(c, cf, Some(id))?
@@ -148,16 +154,25 @@ impl Db {
                                      phone = ?6, email = ?7, address = ?8,
                                      sex = ?9, birth_place = ?10, birth_place_code = ?11,
                                      guardian_role = ?12, guardian_name = ?13, guardian_fiscal_code = ?14,
-                                     guardian_phone = ?15, guardian_email = ?16
+                                     guardian_phone = ?15, guardian_email = ?16,
+                                     updated_at = ?17
                  WHERE id = ?5",
                 params![
                     first, last, birth, cf, id, phone, email, address, sex, place, place_code,
                     g.as_ref().map(|g| &g.role), g.as_ref().map(|g| &g.name), g.as_ref().and_then(|g| g.fiscal_code.as_ref()),
-                    g.as_ref().and_then(|g| g.phone.as_ref()), g.as_ref().and_then(|g| g.email.as_ref())
+                    g.as_ref().and_then(|g| g.phone.as_ref()), g.as_ref().and_then(|g| g.email.as_ref()),
+                    version
                 ],
             )?;
             self.audit_append(c, "UPDATE_PATIENT", Some(id), None)
         })
+    }
+
+    /// Modifica sopra la versione attuale, qualunque sia: solo per preparare i dati nei test.
+    #[cfg(test)]
+    pub fn update_patient(&self, id: &str, f: &PatientFields) -> Result<()> {
+        let base = self.get_patient(id)?.updated_at;
+        self.update_patient_from(id, base.as_deref(), f)
     }
 
     /// Ultima modifica della scheda (UTC, ISO), dal registro degli accessi: anagrafica,
@@ -355,7 +370,7 @@ impl Db {
             .query_row(
                 "SELECT id, first_name, last_name, birth_date, fiscal_code, created_at, deleted_at, phone, email, address,
                         sex, birth_place, birth_place_code,
-                        guardian_role, guardian_name, guardian_fiscal_code, guardian_phone, guardian_email
+                        guardian_role, guardian_name, guardian_fiscal_code, guardian_phone, guardian_email, updated_at
                  FROM patients WHERE id = ?1",
                 params![id],
                 |r| {
@@ -370,6 +385,7 @@ impl Db {
                             }),
                             _ => None,
                         },
+                        updated_at: r.get(18)?,
                     })
                 },
             )
