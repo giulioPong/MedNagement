@@ -2947,3 +2947,817 @@ fn foto_dal_telefono_non_per_pazienti_nel_cestino_e_disconnetti() {
     assert_eq!(c.phone_patient(Some(&pid)).unwrap(), None, "una scheda nel cestino non si segue");
     assert_eq!(code(c.phone_patient(Some("non-esiste"))), ErrorCode::NotFound);
 }
+
+// ───── audit, passata 2: comportamento ai margini ─────
+
+/// Data di oggi più `days` giorni, come la calcola il database (ora locale).
+fn audit_day(c: &AppCore, days: i64) -> String {
+    let g = c.lock_session();
+    let db = &g.as_ref().expect("sessione aperta").db;
+    db.conn().query_row("SELECT date('now','localtime', ?1)", [format!("{days:+} days")], |r| r.get(0)).unwrap()
+}
+
+fn audit_note<'a>(visit: &'a str, next: Option<&'a str>) -> NoteFields<'a> {
+    NoteFields { visit_date: visit, reason: "Controllo", body: "", next_visit_date: next, document_ids: &[], teeth: &[] }
+}
+
+fn audit_appt<'a>(patient: Option<&'a str>, label: &'a str, day: &'a str, start: u16, dur: u16) -> crate::db::AppointmentFields<'a> {
+    crate::db::AppointmentFields { patient_id: patient, label, day, start_min: start, duration_min: dur, reason: "" }
+}
+
+/// Ad archivio bloccato ogni comando che tocca i dati risponde LOCKED (pass 1, punto 1).
+#[test]
+fn audit_ogni_comando_rifiuta_l_archivio_bloccato() {
+    let (dir, c) = core();
+    let c = Arc::new(c.with_phone_ip(std::net::Ipv4Addr::LOCALHOST));
+    c.setup_vault(PW).unwrap();
+    c.confirm_recovery_key().unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let f = dir.join("rx.jpg");
+    fs::write(&f, data(100)).unwrap();
+    c.upload_documents(&pid, &items(&[s(&f)], "Panoramica"), |_, _| {}).unwrap();
+    let doc = c.list_documents(&pid, None).unwrap()[0].id.clone();
+    let day = audit_day(&c, 1);
+    let appt = c.add_appointment(&audit_appt(Some(&pid), "", &day, 600, 30)).unwrap().id;
+    let note = c.add_note(&pid, &audit_note("2020-01-01", None)).unwrap().id;
+    let prefs = c.get_preferences();
+    let out = outdir(&dir);
+    c.lock().unwrap();
+
+    let pf = PatientFields::new("Anna", "Bianchi", "1990-01-01", None);
+    let mut got: Vec<(&str, ErrorCode)> = Vec::new();
+    macro_rules! chk { ($name:expr, $e:expr) => { got.push(($name, match $e { Ok(_) => ErrorCode::Internal, Err(e) => e.code })); }; }
+    chk!("search_patients", c.search_patients("ros", 10));
+    chk!("list_patients", c.list_patients("name", 10, 0));
+    chk!("create_patient", c.create_patient(&pf));
+    chk!("update_patient", c.update_patient(&pid, None, &pf));
+    chk!("get_patient", c.get_patient(&pid));
+    chk!("delete_patient", c.delete_patient(&pid));
+    chk!("restore_patient", c.restore_patient(&pid));
+    chk!("restore_patient_without_fiscal_code", c.restore_patient_without_fiscal_code(&pid));
+    chk!("list_documents", c.list_documents(&pid, None));
+    chk!("delete_document", c.delete_document(&doc));
+    chk!("restore_document", c.restore_document(&doc));
+    chk!("reassign_document", c.reassign_document(&doc, &pid));
+    chk!("update_document_category", c.update_document_category(&doc, "Foto"));
+    chk!("list_trash", c.list_trash());
+    chk!("upload_documents", c.upload_documents(&pid, &items(&[s(&f)], "Foto"), |_, _| {}));
+    chk!("open_document", c.open_document(&doc));
+    chk!("export_document", c.export_document(&doc, &out.join("a.jpg")));
+    chk!("export_patient_zip", c.export_patient_zip(&pid, &out.join("a.zip")));
+    chk!("list_notes", c.list_notes(&pid));
+    chk!("add_note", c.add_note(&pid, &audit_note("2020-01-01", None)));
+    chk!("update_note", c.update_note(&note, &audit_note("2020-01-02", None)));
+    chk!("delete_note", c.delete_note(&note));
+    chk!("list_recalls", c.list_recalls());
+    chk!("list_appointments", c.list_appointments(&day));
+    chk!("add_appointment", c.add_appointment(&audit_appt(None, "Tizio", &day, 700, 30)));
+    chk!("update_appointment", c.update_appointment(&appt, &audit_appt(Some(&pid), "", &day, 640, 30)));
+    chk!("set_appointment_status", c.set_appointment_status(&appt, "annullato"));
+    chk!("delete_appointment", c.delete_appointment(&appt));
+    chk!("get_stats", c.get_stats());
+    chk!("save_anamnesis", c.save_anamnesis(&pid, None, &AnamnesisFields::default()));
+    chk!("export_archive_zip", c.export_archive_zip(PW, &out.join("tutto.zip")));
+    chk!("prepare_uninstall", c.prepare_uninstall(true, Some(PW)));
+    chk!("backup_config", c.backup_config());
+    chk!("set_tooth", c.set_tooth(&pid, 36, &["carie".to_string()]));
+    chk!("set_document_teeth", c.set_document_teeth(&doc, &[36]));
+    chk!("set_privacy", c.set_privacy(&pid, Some("2020-01-01"), None));
+    chk!("print_templates", c.print_templates());
+    chk!("set_print_templates", c.set_print_templates(PrintTemplates::default()));
+    chk!("trash_settings", c.trash_settings());
+    chk!("set_trash_settings", c.set_trash_settings(PW, Some(30), true));
+    chk!("export_audit_csv", c.export_audit_csv(&out.join("r.csv"), None, None));
+    chk!("preview_import", c.preview_import(&out));
+    chk!("import_directory", c.import_directory(&out, |_, _| {}));
+    chk!("maintenance", c.maintenance());
+    chk!("purge_trash", c.purge_trash(Some(PW), &[doc.clone()], &[]));
+    chk!("set_preferences", c.set_preferences(prefs.clone()));
+    chk!("backup_status", c.backup_status());
+    chk!("audit_status", c.audit_status());
+    chk!("verify_audit_now", c.verify_audit_now());
+    chk!("system_info", c.system_info());
+    chk!("verify_archive", c.verify_archive(|_, _| {}));
+    chk!("list_quarantine", c.list_quarantine());
+    chk!("open_quarantined", c.open_quarantined("x.enc"));
+    chk!("restore_quarantined", c.restore_quarantined("x.enc", &pid, "a.jpg", "Foto"));
+    chk!("export_logs", c.export_logs(&out.join("log.zip")));
+    chk!("keep_alive", c.keep_alive());
+    chk!("regenerate_recovery_key", c.regenerate_recovery_key(PW));
+    chk!("confirm_recovery_key", c.confirm_recovery_key());
+    chk!("change_password", c.change_password(PW, "un'altra password lunga"));
+    chk!("phone_start", c.phone_start(|_| {}, || {}));
+    chk!("phone_patient", c.phone_patient(Some(&pid)));
+    let wrong: Vec<_> = got.iter().filter(|(_, e)| *e != ErrorCode::Locked).collect();
+    assert!(wrong.is_empty(), "comandi che non rispondono LOCKED ad archivio bloccato: {wrong:?}");
+    assert!(!out.join("a.jpg").exists() && !out.join("a.zip").exists() && !out.join("tutto.zip").exists());
+    assert!(!dir.join(crate::commands::uninstall::DELETE_DATA_MARKER).exists());
+    c.unlock(PW).unwrap();
+    assert_eq!(c.list_documents(&pid, None).unwrap().len(), 1, "nulla è cambiato");
+    assert_eq!(c.get_patient(&pid).unwrap().first_name, "Mario");
+}
+
+/// Nomi con caratteri strani, lunghezze e date di nascita ai limiti.
+#[test]
+fn audit_dati_del_paziente_ai_margini() {
+    let (_dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let new = |first: &str, last: &str, birth: &str, cf: Option<&str>| c.create_patient(&PatientFields::new(first, last, birth, cf));
+    // obbligatori: vuoti o solo spazi
+    assert_eq!(code(new("", "Rossi", "1980-01-01", None)), ErrorCode::InvalidInput);
+    assert_eq!(code(new(" \t\n", "Rossi", "1980-01-01", None)), ErrorCode::InvalidInput);
+    // lunghezza: 100 caratteri sì, 101 no, 10k e 1 MB no
+    assert!(new(&"a".repeat(100), "Rossi", "1980-01-01", None).is_ok());
+    assert_eq!(code(new(&"a".repeat(101), "Rossi", "1980-01-01", None)), ErrorCode::InvalidInput);
+    assert_eq!(code(new(&"a".repeat(10_000), "Rossi", "1980-01-01", None)), ErrorCode::InvalidInput);
+    assert_eq!(code(new("Mario", &"é".repeat(1 << 20), "1980-01-01", None)), ErrorCode::InvalidInput);
+    // date: 29 febbraio solo negli anni bisestili; dal 1900 a oggi
+    assert!(new("Bis", "Sesto", "2024-02-29", None).is_ok());
+    for bad in ["2023-02-29", "1900-02-29", "1899-12-31", "9999-12-31", "2024-13-01", "2024-1-1", "", "oggi"] {
+        assert_eq!(code(new("Data", "Errata", bad, None)), ErrorCode::InvalidInput, "{bad}");
+    }
+    assert!(new("Primo", "Novecento", "1900-01-01", None).is_ok());
+    let tomorrow = audit_day(&c, 1);
+    assert_eq!(code(new("Non", "Nato", &tomorrow, None)), ErrorCode::InvalidInput);
+    assert!(new("Nato", "Oggi", &audit_day(&c, 0), None).is_ok());
+    // codice fiscale: normalizzato, 16 alfanumerici; il carattere di controllo non è verificato
+    // (né qui né nell'interfaccia, `patientValidation.ts:171`)
+    let id = new("Mario", "Verdi", "1980-01-01", Some(" rss mra 80a01 h501u ")).unwrap();
+    assert_eq!(c.get_patient(&id).unwrap().fiscal_code.as_deref(), Some("RSSMRA80A01H501U"));
+    assert!(new("Mario", "Neri", "1980-01-01", Some("RSSMRA80A01H501A")).is_ok(), "controllo sbagliato, accettato come in UI");
+    assert_eq!(code(new("Mario", "Gialli", "1980-01-01", Some("RSSMRA80A01H501"))), ErrorCode::InvalidInput);
+    assert_eq!(code(new("Mario", "Gialli", "1980-01-01", Some("RSSMRA80A01H50-U"))), ErrorCode::InvalidInput);
+    // UUID non validi o di nessuno
+    assert_eq!(code(c.get_patient("non-un-uuid")), ErrorCode::NotFound);
+    assert_eq!(code(c.get_patient(&uuid::Uuid::new_v4().to_string())), ErrorCode::NotFound);
+    assert_eq!(code(c.delete_patient("")), ErrorCode::NotFound);
+}
+
+/// NUL, caratteri di controllo, segni di direzione e emoji nei nomi e nelle note.
+#[test]
+fn audit_caratteri_di_controllo_nei_nomi_e_nelle_note() {
+    let (_dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let mut accepted = Vec::new();
+    for (label, name) in [("NUL", "Ma\0rio"), ("ESC", "Ma\u{1b}[31mrio"), ("CR", "Ma\rrio"), ("RLO", "Ma\u{202e}oir"), ("BOM", "\u{feff}Mario")] {
+        if c.create_patient(&PatientFields::new(name, "Rossi", "1980-01-01", None)).is_ok() {
+            accepted.push(label);
+        }
+    }
+    let emoji = c.create_patient(&PatientFields::new("Mario 😀", "Rossi", "1980-01-01", None)).unwrap();
+    assert_eq!(c.get_patient(&emoji).unwrap().first_name, "Mario 😀");
+    let n = c.add_note(&emoji, &NoteFields { body: "riga\0nascosta\u{202e}", ..audit_note("2020-01-01", None) });
+    eprintln!("nomi accettati con caratteri di controllo: {accepted:?}; nota con NUL: {:?}", n.as_ref().map(|_| "accettata"));
+    assert!(accepted.is_empty(), "nomi con caratteri di controllo accettati: {accepted:?}");
+}
+
+/// Agenda: mezzanotte, durate, stati e richiami che spariscono e tornano (README, riga 70).
+#[test]
+fn audit_agenda_margini_stati_e_richiami() {
+    let (_dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let today = audit_day(&c, 0);
+    let soon = audit_day(&c, 10);
+    let later = audit_day(&c, 5);
+    // ai margini
+    assert_eq!(code(c.add_appointment(&audit_appt(Some(&pid), "", &later, 1435, 10))), ErrorCode::InvalidInput, "oltre la mezzanotte");
+    assert!(c.add_appointment(&audit_appt(Some(&pid), "", &later, 1435, 5)).is_ok(), "finisce a mezzanotte");
+    assert_eq!(code(c.add_appointment(&audit_appt(Some(&pid), "", &later, 600, 0))), ErrorCode::InvalidInput, "durata zero");
+    assert_eq!(code(c.add_appointment(&audit_appt(Some(&pid), "", &later, 1440, 5))), ErrorCode::InvalidInput);
+    assert_eq!(code(c.add_appointment(&audit_appt(Some(&pid), "", &later, u16::MAX, 5))), ErrorCode::InvalidInput);
+    assert_eq!(code(c.add_appointment(&audit_appt(Some(&pid), "", "2023-02-29", 600, 30))), ErrorCode::InvalidInput);
+    assert_eq!(code(c.add_appointment(&audit_appt(None, "  ", &later, 600, 30))), ErrorCode::InvalidInput, "senza nome né scheda");
+    assert_eq!(code(c.add_appointment(&audit_appt(Some(&pid), "Tizio", &later, 600, 30))), ErrorCode::InvalidInput, "tutte e due");
+    assert_eq!(code(c.add_appointment(&audit_appt(Some("nessuno"), "", &later, 600, 30))), ErrorCode::NotFound);
+    for a in c.list_appointments(&later).unwrap() {
+        c.delete_appointment(&a.id).unwrap();
+    }
+    // stati: futuro mai completato o assente
+    let fut = c.add_appointment(&audit_appt(Some(&pid), "", &later, 600, 30)).unwrap().id;
+    assert_eq!(code(c.set_appointment_status(&fut, "completato")), ErrorCode::InvalidInput);
+    assert_eq!(code(c.set_appointment_status(&fut, "assente")), ErrorCode::InvalidInput);
+    assert_eq!(code(c.set_appointment_status(&fut, "boh")), ErrorCode::InvalidInput);
+    c.set_appointment_status(&fut, "annullato").unwrap();
+    c.set_appointment_status(&fut, "fissato").unwrap();
+    // update e delete (pass 1: senza test)
+    let moved = c.update_appointment(&fut, &audit_appt(None, "Telefonata", &later, 900, 15)).unwrap();
+    assert_eq!((moved.patient_id, moved.name.as_str(), moved.start_min), (None, "Telefonata", 900));
+    c.delete_appointment(&fut).unwrap();
+    assert_eq!(code(c.delete_appointment(&fut)), ErrorCode::NotFound, "doppia eliminazione");
+    assert_eq!(code(c.update_appointment(&fut, &audit_appt(None, "X", &later, 900, 15))), ErrorCode::NotFound);
+
+    // richiami
+    c.add_note(&pid, &audit_note(&today, Some(&soon))).unwrap();
+    let due = |c: &AppCore| c.list_recalls().unwrap().iter().any(|r| r.patient_id == pid);
+    assert!(due(&c), "richiamo da fare");
+    let a = c.add_appointment(&audit_appt(Some(&pid), "", &later, 600, 30)).unwrap().id;
+    assert!(!due(&c), "con un appuntamento fissato esce dai richiami");
+    c.set_appointment_status(&a, "annullato").unwrap();
+    assert!(due(&c), "annullato: il richiamo torna");
+    let t = c.add_appointment(&audit_appt(Some(&pid), "", &today, 1430, 5)).unwrap().id;
+    assert!(!due(&c));
+    c.set_appointment_status(&t, "assente").unwrap();
+    assert!(due(&c), "assente: il richiamo torna");
+    // un paziente nel cestino non compare, e il suo appuntamento non si modifica
+    c.delete_patient(&pid).unwrap();
+    assert!(!due(&c));
+    assert_eq!(code(c.set_appointment_status(&a, "fissato")), ErrorCode::PatientInTrash);
+}
+
+/// Cestino: doppie operazioni, riassegnazione verso il cestino, eliminazione definitiva.
+#[test]
+fn audit_cestino_doppie_operazioni_e_definitivo() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    c.set_trash_settings(PW, None, false).unwrap(); // svuotamento senza password
+    let a = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let b = c.create_patient(&PatientFields::new("Anna", "Bianchi", "1990-01-01", None)).unwrap();
+    let f = dir.join("rx.jpg");
+    fs::write(&f, data(100)).unwrap();
+    c.upload_documents(&a, &items(&[s(&f)], "Panoramica"), |_, _| {}).unwrap();
+    let doc = c.list_documents(&a, None).unwrap()[0].id.clone();
+
+    c.delete_document(&doc).unwrap();
+    let again = c.delete_document(&doc);
+    c.restore_document(&doc).unwrap();
+    let restore_again = c.restore_document(&doc);
+    eprintln!("doppia eliminazione: {:?}; doppio ripristino: {:?}", again.as_ref().err().map(|e| e.code), restore_again.as_ref().err().map(|e| e.code));
+    assert!(again.is_err() && restore_again.is_err(), "le operazioni ripetute non devono riuscire in silenzio");
+
+    c.delete_patient(&b).unwrap();
+    assert_eq!(code(c.reassign_document(&doc, &b)), ErrorCode::PatientInTrash);
+    assert_eq!(code(c.reassign_document(&doc, &a)), ErrorCode::InvalidState, "stesso paziente");
+    assert_eq!(code(c.reassign_document(&doc, "nessuno")), ErrorCode::NotFound);
+    c.restore_patient(&b).unwrap();
+    assert!(c.restore_patient(&b).is_err(), "doppio ripristino del paziente");
+
+    // documento dell'informativa poi eliminato definitivamente: il riferimento si svuota
+    c.set_privacy(&a, Some("2020-01-01"), Some(&doc)).unwrap();
+    assert_eq!(code(c.set_privacy(&b, Some("2020-01-01"), Some(&doc))), ErrorCode::InvalidInput, "documento di un altro");
+    c.delete_document(&doc).unwrap();
+    c.purge_trash(None, &[doc.clone()], &[]).unwrap();
+    assert_eq!(c.get_patient(&a).unwrap().privacy.document_id, None);
+    assert_eq!(code(c.restore_document(&doc)), ErrorCode::NotFound, "dopo l'eliminazione definitiva");
+    assert_eq!(code(c.open_document(&doc)), ErrorCode::NotFound);
+    let again = c.purge_trash(None, &[doc.clone()], &[]);
+    eprintln!("eliminazione definitiva ripetuta: {again:?}");
+}
+
+/// Odontogramma, denti dei documenti e modelli di stampa (pass 1: senza test).
+#[test]
+fn audit_denti_e_modelli_di_stampa() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    for t in [0u8, 9, 10, 19, 29, 49, 50, 56, 66, 86, 91, 255] {
+        assert_eq!(code(c.set_tooth(&pid, t, &["carie".into()])), ErrorCode::InvalidInput, "dente {t}");
+    }
+    for t in [11u8, 18, 48, 51, 55, 85] {
+        assert!(c.set_tooth(&pid, t, &["carie".into()]).is_ok(), "dente {t}");
+    }
+    assert_eq!(code(c.set_tooth(&pid, 36, &["rotto".into()])), ErrorCode::InvalidInput);
+    assert_eq!(c.set_tooth(&pid, 36, &["corona".into(), "carie".into(), "carie".into()]).unwrap(), vec!["carie", "corona"]);
+    assert!(c.set_tooth(&pid, 36, &[]).unwrap().is_empty(), "sano");
+    assert_eq!(code(c.set_tooth("nessuno", 36, &[])), ErrorCode::NotFound);
+    let f = dir.join("rx.jpg");
+    fs::write(&f, data(100)).unwrap();
+    c.upload_documents(&pid, &items(&[s(&f)], "Panoramica"), |_, _| {}).unwrap();
+    let doc = c.list_documents(&pid, None).unwrap()[0].id.clone();
+    assert_eq!(c.set_document_teeth(&doc, &[37, 36, 36]).unwrap(), vec![36, 37]);
+    assert_eq!(code(c.set_document_teeth(&doc, &[99])), ErrorCode::InvalidInput);
+    // privacy: date ai margini
+    assert_eq!(code(c.set_privacy(&pid, Some("1989-12-31"), None)), ErrorCode::InvalidInput);
+    assert_eq!(code(c.set_privacy(&pid, Some(&audit_day(&c, 2)), None)), ErrorCode::InvalidInput);
+    assert_eq!(code(c.set_privacy(&pid, None, Some(&doc))), ErrorCode::InvalidInput, "documento senza data");
+    // modelli
+    assert_eq!(c.print_templates().unwrap(), PrintTemplates::default());
+    let t = c.set_print_templates(PrintTemplates { consent: Some("Io sottoscritto…".into()), privacy: Some("   ".into()) }).unwrap();
+    assert_eq!(t, PrintTemplates { consent: Some("Io sottoscritto…".into()), privacy: None });
+    assert_eq!(c.print_templates().unwrap(), t, "riletto dal file");
+    assert!(c.set_print_templates(PrintTemplates { consent: Some("x".repeat(20_000)), privacy: None }).is_ok());
+    assert_eq!(code(c.set_print_templates(PrintTemplates { consent: Some("x".repeat(20_001)), privacy: None })), ErrorCode::InvalidInput);
+    assert_eq!(c.print_templates().unwrap().consent.unwrap().len(), 20_000, "il rifiuto non tocca il file");
+    // file rovinato: si torna ai modelli di serie, senza errori
+    fs::write(dir.join(TEMPLATES_FILE), b"{rotto").unwrap();
+    assert_eq!(c.print_templates().unwrap(), PrintTemplates::default());
+}
+
+/// Che cosa succede a un nome con caratteri di controllo quando esce dall'archivio.
+#[test]
+fn audit_nomi_con_caratteri_di_controllo_negli_export() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let out = outdir(&dir);
+    // oggi un nome così si rifiuta; un archivio di prima può però averlo già
+    assert_eq!(code(c.create_patient(&PatientFields::new("Ma\0rio\u{202e}", "Ros\rsi\u{1b}[2J", "1980-01-01", None))), ErrorCode::InvalidInput);
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-01-01", None)).unwrap();
+    c.with_db(|db| {
+        db.conn()
+            .execute("UPDATE patients SET first_name = ?1, last_name = ?2 WHERE id = ?3", rusqlite::params!["Ma\0rio\u{202e}", "Ros\rsi\u{1b}[2J", pid])
+            .unwrap();
+        Ok(())
+    })
+    .unwrap();
+    let f = dir.join("rx.jpg");
+    fs::write(&f, data(100)).unwrap();
+    c.upload_documents(&pid, &items(&[s(&f)], "Panoramica"), |_, _| {}).unwrap();
+    let zip = out.join("p.zip");
+    let r = c.export_patient_zip(&pid, &zip);
+    eprintln!("export ZIP: {:?}", r.as_ref().map(|_| ()).map_err(|e| e.code));
+    assert!(r.is_ok(), "export del paziente fallito");
+    let mut a = zip::ZipArchive::new(File::open(&zip).unwrap()).unwrap();
+    let names: Vec<String> = (0..a.len()).map(|i| a.by_index(i).unwrap().name().unwrap().to_string()).collect();
+    eprintln!("voci del ZIP: {names:?}");
+    let mut txt = String::new();
+    std::io::Read::read_to_string(&mut a.by_name("00_Scheda_paziente.txt").unwrap(), &mut txt).unwrap();
+    eprintln!("scheda: {:?}", txt.chars().take(300).collect::<String>());
+    assert!(!names.iter().any(|n| n.chars().any(char::is_control)), "nomi di file con caratteri di controllo");
+    assert!(!txt.contains('\0') && !txt.contains('\u{1b}'), "caratteri di controllo nella scheda esportata");
+}
+
+/// Il telefono non scrive su una scheda mai aperta sul PC, nemmeno se ne conosce l'id.
+#[test]
+fn audit_telefono_su_scheda_non_aperta() {
+    let (dir, c) = core();
+    let c = Arc::new(c.with_phone_ip(std::net::Ipv4Addr::LOCALHOST));
+    c.setup_vault(PW).unwrap();
+    let a = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let b = c.create_patient(&PatientFields::new("Anna", "Bianchi", "1990-01-01", None)).unwrap();
+    let mut phone = PhoneClient::pair(&c.phone_start(|_| {}, || {}).unwrap(), &a);
+    c.phone_patient(Some(&a)).unwrap();
+    phone.patient = b.clone();
+    let note = r#"{"op":"note","visitDate":"2020-01-10","reason":"Igiene","body":"","nextVisitDate":null}"#;
+    let (status, _) = phone.record(note);
+    assert_ne!(status, 200, "nota su una scheda non aperta");
+    assert_ne!(phone.record(r#"{"op":"read"}"#).0, 200, "lettura di una scheda non aperta");
+    assert_ne!(phone.send(1, "foto.jpg", &[0xFF, 0xD8, 0xFF, 0xE0, 0, 0, 0xFF, 0xD9]), 200);
+    assert!(c.list_notes(&b).unwrap().is_empty());
+    assert!(c.list_documents(&b, None).unwrap().is_empty());
+    // aperta e poi chiusa sul PC (un'altra scheda in primo piano): resta tra quelle ammesse
+    c.phone_patient(Some(&b)).unwrap();
+    c.phone_patient(Some(&a)).unwrap();
+    let (status, _) = phone.record(note);
+    eprintln!("scheda aperta prima e ora non più in primo piano: {status}");
+    drop(dir);
+}
+
+/// Stesso numero d'invio con un file diverso: il PC risponde come la prima volta e non salva.
+#[test]
+fn audit_telefono_stesso_invio_file_diverso() {
+    let (_dir, c) = core();
+    let c = Arc::new(c.with_phone_ip(std::net::Ipv4Addr::LOCALHOST));
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let mut phone = PhoneClient::pair(&c.phone_start(|_| {}, || {}).unwrap(), &pid);
+    c.phone_patient(Some(&pid)).unwrap();
+    let id = pid.as_bytes();
+    let file = |n: u8| [&[0xFF, 0xD8, 0xFF, 0xE0][..], &[n; 64], &[0xFF, 0xD9]].concat();
+    let req = |f: &[u8]| [&[7u8; 16][..], &[1, id.len() as u8], id, &[8], b"foto.jpg", f].concat();
+    assert_eq!(phone.post("/file", &req(&file(1))), 200);
+    assert_eq!(phone.post("/file", &req(&file(2))), 200, "stesso numero, contenuto diverso");
+    let docs = c.list_documents(&pid, None).unwrap();
+    assert_eq!(docs.len(), 1, "salvato una volta sola");
+    let (_, bytes) = c.open_document(&docs[0].id).unwrap();
+    assert_eq!(&bytes[..], &file(1)[..], "resta il primo: il secondo è stato scartato senza dirlo");
+}
+
+/// Dal telefono valgono gli stessi limiti di testo del PC.
+#[test]
+fn audit_telefono_limiti_di_testo() {
+    let (_dir, c) = core();
+    let c = Arc::new(c.with_phone_ip(std::net::Ipv4Addr::LOCALHOST));
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let mut phone = PhoneClient::pair(&c.phone_start(|_| {}, || {}).unwrap(), &pid);
+    c.phone_patient(Some(&pid)).unwrap();
+    let base = serde_json::to_string(&c.get_patient(&pid).unwrap().data_version).unwrap();
+    let long = "a".repeat(10_000);
+    let req = format!(r#"{{"op":"contacts","base":{base},"lastName":"Rossi","firstName":"{long}","phone":"","email":"","address":""}}"#);
+    let (status, msg) = phone.record(&req);
+    eprintln!("nome di 10k caratteri dal telefono: {status} {}", msg.chars().take(80).collect::<String>());
+    assert_ne!(status, 200, "nome di 10k caratteri accettato dal telefono");
+    assert_eq!(c.get_patient(&pid).unwrap().first_name, "Mario");
+    // il PC lo rifiuta
+    assert_eq!(code(c.update_patient(&pid, None, &PatientFields::new(&long, "Rossi", "1980-05-12", None))), ErrorCode::InvalidInput);
+    // campi sconosciuti e tipi sbagliati
+    let odd = [
+        phone.record(r#"{"op":"read","extra":1}"#).0,
+        phone.record(r#"{"op":"note","visitDate":20200110,"reason":"x","body":""}"#).0,
+        phone.record(r#"{"op":"boh"}"#).0,
+    ];
+    eprintln!("campo in più, tipo sbagliato, operazione sconosciuta: {odd:?}");
+    assert!(odd.iter().all(|s| (400..500).contains(s)), "richieste malformate accettate: {odd:?}");
+    assert_eq!(c.list_notes(&pid).unwrap().len(), 0);
+    // corpo oltre 256 KB
+    let big = format!(r#"{{"op":"note","visitDate":"2020-01-10","reason":"x","body":"{}"}}"#, "b".repeat(300 * 1024));
+    assert_eq!(phone.record(&big).0, 413);
+    assert!(c.phone_status().active, "rifiuti di contenuto non chiudono il collegamento");
+}
+
+/// Telefono e PC che salvano la stessa scheda nello stesso momento: niente errori inattesi
+/// e registro integro.
+#[test]
+fn audit_telefono_e_pc_insieme_sulla_stessa_scheda() {
+    let (_dir, c) = core();
+    let c = Arc::new(c.with_phone_ip(std::net::Ipv4Addr::LOCALHOST));
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let mut phone = PhoneClient::pair(&c.phone_start(|_| {}, || {}).unwrap(), &pid);
+    c.phone_patient(Some(&pid)).unwrap();
+    let pc = {
+        let c = c.clone();
+        let pid = pid.clone();
+        std::thread::spawn(move || {
+            let mut errors = Vec::new();
+            for i in 0..40 {
+                let note = format!("PC {i}");
+                if let Err(e) = c.add_note(&pid, &NoteFields { reason: &note, ..audit_note("2020-01-10", None) }) {
+                    errors.push(e.code);
+                }
+            }
+            errors
+        })
+    };
+    let mut statuses = Vec::new();
+    for i in 0..40 {
+        let s = phone.record(&format!(r#"{{"op":"note","visitDate":"2020-01-11","reason":"Tel {i}","body":""}}"#)).0;
+        statuses.push(s);
+    }
+    let errors = pc.join().unwrap();
+    assert!(errors.is_empty(), "errori del PC: {errors:?}");
+    assert!(statuses.iter().all(|s| *s == 200), "risposte al telefono: {statuses:?}");
+    assert_eq!(c.list_notes(&pid).unwrap().len(), 80);
+    assert!(c.verify_audit_now().unwrap().ok, "registro integro");
+}
+
+/// Snapshot periodico durante un caricamento lungo, e blocco durante un export.
+#[test]
+fn audit_snapshot_durante_il_caricamento_e_blocco_durante_l_export() {
+    let (dir, c) = core();
+    let c = Arc::new(c.with_snapshot_dir(&dir.join("staging")));
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let files: Vec<String> = (0..6)
+        .map(|i| {
+            let f = dir.join(format!("scan{i}.bin"));
+            fs::write(&f, data(8 << 20)).unwrap();
+            s(&f)
+        })
+        .collect();
+    let up = {
+        let c = c.clone();
+        let pid = pid.clone();
+        let files = files.clone();
+        std::thread::spawn(move || c.upload_documents(&pid, &items(&files, "Panoramica"), |_, _| {}))
+    };
+    let mut snaps = 0;
+    while !up.is_finished() {
+        c.snapshot_db().unwrap();
+        snaps += 1;
+    }
+    let rep = up.join().unwrap().unwrap();
+    eprintln!("snapshot durante il caricamento: {snaps}");
+    eprintln!("caricamento: {} ok, falliti {:?}", rep.uploaded.len(), rep.failed);
+    assert_eq!((rep.uploaded.len(), rep.failed.len()), (6, 0));
+    let r = c.verify_archive(|_, _| {}).unwrap();
+    assert!(r.problems.is_empty() && r.checked == 6, "{r:?}");
+
+    // blocco mentre l'export ZIP è in corso: niente file in chiaro a metà
+    let out = outdir(&dir);
+    let zip = out.join("p.zip");
+    let ex = {
+        let c = c.clone();
+        let pid = pid.clone();
+        let zip = zip.clone();
+        std::thread::spawn(move || c.export_patient_zip(&pid, &zip))
+    };
+    std::thread::sleep(Duration::from_millis(30));
+    c.lock().unwrap();
+    let res = ex.join().unwrap();
+    eprintln!("export con blocco a metà: {:?}", res.as_ref().map(|_| ()).map_err(|e| e.code));
+    if res.is_err() {
+        assert!(!zip.exists(), "export interrotto ma il file in chiaro resta");
+        let leftovers: Vec<_> = fs::read_dir(&out).unwrap().flatten().map(|e| e.file_name()).collect();
+        assert!(leftovers.is_empty(), "file parziali rimasti: {leftovers:?}");
+    }
+}
+
+/// Destinazioni degli export che girano intorno al controllo: prefisso `\\?\` e giunzioni.
+#[test]
+fn audit_export_verso_la_cartella_dei_dati_per_vie_traverse() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let verbatim = PathBuf::from(format!(r"\\?\{}", dir.join("vault").display()));
+    assert_eq!(code(c.export_patient_zip(&pid, &verbatim.join("x.zip"))), ErrorCode::InvalidInput, "prefisso \\\\?\\");
+    let upper = PathBuf::from(dir.to_string_lossy().to_uppercase()).join("x.zip");
+    assert_eq!(code(c.export_patient_zip(&pid, &upper)), ErrorCode::InvalidInput, "maiuscole");
+    let dotted = dir.join("vault").join("..").join("x.zip");
+    assert_eq!(code(c.export_patient_zip(&pid, &dotted)), ErrorCode::InvalidInput, "..");
+    // giunzione fuori dalla cartella dei dati che punta dentro (non servono privilegi)
+    let out = outdir(&dir);
+    let link = out.join("ponte");
+    let ok = std::process::Command::new("cmd").args(["/C", "mklink", "/J"]).arg(&link).arg(&dir).output().map(|o| o.status.success()).unwrap_or(false);
+    if ok {
+        assert_eq!(code(c.export_patient_zip(&pid, &link.join("x.zip"))), ErrorCode::InvalidInput, "giunzione");
+        assert!(!dir.join("x.zip").exists());
+        fs::remove_dir(&link).ok();
+    } else {
+        eprintln!("mklink /J non disponibile: giunzione non provata");
+    }
+}
+
+/// Caricamenti di 0 byte e ai multipli di 1 MiB ± 1 (dimensione dei blocchi cifrati).
+#[test]
+fn audit_caricamenti_ai_confini_dei_blocchi() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let mib = 1 << 20;
+    let sizes = [0usize, 1, mib - 1, mib, mib + 1, 2 * mib - 1, 2 * mib, 2 * mib + 1];
+    let paths: Vec<String> = sizes
+        .iter()
+        .map(|n| {
+            let f = dir.join(format!("f{n}.bin"));
+            fs::write(&f, data(*n)).unwrap();
+            s(&f)
+        })
+        .collect();
+    let rep = c.upload_documents(&pid, &items(&paths, "Panoramica"), |_, _| {}).unwrap();
+    eprintln!("caricati {}, rifiutati {:?}", rep.uploaded.len(), rep.failed.iter().map(|f| (&f.name, f.code)).collect::<Vec<_>>());
+    let out = outdir(&dir);
+    for d in c.list_documents(&pid, None).unwrap() {
+        let dest = out.join(&d.original_filename);
+        c.export_document(&d.id, &dest).unwrap();
+        let bytes = fs::read(&dest).unwrap();
+        let n: usize = d.original_filename.trim_start_matches('f').trim_end_matches(".bin").parse().unwrap();
+        assert_eq!(&bytes[..], &data(n)[..], "{}", d.original_filename);
+    }
+    assert_eq!(rep.uploaded.len() + rep.failed.len(), sizes.len());
+    assert!(rep.failed.iter().all(|f| f.name == "f0.bin"), "solo il file vuoto può essere rifiutato");
+    let r = c.verify_archive(|_, _| {}).unwrap();
+    assert!(r.problems.is_empty(), "{r:?}");
+}
+
+// ───── audit, passata 3: confini di sicurezza ─────
+
+/// `\\localhost\C$\...`: la stessa cartella dei dati vista da una condivisione amministrativa.
+fn audit_admin_share(p: &Path) -> Option<PathBuf> {
+    let full = fs::canonicalize(p).ok()?;
+    let s = full.to_string_lossy().trim_start_matches(r"\\?\").to_string();
+    let (drive, rest) = s.split_once(":\\")?;
+    let unc = PathBuf::from(format!(r"\\localhost\{drive}$\{rest}"));
+    fs::metadata(&unc).ok().map(|_| unc)
+}
+
+/// Le destinazioni in chiaro non devono finire nella cartella dei dati, comunque la si scriva.
+#[test]
+fn audit_p3_export_nella_cartella_dei_dati_da_una_condivisione() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let f = dir.join("rx.jpg");
+    fs::write(&f, data(100)).unwrap();
+    c.upload_documents(&pid, &items(&[s(&f)], "Panoramica"), |_, _| {}).unwrap();
+    let doc = c.list_documents(&pid, None).unwrap()[0].id.clone();
+    let Some(unc) = audit_admin_share(&dir) else {
+        eprintln!("condivisione amministrativa non raggiungibile: caso non provato");
+        return;
+    };
+    eprintln!("cartella dei dati come condivisione: {}", unc.display());
+    let r1 = c.export_patient_zip(&pid, &unc.join("vault").join("paziente.zip"));
+    let r2 = c.export_document(&doc, &unc.join("logs-rx.jpg"));
+    let leaked: Vec<_> = [dir.join("vault").join("paziente.zip"), dir.join("logs-rx.jpg")].into_iter().filter(|p| p.exists()).collect();
+    eprintln!("export via UNC: zip {:?}, documento {:?}, file in chiaro nella cartella dei dati: {leaked:?}", r1.as_ref().err().map(|e| e.code), r2.as_ref().err().map(|e| e.code));
+    assert!(leaked.is_empty(), "file in chiaro scritti nella cartella dei dati: {leaked:?}");
+}
+
+/// Destinazioni di dispositivo, percorsi lunghi e nomi riservati: errori puliti, mai un panic.
+#[test]
+fn audit_p3_destinazioni_strane() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    for dest in [r"\\.\NUL", r"\\.\PhysicalDrive0\x.zip", r"\\nessun-server-xyz\share\x.zip", "NUL", "CON.zip", ""] {
+        let r = c.export_patient_zip(&pid, Path::new(dest));
+        eprintln!("{dest:?} → {:?}", r.as_ref().map(|_| ()).map_err(|e| e.code));
+        assert!(r.is_err() || dest.contains("NUL") || dest.starts_with("CON"), "{dest}");
+    }
+    // oltre 260 caratteri
+    let mut deep = PathBuf::from(format!(r"\\?\{}", outdir(&dir).display()));
+    for _ in 0..30 {
+        deep.push("cartella-annidata");
+    }
+    fs::create_dir_all(&deep).unwrap();
+    let r = c.export_patient_zip(&pid, &deep.join("p.zip"));
+    eprintln!("percorso di {} caratteri → {:?}", deep.as_os_str().len(), r.as_ref().map(|_| ()).map_err(|e| e.code));
+}
+
+/// I nomi della quarantena non diventano percorsi.
+#[test]
+fn audit_p3_quarantena_con_nomi_che_sono_percorsi() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let abs = s(&dir.join("vault").join("vault.meta"));
+    for name in [r"..\vault.meta", "../vault.meta", r"..\..\gestionale.db", abs.as_str(), "", ".enc", "vault.meta"] {
+        assert!(c.open_quarantined(name).is_err(), "{name}");
+        assert!(c.restore_quarantined(name, &pid, "x.jpg", "Foto").is_err(), "{name}");
+    }
+    assert!(dir.join("vault").join("vault.meta").exists());
+}
+
+/// Le operazioni distruttive controllano la password in Rust, non solo nell'interfaccia.
+#[test]
+fn audit_p3_password_ricontrollata_in_rust() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    c.confirm_recovery_key().unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    c.delete_patient(&pid).unwrap();
+    let out = outdir(&dir);
+    let wrong = "non è la password";
+    assert_eq!(code(c.purge_trash(Some(wrong), &[], &[pid.clone()])), ErrorCode::WrongPassword);
+    assert_eq!(code(c.purge_trash(None, &[], &[pid.clone()])), ErrorCode::WrongPassword, "senza password, con l'impostazione di serie");
+    assert_eq!(code(c.set_trash_settings(wrong, Some(30), false)), ErrorCode::WrongPassword);
+    assert_eq!(code(c.export_archive_zip(wrong, &out.join("a.zip"))), ErrorCode::WrongPassword);
+    c.set_trash_settings(PW, None, true).unwrap(); // password giusta: azzera il contatore comune
+    assert_eq!(code(c.prepare_uninstall(true, Some(wrong))), ErrorCode::WrongPassword);
+    assert_eq!(code(c.prepare_uninstall(true, None)), ErrorCode::WrongPassword);
+    c.set_trash_settings(PW, None, true).unwrap();
+    assert_eq!(code(c.change_password(wrong, "nuova password lunga")), ErrorCode::WrongPassword);
+    assert_eq!(code(c.regenerate_recovery_key(wrong)), ErrorCode::WrongPassword);
+    // niente è cambiato
+    assert_eq!(c.list_trash().unwrap().patients.len(), 1);
+    assert_eq!(c.trash_settings().unwrap().retention_days, None);
+    assert!(!out.join("a.zip").exists());
+    assert!(!dir.join(crate::commands::uninstall::DELETE_DATA_MARKER).exists());
+    c.lock().unwrap();
+    c.unlock(PW).unwrap();
+}
+
+/// Il limite ai tentativi sta in `vault/unlock.throttle`: chi può cancellarlo lo azzera.
+/// Atteso dal modello delle minacce (chi ha il disco copia `vault.meta` e prova fuori dall'app).
+#[test]
+fn audit_p3_limite_ai_tentativi_e_il_suo_file() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    c.lock().unwrap();
+    for _ in 0..5 {
+        assert_eq!(code(c.unlock("sbagliata sbagliata")), ErrorCode::WrongPassword);
+    }
+    assert_eq!(code(c.unlock(PW)), ErrorCode::TooManyAttempts);
+    drop(c);
+    // riavvio: l'attesa resta
+    let c = AppCore::new(&dir.join("vault"), &dir.join("gestionale.db"), Duration::from_secs(600)).unwrap().with_kdf_params(KdfParams { m_kib: 8, t: 2, p: 1 });
+    assert_eq!(code(c.unlock(PW)), ErrorCode::TooManyAttempts, "l'attesa sopravvive al riavvio");
+    drop(c);
+    // file illeggibile o cancellato
+    let t = dir.join("vault").join("unlock.throttle");
+    let saved = fs::read(&t).unwrap();
+    fs::write(&t, b"rovinato").unwrap();
+    let c = AppCore::new(&dir.join("vault"), &dir.join("gestionale.db"), Duration::from_secs(600)).unwrap().with_kdf_params(KdfParams { m_kib: 8, t: 2, p: 1 });
+    let corrupted = c.unlock(PW).map(|_| ()).map_err(|e| e.code);
+    drop(c);
+    fs::write(&t, &saved).unwrap();
+    fs::remove_file(&t).unwrap();
+    let c = AppCore::new(&dir.join("vault"), &dir.join("gestionale.db"), Duration::from_secs(600)).unwrap().with_kdf_params(KdfParams { m_kib: 8, t: 2, p: 1 });
+    let deleted = c.unlock(PW).map(|_| ()).map_err(|e| e.code);
+    eprintln!("file del limite rovinato: {corrupted:?}; cancellato: {deleted:?}");
+}
+
+/// Dal telefono non si cambiano data di nascita, codice fiscale o tutore, e senza agenda niente
+/// appuntamenti.
+#[test]
+fn audit_p3_telefono_campi_riservati_e_agenda_spenta() {
+    let (_dir, c) = core();
+    let c = Arc::new(c.with_phone_ip(std::net::Ipv4Addr::LOCALHOST));
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", Some("RSSMRA80E12H501U"))).unwrap();
+    let mut phone = PhoneClient::pair(&c.phone_start(|_| {}, || {}).unwrap(), &pid);
+    c.phone_patient(Some(&pid)).unwrap();
+    let base = serde_json::to_string(&c.get_patient(&pid).unwrap().data_version).unwrap();
+    for extra in [r#""birthDate":"1900-01-01""#, r#""fiscalCode":"BNCNNA90A41H501X""#, r#""guardian":{"role":"genitore","name":"X"}"#, r#""patientId":"altro""#] {
+        let req = format!(r#"{{"op":"contacts","base":{base},"lastName":"Rossi","firstName":"Mario","phone":"","email":"","address":"",{extra}}}"#);
+        assert_eq!(phone.record(&req).0, 422, "{extra}");
+    }
+    let p = c.get_patient(&pid).unwrap();
+    assert_eq!((p.birth_date.as_str(), p.fiscal_code.as_deref(), p.guardian.is_none()), ("1980-05-12", Some("RSSMRA80E12H501U"), true));
+    // cosa riceve il telefono leggendo la scheda
+    let (_, card) = phone.record(r#"{"op":"read"}"#);
+    eprintln!("campi ricevuti dal telefono: {card}");
+    assert!(!card.contains("RSSMRA80E12H501U"), "il codice fiscale arriva al telefono");
+    // docs/sicurezza.md: la data di nascita la vede (omonimi), tutore e codice fiscale no
+    assert!(card.contains("\"birthDate\":\"1980-05-12\""), "data di nascita non più inviata: aggiorna docs/sicurezza.md");
+    assert!(!card.contains("guardian"), "il tutore arriva al telefono");
+    // agenda spenta
+    let mut prefs = c.get_preferences();
+    prefs.agenda = false;
+    c.set_preferences(prefs).unwrap();
+    let day = audit_day(&c, 3);
+    let (status, _) = phone.record(&format!(r#"{{"op":"appointment","day":"{day}","startMin":600,"durationMin":30,"reason":""}}"#));
+    assert_eq!(status, 422);
+    assert_eq!(phone.record(&format!(r#"{{"op":"day","day":"{day}"}}"#)).0, 422);
+    assert!(c.list_appointments(&day).unwrap().is_empty());
+}
+
+// ───── audit, passata 4: dati e affidabilità ─────
+
+/// Prova di scala: 5.000 pazienti, 50.000 documenti (solo righe), 20.000 visite, 3.000
+/// appuntamenti e 20.000 righe del registro. Misura, non verifica: si lancia a mano.
+/// `cargo test --locked audit_p4_scala -- --ignored --nocapture`
+#[test]
+#[ignore = "audit misura: lenta"]
+fn audit_p4_scala_liste_e_ricerche() {
+    use std::time::Instant;
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let names = ["Rossi", "Russo", "Ferrari", "Esposito", "Bianchi", "Romano", "Colombo", "Ricci", "Marino", "Greco"];
+    let firsts = ["Mario", "Anna", "Luca", "Giulia", "Paolo", "Sara", "Marco", "Elena"];
+    let today = audit_day(&c, 0);
+    let t0 = Instant::now();
+    let mut pids = Vec::new();
+    c.with_db(|db| {
+        let tx = db.conn().unchecked_transaction().unwrap();
+        for i in 0..5000usize {
+            let id = uuid::Uuid::new_v4().to_string();
+            let birth = format!("{}-{:02}-{:02}", 1930 + i % 90, 1 + i % 12, 1 + i % 28);
+            let phone = if i % 7 == 0 { None } else { Some(format!("333 {:07}", i)) };
+            tx.execute(
+                "INSERT INTO patients (id, first_name, last_name, birth_date, phone, deleted_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, CASE WHEN ?6 THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') END)",
+                rusqlite::params![id, firsts[i % 8], format!("{}{}", names[i % 10], i), birth, phone, i % 50 == 0],
+            ).unwrap();
+            for d in 0..10 {
+                let did = uuid::Uuid::new_v4().to_string();
+                tx.execute(
+                    "INSERT INTO documents (id, patient_id, original_filename, mime_type, category_tag, encrypted_path, size_bytes, sha256)
+                     VALUES (?1, ?2, ?3, 'image/jpeg', ?4, ?1 || '.enc', 100000, ?5)",
+                    rusqlite::params![did, id, format!("rx{d}.jpg"), if d % 2 == 0 { "Panoramica" } else { "Foto" }, "a".repeat(64)],
+                ).unwrap();
+            }
+            for n in 0..4 {
+                let visit = format!("{}-{:02}-{:02}", 2020 + n, 1 + i % 12, 1 + i % 28);
+                let next: Option<String> = (n == 3).then(|| tx.query_row("SELECT date(?1, ?2)", [today.clone(), format!("{:+} days", (i % 60) as i64 - 20)], |r| r.get(0)).unwrap());
+                let next = next.filter(|nx: &String| nx > &visit);
+                tx.execute(
+                    "INSERT INTO patient_notes (id, patient_id, visit_date, reason, next_visit_date) VALUES (?1, ?2, ?3, 'Controllo', ?4)",
+                    rusqlite::params![uuid::Uuid::new_v4().to_string(), id, visit, next],
+                ).unwrap();
+            }
+            if i < 3000 {
+                let day: String = tx.query_row("SELECT date(?1, ?2)", [today.clone(), format!("+{} days", i % 30)], |r| r.get(0)).unwrap();
+                tx.execute(
+                    "INSERT INTO appointments (id, patient_id, day, start_min, duration_min) VALUES (?1, ?2, ?3, ?4, 30)",
+                    rusqlite::params![uuid::Uuid::new_v4().to_string(), id, day, 480 + (i % 20) * 30],
+                ).unwrap();
+            }
+            pids.push(id);
+        }
+        tx.commit().unwrap();
+        Ok(())
+    }).unwrap();
+    let seeded = t0.elapsed();
+    let t1 = Instant::now();
+    for i in 0..20_000 {
+        c.with_db(|db| db.log_audit("VIEW_PATIENT", Some(&pids[i % 5000]), None)).unwrap();
+    }
+    let audit_seed = t1.elapsed();
+    let pid = pids[1].clone();
+    let mut rows: Vec<(String, u128)> = Vec::new();
+    macro_rules! time { ($label:expr, $e:expr) => {{ let t = Instant::now(); let r = $e; rows.push(($label.to_string(), t.elapsed().as_millis())); r }}; }
+    time!("search_patients \"ros\"", c.search_patients("ros", 50).unwrap());
+    time!("search_patients \"a\" (1 carattere)", c.search_patients("a", 50).unwrap());
+    time!("search_patients \"333 0004\"", c.search_patients("333 0004", 50).unwrap());
+    for sort in ["name", "created", "lastOpened", "youngest", "oldest"] {
+        time!(format!("list_patients {sort} pagina 1"), c.list_patients(sort, 50, 0).unwrap());
+    }
+    time!("list_patients name ultima pagina", c.list_patients("name", 50, 4900).unwrap());
+    let f = |m: fn(&mut crate::db::PatientFilters)| { let mut f = crate::db::PatientFilters::default(); m(&mut f); f };
+    time!("filter not_seen_months=12", c.filter_patients("", &f(|f| f.not_seen_months = Some(12)), "name", 50, 0).unwrap());
+    time!("filter never_visited", c.filter_patients("", &f(|f| f.never_visited = true), "name", 50, 0).unwrap());
+    time!("filter recall=Next30", c.filter_patients("", &crate::db::PatientFilters { recall: serde_json::from_str(r#""next30""#).unwrap(), ..Default::default() }, "name", 50, 0).unwrap());
+    time!("filter age 18-65 + missing phone", c.filter_patients("", &crate::db::PatientFilters { age_min: Some(18), age_max: Some(65), missing_contact: serde_json::from_str(r#""phone""#).unwrap(), ..Default::default() }, "name", 50, 0).unwrap());
+    time!("filter document_category=Foto", c.filter_patients("", &f(|f| f.document_category = Some("Foto".into())), "name", 50, 0).unwrap());
+    time!("filter document_missing", c.filter_patients("", &f(|f| f.document_missing = true), "name", 50, 0).unwrap());
+    time!("filter privacy_missing + ricerca", c.filter_patients("ros", &f(|f| f.privacy_missing = true), "name", 50, 0).unwrap());
+    time!("list_recalls", c.list_recalls().unwrap());
+    time!("list_appointments oggi", c.list_appointments(&today).unwrap());
+    time!("get_stats", c.get_stats().unwrap());
+    time!("get_patient", c.get_patient(&pid).unwrap());
+    time!("list_documents (10)", c.list_documents(&pid, None).unwrap());
+    time!("list_trash (100 pazienti, 1000 documenti)", c.list_trash().unwrap());
+    let out = outdir(&dir);
+    time!("export_audit_csv (20k righe)", c.export_audit_csv(&out.join("r.csv"), None, None).unwrap());
+    time!("verify_audit_now (completo)", c.verify_audit_now().unwrap());
+    time!("lock", c.lock().unwrap());
+    time!("unlock (con verifica del registro)", c.unlock(PW).unwrap());
+    eprintln!("seed: righe {seeded:?}, registro {audit_seed:?}");
+    eprintln!("| Operazione | ms |\n|---|---|");
+    for (l, ms) in &rows {
+        eprintln!("| {l} | {ms} |");
+    }
+    let slow: Vec<_> = rows.iter().filter(|(l, ms)| *ms > 1000 && !l.contains("export") && !l.contains("verify") && !l.contains("lock")).collect();
+    assert!(slow.is_empty(), "liste interattive oltre 1 s: {slow:?}");
+}

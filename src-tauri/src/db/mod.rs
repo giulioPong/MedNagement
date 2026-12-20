@@ -360,11 +360,23 @@ fn doc_from_row(r: &rusqlite::Row) -> rusqlite::Result<DocumentRecord> {
     })
 }
 
+/// Caratteri di controllo e segni invisibili di formato (direzione del testo, spazi a
+/// larghezza zero, BOM): non hanno posto in un nome.
+fn invisible_or_control(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
+}
+
 /// Normalizza e valida nome, cognome e codice fiscale.
 fn clean_patient_fields(first: &str, last: &str, fiscal_code: Option<&str>) -> Result<(String, String, Option<String>)> {
     let (first, last) = (first.trim(), last.trim());
     if first.is_empty() || last.is_empty() {
         return Err(DbError::InvalidInput("nome e cognome obbligatori"));
+    }
+    // a capo, NUL, sequenze ESC e segni che invertono il verso del testo finirebbero tali e
+    // quali nei nomi dei file e nella scheda esportata
+    if first.chars().chain(last.chars()).any(invisible_or_control) {
+        return Err(DbError::InvalidInput("nome o cognome con caratteri non ammessi"));
     }
     let cf = normalize_fiscal_code(fiscal_code);
     if let Some(cf) = &cf

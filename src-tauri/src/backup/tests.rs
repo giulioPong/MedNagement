@@ -728,3 +728,163 @@ fn con_l_app_aperta_un_documento_eliminato_lascia_il_backup_un_giro_dopo() {
     fs::remove_dir_all(data).ok();
     fs::remove_dir_all(disk).ok();
 }
+
+// ───── audit, passata 4 ─────
+
+fn audit_files(root: &Path, out: &mut Vec<PathBuf>) {
+    for e in fs::read_dir(root).unwrap().flatten() {
+        let p = e.path();
+        if p.is_dir() { audit_files(&p, out) } else { out.push(p) }
+    }
+}
+
+fn audit_copy_dir(src: &Path, dst: &Path) {
+    fs::create_dir_all(dst).unwrap();
+    for e in fs::read_dir(src).unwrap().flatten() {
+        let (s, d) = (e.path(), dst.join(e.file_name()));
+        if s.is_dir() { audit_copy_dir(&s, &d) } else { fs::copy(&s, &d).unwrap(); }
+    }
+}
+
+/// Copie rovinate: verifica e ripristino le rifiutano prima di toccare l'archivio in uso.
+/// Poi una copia buona torna intera e si apre anche con la chiave di recupero.
+#[test]
+fn audit_p4_copie_rovinate_e_ripristino_completo() {
+    let data = tmpdir();
+    let c = app_core(&data);
+    let info = c.setup_vault(PW).unwrap();
+    let recovery = info.recovery_key.clone().expect("chiave di recupero alla creazione");
+    c.confirm_recovery_key().unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let src = tmpdir();
+    let mut originals = Vec::new();
+    for i in 0..3u8 {
+        let f = src.join(format!("rx{i}.jpg"));
+        let bytes: Vec<u8> = (0..(300_000 + i as usize * 1_048_577)).map(|j| (j % 251) as u8 ^ i).collect();
+        fs::write(&f, &bytes).unwrap();
+        originals.push(bytes);
+        let item = crate::commands::UploadItem { path: f.to_string_lossy().into_owned(), category: "Panoramica".into() };
+        c.upload_documents(&pid, &[item], |_, _| {}).unwrap();
+    }
+    c.lock().unwrap();
+    drop(c);
+    let disk = tmpdir();
+    backup_full(&data, &disk).unwrap();
+    let good = disk.join(BACKUP_FOLDER);
+
+    let mut variants: Vec<(&str, PathBuf, &str)> = Vec::new();
+    let mut make = |label: &'static str, f: &dyn Fn(&Path)| {
+        let d = tmpdir().join(BACKUP_FOLDER);
+        audit_copy_dir(&good, &d);
+        f(&d);
+        variants.push((label, d, PW));
+    };
+    make("database troncato", &|d| {
+        let mut all = Vec::new();
+        audit_files(d, &mut all);
+        let db = all.iter().find(|p| p.file_name().unwrap() == DB_FILE).expect("database nella copia");
+        let b = fs::read(db).unwrap();
+        fs::write(db, &b[..b.len() / 2]).unwrap();
+    });
+    make("database sostituito da byte a caso", &|d| {
+        let mut all = Vec::new();
+        audit_files(d, &mut all);
+        let db = all.iter().find(|p| p.file_name().unwrap() == DB_FILE).unwrap();
+        let n = fs::metadata(db).unwrap().len() as usize;
+        fs::write(db, (0..n).map(|i| (i * 31 % 256) as u8).collect::<Vec<_>>()).unwrap();
+    });
+    make("vault.meta mancante", &|d| {
+        let mut all = Vec::new();
+        audit_files(d, &mut all);
+        for p in all.iter().filter(|p| p.file_name().unwrap() == "vault.meta") { fs::remove_file(p).unwrap(); }
+    });
+    make("un documento .enc mancante", &|d| {
+        let mut all = Vec::new();
+        audit_files(d, &mut all);
+        let enc = all.iter().find(|p| p.extension().is_some_and(|e| e == "enc") && !p.to_string_lossy().contains("storico")).unwrap();
+        fs::remove_file(enc).unwrap();
+    });
+    make("un documento .enc alterato", &|d| {
+        let mut all = Vec::new();
+        audit_files(d, &mut all);
+        let enc = all.iter().find(|p| p.extension().is_some_and(|e| e == "enc") && !p.to_string_lossy().contains("storico")).unwrap();
+        let mut b = fs::read(enc).unwrap();
+        let k = b.len() / 2;
+        b[k] ^= 1;
+        fs::write(enc, b).unwrap();
+    });
+    let wrong = tmpdir().join(BACKUP_FOLDER);
+    audit_copy_dir(&good, &wrong);
+    variants.push(("password sbagliata", wrong, "un'altra password"));
+
+    let mut report = Vec::new();
+    for (label, d, pw) in &variants {
+        // archivio in uso, diverso, bloccato: uno nuovo per ogni copia
+        let cur = tmpdir();
+        let cc = app_core(&cur);
+        cc.setup_vault(PW).unwrap();
+        cc.create_patient(&PatientFields::new("Anna", "Bianchi", "1990-01-01", None)).unwrap();
+        cc.create_patient(&PatientFields::new("Luca", "Verdi", "1991-01-01", None)).unwrap();
+        cc.lock().unwrap();
+        let v = cc.verify_backup(d, pw).map(|r| (r.patients, r.documents, r.missing_files, r.damaged_files, r.audit_ok)).map_err(|e| e.code);
+        let r = cc.restore_backup(d, pw).map(|r| (r.patients, r.documents, r.missing_files, r.damaged_files, r.audit_ok)).map_err(|e| e.code);
+        let line = format!("{label}: verifica {v:?}, ripristino {r:?}");
+        eprintln!("{line}");
+        report.push(line);
+        if r.is_ok() {
+            let opened = cc.unlock(PW).map(|i| i.audit_ok).map_err(|e| e.code);
+            eprintln!("   dopo il ripristino: sblocco {opened:?}, l'archivio di prima è da parte");
+        } else {
+            assert!(cc.unlock(PW).is_ok(), "{label}: l'archivio in uso non si apre più");
+            assert_eq!(cc.list_patients("name", 10, 0).unwrap().total, 2, "{label}: archivio in uso cambiato");
+            cc.lock().unwrap();
+        }
+    }
+    for l in &report { eprintln!("{l}"); }
+    let silently_ok: Vec<_> = report.iter().filter(|l| l.contains("enc alterato") && l.contains("ripristino Ok((1, 3, 0, 0,")).collect();
+
+    // copia buona su un computer nuovo: tutto torna, registro integro, chiave di recupero valida
+    let fresh = tmpdir();
+    let f = app_core(&fresh);
+    let rep = f.restore_backup(&good, PW).unwrap();
+    assert_eq!((rep.patients, rep.documents, rep.missing_files, rep.damaged_files, rep.audit_ok), (1, 3, 0, 0, true));
+    let docs = f.unlock(PW).and_then(|_| f.list_documents(&pid, None)).unwrap();
+    let mut got: Vec<Vec<u8>> = docs.iter().map(|d| { let o = tmpdir().join("x.bin"); f.export_document(&d.id, &o).unwrap(); fs::read(o).unwrap() }).collect();
+    got.sort();
+    originals.sort();
+    assert!(got == originals, "contenuto dei documenti diverso dopo il ripristino");
+    assert!(f.verify_audit_now().unwrap().ok);
+    f.lock().unwrap();
+    let info = f.recover_vault(&recovery, "password nuova dopo il ripristino").unwrap();
+    assert!(info.audit_ok);
+    assert_eq!(f.list_documents(&pid, None).unwrap().len(), 3);
+    assert!(silently_ok.is_empty(), "copia con un documento alterato ripristinata senza segnalarlo: {silently_ok:?}");
+}
+
+/// "Verifica copia" dice che una copia si riapre davvero: un documento alterato deve risultare.
+#[test]
+fn audit_p4_verifica_della_copia_non_controlla_i_documenti() {
+    let data = tmpdir();
+    let pid = archive_with_document(&data, &[7u8; 50_000]);
+    let disk = tmpdir();
+    backup_full(&data, &disk).unwrap();
+    let good = disk.join(BACKUP_FOLDER);
+    let mut all = Vec::new();
+    audit_files(&good, &mut all);
+    let enc = all.iter().find(|p| p.extension().is_some_and(|e| e == "enc")).unwrap();
+    let mut b = fs::read(enc).unwrap();
+    let k = b.len() / 2;
+    b[k] ^= 1;
+    fs::write(enc, b).unwrap();
+    let fresh = tmpdir();
+    let c = app_core(&fresh);
+    let v = c.verify_backup(&good, PW).unwrap();
+    eprintln!("verifica di una copia con un documento alterato: {:?}", (v.patients, v.documents, v.missing_files, v.damaged_files, v.audit_ok));
+    let r = c.restore_backup(&good, PW).unwrap();
+    c.unlock(PW).unwrap();
+    let doc = c.list_documents(&pid, None).unwrap()[0].id.clone();
+    let opened = c.open_document(&doc).map(|_| ()).map_err(|e| e.code);
+    eprintln!("ripristino: {:?}; apertura del documento: {opened:?}", (r.patients, r.documents, r.missing_files, r.damaged_files, r.audit_ok));
+    assert_eq!((v.missing_files, v.damaged_files), (0, 1), "la verifica non segnala il documento alterato");
+    assert_eq!((r.missing_files, r.damaged_files), (0, 1), "il ripristino non segnala il documento alterato");
+}

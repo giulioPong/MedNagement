@@ -25,6 +25,8 @@ pub struct RestoreReportDto {
     pub documents: u32,
     /// Documenti senza il loro file nella copia.
     pub missing_files: u32,
+    /// Documenti il cui file c'è ma non si apre o non coincide (copia rovinata).
+    pub damaged_files: u32,
     /// Il registro degli accessi della copia è integro.
     pub audit_ok: bool,
     /// Solo dopo un ripristino: cartella (nome, dentro quella dei dati) con l'archivio sostituito.
@@ -180,19 +182,23 @@ impl AppCore {
             }
             Err(e) => return Err(e),
         };
-        let counts = (|| -> Res<(u32, u32, u32)> {
+        let counts = (|| -> Res<(u32, u32, u32, u32)> {
             let g = c.lock_session();
             let s = g.as_ref().ok_or_else(CommandError::locked)?;
             let (_, patients) = s.db.list_patients(crate::db::PatientSort::Name, 1, 0)?;
             let documents = s.db.all_documents()?.len() as u32;
-            let missing = c.storage.check_consistency(&s.db)?.missing_files.len() as u32;
-            Ok((patients, documents, missing))
+            // ogni documento si decifra davvero: un file presente ma rovinato (disco del backup
+            // che si guasta) si scopre qui, non quando qualcuno prova ad aprirlo
+            let r = c.storage.verify_all_checked(&s.db, &s.keys, &|| true, &mut |_, _| {})?;
+            let missing = r.problems.iter().filter(|(_, p)| matches!(p, crate::storage::IntegrityProblem::Missing)).count() as u32;
+            let damaged = r.problems.len() as u32 - missing;
+            Ok((patients, documents, missing, damaged))
         })();
         let _ = c.lock(); // checkpoint coerente con il database (eventualmente migrato)
-        let (patients, documents, missing_files) = counts?;
+        let (patients, documents, missing_files, damaged_files) = counts?;
         // file lasciati dall'apertura di prova
         let _ = fs::remove_file(work.join(VAULT_DIR).join(THROTTLE_FILE));
-        Ok(RestoreReportDto { patients, documents, missing_files, audit_ok: info.audit_ok, set_aside: None })
+        Ok(RestoreReportDto { patients, documents, missing_files, damaged_files, audit_ok: info.audit_ok, set_aside: None })
     }
 
     /// Controlla che una copia si riapra davvero, senza toccare l'archivio in uso.

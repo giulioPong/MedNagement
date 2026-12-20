@@ -361,7 +361,7 @@ async function openBackup(a: ArgsOf<"verify_backup">, restore: boolean): Promise
     recovery.valid = MOCK_RECOVERY_KEY;
   }
   return {
-    patients: patients.filter((p) => !p.inTrash).length, documents: documents.length, missingFiles: 0, auditOk: true,
+    patients: patients.filter((p) => !p.inTrash).length, documents: documents.length, missingFiles: 0, damagedFiles: 0, auditOk: true,
     setAside: restore && hadArchive ? "archivio-sostituito-2026-12-01_09-30-00" : null,
   };
 }

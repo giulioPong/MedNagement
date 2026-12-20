@@ -30,9 +30,11 @@ pub(super) fn check_plain_dest(data_dir: &Path, dest: &Path) -> Res<()> {
         _ => PathBuf::from("."),
     };
     let parent_canon = fs::canonicalize(&parent).map_err(|_| CommandError::invalid("La cartella di destinazione non esiste."))?;
-    if let Ok(data) = fs::canonicalize(data_dir)
-        && parent_canon.starts_with(&data)
-    {
+    let inside_data = match fs::canonicalize(data_dir) {
+        Ok(data) => parent_canon.starts_with(&data) || same_dir_among_ancestors(&data, &parent_canon),
+        Err(_) => false,
+    };
+    if inside_data {
         return Err(CommandError::invalid(
             "Scegli una cartella fuori da quella dei dati di MedNagement: un file in chiaro lì finirebbe nei backup.",
         ));
@@ -43,6 +45,36 @@ pub(super) fn check_plain_dest(data_dir: &Path, dest: &Path) -> Res<()> {
         ));
     }
     Ok(())
+}
+
+/// `dir` o una cartella che la contiene è `target` raggiunta per un'altra strada: una
+/// condivisione (`\\localhost\C$\…`, `\\NOME-PC\…`), un'unità di rete o `subst`. Il confronto
+/// dei percorsi non lo vede; il volume e l'indice della cartella sì.
+fn same_dir_among_ancestors(target: &Path, dir: &Path) -> bool {
+    match dir_identity(target) {
+        Some(id) => dir.ancestors().any(|a| dir_identity(a) == Some(id)),
+        None => false,
+    }
+}
+
+#[cfg(windows)]
+fn dir_identity(dir: &Path) -> Option<(u32, u64)> {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS,
+    };
+    // una cartella si apre solo con FILE_FLAG_BACKUP_SEMANTICS; nessun diritto oltre la lettura
+    let f = fs::OpenOptions::new().read(true).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(dir).ok()?;
+    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
+    // SAFETY: handle valido finché `f` vive; `info` è un buffer della dimensione giusta.
+    let ok = unsafe { GetFileInformationByHandle(f.as_raw_handle() as _, &mut info) };
+    (ok != 0).then(|| (info.dwVolumeSerialNumber, (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow)))
+}
+
+#[cfg(not(windows))]
+fn dir_identity(_dir: &Path) -> Option<(u32, u64)> {
+    None
 }
 
 /// `dir` (già risolta) è una cartella `MedNagement-backup` o sta dentro una di esse.

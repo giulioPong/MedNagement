@@ -668,3 +668,122 @@ fn http_rifiuta_richieste_ambigue() {
     let mut h = http::read_head(&mut raw, deadline).unwrap();
     assert_eq!(http::read_body(&mut raw, &mut h, 10, deadline).unwrap_err(), BodyTooLarge);
 }
+
+// ───── audit, passata 2 ─────
+
+/// File di esattamente 50 MB, 50 MB + 1 byte e vuoto.
+#[test]
+fn audit_dimensioni_dei_file_ai_limiti() {
+    let t = start(quick());
+    let access = t.pair();
+    let exact = vec![b'x'; MAX_FILE_BYTES];
+    let r = t.post(Some(&access), &seal(&t.key(), [21; 24], &named(Kind::File, "a.bin", &exact)));
+    assert_eq!(r.status, 200, "50 MB esatti: {}", r.text());
+    let over = vec![b'x'; MAX_FILE_BYTES + 1];
+    let r = t.post(Some(&access), &seal(&t.key(), [22; 24], &named(Kind::File, "a.bin", &over)));
+    assert_eq!(r.status, 413, "50 MB + 1");
+    // oltre il limite del corpo: rifiutato prima di leggerlo
+    // oltre il limite del corpo: 413 prima di leggerlo, poi la connessione si chiude con dati
+    // non letti e il sistema può scartare la risposta (il client vede un errore di rete). La
+    // pagina del telefono non ci arriva: controlla i 50 MB prima di inviare (app.js:593).
+    let way_over = vec![b'x'; MAX_FILE_BYTES + 4096];
+    let body = seal(&t.key(), [23; 24], &named(Kind::File, "a.bin", &way_over));
+    let mut req = format!("POST /file HTTP/1.1\r\nHost: {}\r\nX-Accesso: {access}\r\nContent-Length: {}\r\n\r\n", t.link.address, body.len()).into_bytes();
+    req.extend_from_slice(&body);
+    let mut st = TcpStream::connect(&t.link.address).unwrap();
+    st.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+    let _ = st.write_all(&req);
+    let mut out = Vec::new();
+    let _ = st.read_to_end(&mut out);
+    let text = String::from_utf8_lossy(&out);
+    eprintln!("corpo oltre il limite: {:?}", text.lines().next());
+    assert!(out.is_empty() || text.starts_with("HTTP/1.1 413"), "{text}");
+    let r = t.post(Some(&access), &seal(&t.key(), [24; 24], &named(Kind::File, "vuoto.pdf", &[])));
+    eprintln!("file vuoto dal telefono: {} {}", r.status, r.text());
+    assert_eq!(guard(&t.saved).len(), if r.status == 200 { 2 } else { 1 });
+    // i rifiuti per dimensione non contano come tentativi falliti
+    assert!(t.bridge.snapshot().unwrap().ended.is_none());
+    t.bridge.stop(End::Disconnected);
+}
+
+/// Un `/attesa` tenuto aperto non blocca le altre richieste del telefono.
+#[test]
+fn audit_attesa_aperta_non_ferma_il_server() {
+    let t = start(quick());
+    let access = t.pair();
+    let addr = t.link.address.clone();
+    let body = seal(&t.key(), [31; 24], &[0]);
+    let mut req = format!("POST /attesa HTTP/1.1\r\nHost: {addr}\r\nX-Accesso: {access}\r\nContent-Length: {}\r\n\r\n", body.len()).into_bytes();
+    req.extend_from_slice(&body);
+    let mut held = TcpStream::connect(&addr).unwrap();
+    held.write_all(&req).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    let r = t.post(Some(&access), &seal(&t.key(), [32; 24], &item(Kind::Photo, JPEG)));
+    assert_eq!(r.status, 200, "con un'attesa aperta il server risponde ancora");
+    t.bridge.stop(End::Disconnected);
+    let mut out = Vec::new();
+    held.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let _ = held.read_to_end(&mut out);
+    assert!(String::from_utf8_lossy(&out).starts_with("HTTP/1.1 403"), "l'attesa riceve la fine");
+}
+
+// ───── audit, passata 3 ─────
+
+/// Cifrato troncato o con il MAC alterato: rifiutato e contato; al quinto il server si spegne.
+#[test]
+fn audit_p3_cifrato_alterato_o_troncato_conta_come_tentativo() {
+    let t = start(quick());
+    let access = t.pair();
+    let good = seal(&t.key(), [41; 24], &item(Kind::Photo, JPEG));
+    let mut flipped = good.clone();
+    *flipped.last_mut().unwrap() ^= 1;
+    let mut tag_flipped = good.clone();
+    tag_flipped[24] ^= 0x80;
+    let truncated = good[..good.len() - 1].to_vec();
+    let short = good[..30].to_vec();
+    for body in [&flipped, &tag_flipped, &truncated, &short] {
+        assert_eq!(t.post(Some(&access), body).status, 400);
+    }
+    assert!(guard(&t.saved).is_empty(), "nessun salvataggio da un cifrato alterato");
+    let mut other = good.clone();
+    other[0] ^= 1; // nonce diverso: anche questo non si decifra
+    let _ = t.post(Some(&access), &other);
+    assert_eq!(t.wait_end(), End::TooManyFailures);
+}
+
+/// "Foto" che non è un JPEG: rifiutata guardando il contenuto, non il nome.
+#[test]
+fn audit_p3_foto_che_non_e_un_jpeg() {
+    let t = start(quick());
+    let access = t.pair();
+    for (n, kind) in [(51u8, Kind::Photo), (52, Kind::Paper)] {
+        let r = t.post(Some(&access), &seal(&t.key(), [n; 24], &named(kind, "foto.jpg", PDF)));
+        assert_eq!(r.status, 415);
+    }
+    let r = t.post(Some(&access), &seal(&t.key(), [53; 24], &named(Kind::Photo, "documento.pdf", JPEG)));
+    assert_eq!(r.status, 200, "il nome non conta, il contenuto sì");
+    assert_eq!(guard(&t.saved).len(), 1);
+    t.bridge.stop(End::Disconnected);
+}
+
+/// Una richiesta lasciata a metà da chi è sulla rete (senza chiave) non deve fermare il server
+/// per il telefono abbinato.
+#[test]
+#[ignore = "audit P3-2"]
+fn audit_p3_richiesta_lasciata_a_meta_non_ferma_il_server() {
+    let t = start(quick());
+    let access = t.pair();
+    let addr = t.link.address.clone();
+    // intestazione completa, corpo mai inviato: nessuna credenziale serve per arrivare qui
+    let mut slow = TcpStream::connect(&addr).unwrap();
+    slow.write_all(format!("POST /abbina HTTP/1.1\r\nHost: {addr}\r\nContent-Length: 72\r\n\r\n").as_bytes()).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    let started = std::time::Instant::now();
+    let r = t.post(Some(&access), &seal(&t.key(), [61; 24], &item(Kind::Photo, JPEG)));
+    let waited = started.elapsed();
+    eprintln!("risposta al telefono abbinato dopo {waited:?} (stato {})", r.status);
+    assert!(t.bridge.snapshot().unwrap().ended.is_none(), "la richiesta lenta non conta come tentativo");
+    drop(slow);
+    assert!(waited < Duration::from_secs(2), "il telefono abbinato ha aspettato {waited:?} per una richiesta lenta di altri");
+    t.bridge.stop(End::Disconnected);
+}

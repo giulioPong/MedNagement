@@ -97,7 +97,8 @@ paziente davanti e fissargli un appuntamento.
   "Scheda", nome, recapiti e anamnesi di quel paziente, per correggerli. Nella sezione
   "Agenda", gli orari occupati del giorno scelto: solo inizio e fine, mai di chi sono né il motivo. Mai elenchi, documenti,
   diario, odontogramma o schede non aperte sul computer. Data di nascita, codice fiscale e tutore si cambiano solo dal
-  computer: il telefono non li riceve e non li può toccare.
+  computer. Codice fiscale e tutore il telefono non li riceve; la data di nascita la vede, per distinguere
+  gli omonimi, ma non la può cambiare.
 - **Cosa scrive il telefono**: una nota nel diario clinico (data, motivo, testo, richiamo), nome e
   recapiti, l'anamnesi, un appuntamento nuovo per quel paziente (non può spostare né eliminare quelli che
   ci sono). Con l'agenda disattivata nelle Impostazioni il computer rifiuta queste richieste. Con gli stessi controlli dei moduli del computer; le richieste con campi in

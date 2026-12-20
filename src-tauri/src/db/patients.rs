@@ -21,16 +21,8 @@ impl Db {
         let address = normalize_address(f.address)?;
         let (sex, place, place_code) = normalize_birth_place(f.sex, f.birth_place, f.birth_place_code)?;
         let g = normalize_guardian(f.guardian)?;
-        let (first, last) = (first.trim(), last.trim());
-        if first.is_empty() || last.is_empty() {
-            return Err(DbError::InvalidInput("nome e cognome obbligatori"));
-        }
-        let cf = normalize_fiscal_code(fiscal_code);
-        if let Some(cf) = &cf
-            && (cf.len() != 16 || !cf.chars().all(|c| c.is_ascii_alphanumeric()))
-        {
-            return Err(DbError::InvalidInput("codice fiscale non valido"));
-        }
+        let (first, last, cf) = super::clean_patient_fields(first, last, fiscal_code)?;
+        let (first, last) = (first.as_str(), last.as_str());
         self.tx(|c| {
             check_birth_date(c, birth)?;
             if let Some(cf) = &cf

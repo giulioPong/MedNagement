@@ -14,6 +14,10 @@ documents: number,
  */
 missingFiles: number, 
 /**
+ * Documenti il cui file c'è ma non si apre o non coincide (copia rovinata).
+ */
+damagedFiles: number, 
+/**
  * Il registro degli accessi della copia è integro.
  */
 auditOk: boolean, 

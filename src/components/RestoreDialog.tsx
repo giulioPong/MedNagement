@@ -6,7 +6,7 @@ import type { RestoreReport } from "../api/types";
 
 /** Resoconto di una copia aperta: quante schede e documenti, e se è tutto a posto. */
 export function RestoreSummary({ r }: { r: RestoreReport }) {
-  const ok = r.auditOk && r.missingFiles === 0;
+  const ok = r.auditOk && r.missingFiles === 0 && r.damagedFiles === 0;
   return (
     <div className={`callout ${ok ? "info" : "warning"}`}>
       <div>
@@ -16,6 +16,12 @@ export function RestoreSummary({ r }: { r: RestoreReport }) {
           <p className="detail">
             Attenzione: {r.missingFiles === 1 ? "1 documento non ha" : `${r.missingFiles} documenti non hanno`} il file nella
             copia.
+          </p>
+        )}
+        {r.damagedFiles > 0 && (
+          <p className="detail">
+            Attenzione: {r.damagedFiles === 1 ? "1 documento è rovinato" : `${r.damagedFiles} documenti sono rovinati`} nella copia e
+            non si aprirà.
           </p>
         )}
         {!r.auditOk && <p className="detail">Attenzione: il registro degli accessi della copia non risulta integro.</p>}
