@@ -58,6 +58,7 @@
     });
     $("offline").hidden = true;
     $("end").hidden = true;
+    $("covered").hidden = true;
     $("waiting").hidden = false;
     $("waiting-title").textContent = locked ? "Archivio bloccato" : "Collegamento chiuso";
     $("waiting-text").textContent = text;
@@ -135,14 +136,17 @@
   /** Dopo tanto senza risposte non si sa più se l'archivio è aperto: si coprono i dati, senza perderli. */
   var COVER_AFTER = 60000;
   var lastContact = Date.now();
+  var covered = false;
+  /** Cambia ogni volta che la pagina si nasconde o ricompare: le risposte chieste prima non valgono più. */
+  var epoch = 0;
 
-  function cover() {
-    if (ended || !patient) return;
-    var on = Date.now() - lastContact > COVER_AFTER;
-    $("work").hidden = on;
-    log.hidden = on;
+  function cover(on) {
+    if (ended) return;
+    covered = on;
+    $("work").hidden = on || !patient;
+    log.hidden = on; // anche qui ci sono nomi
     statusLine.hidden = on;
-    $("covered").hidden = !on;
+    $("covered").hidden = !on || !(patient || log.firstChild);
   }
 
   /** Il computer non risponde: si continua a provare, quello che è scritto qui resta. */
@@ -314,12 +318,13 @@
     }
   }
 
-  async function post(path, body) {
+  async function post(path, body, signal) {
     var res = await fetch(path, {
       method: "POST",
       body: body,
       credentials: "same-origin",
       cache: "no-store",
+      signal: signal,
       headers: { "Content-Type": "application/octet-stream", "X-Accesso": link.a },
     });
     // il browser l'ha rimandata da solo e la prima era arrivata: com'è andata non si sa
@@ -1227,7 +1232,7 @@
     $("card-wait").hidden = false;
     patient = next && { id: next.id, name: next.name, birthDate: next.birthDate, allergies: next.allergies };
     $("other").hidden = true;
-    $("work").hidden = !patient;
+    $("work").hidden = covered || !patient;
     $("waiting").hidden = !!patient;
     if (!patient) {
       $("waiting-title").textContent = "Telefono collegato";
@@ -1285,11 +1290,14 @@
   var paired = false;
 
   /** A ogni apertura della pagina: la prima volta abbina, poi conferma che è lo stesso telefono. */
-  async function pair() {
+  /** Oltre questo tempo il controllo si rifà: dopo una sospensione può restare appeso per minuti. */
+  var ASK_TIMEOUT = 10000;
+
+  async function pair(signal) {
     var plain = new Uint8Array(32);
     plain.set(fromHex(link.t || "", 16) || new Uint8Array(16), 0);
     plain.set(fromHex(link.a, 16), 16);
-    var res = await post("/abbina", seal(plain));
+    var res = await post("/abbina", seal(plain), signal);
     if (ended) return;
     if (res.ok) paired = true;
     else disable(await res.text());
@@ -1298,56 +1306,76 @@
   async function askPatient() {
     if (asking || ended || document.hidden) return;
     asking = true;
+    var mine = epoch;
+    var stop = new AbortController();
+    var timer = setInterval(function () {
+      if (!busy && !saving) stop.abort(); // durante un invio lungo il computer risponde dopo
+    }, ASK_TIMEOUT);
     try {
-      if (!paired) await pair();
-      if (!paired) return;
-      var res = await post("/paziente", seal(new Uint8Array(0)));
+      if (!paired) await pair(stop.signal);
+      if (!paired || mine !== epoch) return;
+      var res = await post("/paziente", seal(new Uint8Array(0)), stop.signal);
       if (!res.ok) {
         var message = await res.text();
         if (res.status === 403 || res.status === 423) disable(message, true, res.status === 423);
         return;
       }
       var answer = openReply(new Uint8Array(await res.arrayBuffer()));
-      if (!answer || ended) return;
+      // chiesto prima che lo schermo si spegnesse: intanto l'archivio può essere stato bloccato
+      if (!answer || ended || mine !== epoch) return;
       lastContact = Date.now();
       setOffline(false);
-      cover();
+      cover(false);
       waitForEnd();
       setAgenda(answer.agenda);
       remote = answer.patient;
       synced = true;
       follow();
     } catch (e) {
-      setOffline(true);
+      if (mine === epoch) setOffline(true);
     } finally {
-      asking = false;
+      clearInterval(timer);
+      if (mine === epoch) asking = false;
     }
   }
 
-  var waitingEnd = false;
+  /** La richiesta aperta, `{ epoch, stop }`. */
+  var waiter = null;
   /** Richiesta che il computer lascia aperta e chiude quando finisce il collegamento: i dati
-   * spariscono da qui appena l'archivio si blocca, non al prossimo controllo. */
+   * spariscono da qui appena l'archivio si blocca, non al prossimo controllo. A schermo spento il
+   * telefono può averla interrotta senza dirlo: quando la pagina ricompare si rifà. */
   async function waitForEnd() {
-    if (waitingEnd || ended) return;
-    waitingEnd = true;
+    if (ended || (waiter && waiter.epoch === epoch)) return;
+    if (waiter) waiter.stop.abort();
+    var mine = (waiter = { epoch: epoch, stop: new AbortController() });
     try {
-      var res = await post("/attesa", seal(new Uint8Array(0)));
+      var res = await post("/attesa", seal(new Uint8Array(0)), mine.stop.signal);
       var message = await res.text();
       if (res.status === 403 || res.status === 423) disable(message, true, res.status === 423);
     } catch (e) {
       // rete caduta: la rifà `askPatient` appena il computer risponde
     } finally {
-      waitingEnd = false;
+      if (waiter === mine) waiter = null;
     }
   }
 
   setInterval(function () {
-    cover();
+    if (!covered && Date.now() - lastContact > COVER_AFTER) cover(true);
     askPatient();
   }, FOLLOW_EVERY);
-  document.addEventListener("visibilitychange", function () {
-    cover(); // telefono ripreso in mano: prima di mostrare i dati si chiede se l'archivio è aperto
-    askPatient();
+
+  /** Si copre già quando la pagina si nasconde, così al ritorno non si vede nemmeno per un attimo
+   * la scheda di prima: ricompare solo con una risposta chiesta da adesso in poi. */
+  function recheck() {
+    if (ended) return;
+    epoch++;
+    asking = false;
+    cover(true);
+    askPatient(); // non fa nulla finché la pagina è nascosta
+  }
+  document.addEventListener("visibilitychange", recheck);
+  window.addEventListener("pageshow", function (e) {
+    if (e.persisted) recheck(); // pagina ripresa com'era, senza ricaricarla
   });
   askPatient();
 
@@ -1358,7 +1386,7 @@
       setStatus("Aspetta che finiscano gli invii, poi disconnetti.", true);
       return;
     }
-    if (unsent() && !window.confirm("Quello che non hai inviato per " + identity(patient) + " andrà perso. Disconnettere?")) return;
+    if (unsent() && !window.confirm("Quello che non hai inviato" + (covered ? "" : " per " + identity(patient)) + " andrà perso. Disconnettere?")) return;
     if (lock && !window.confirm("Bloccare l'archivio sul computer? Per riaprirlo servirà la password.")) return;
     if (document.querySelector("#log .retry") && !window.confirm("Ci sono file non inviati o con esito sconosciuto: dopo non si potrà più riprovare. Disconnettere?"))
       return;

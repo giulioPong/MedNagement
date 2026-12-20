@@ -32,8 +32,8 @@
 //!
 //! 8. La pagina tiene aperta una richiesta (`Server::wait_for_end`) a cui si risponde solo quando il
 //!    collegamento finisce: così il telefono toglie subito i dati dallo schermo al blocco
-//!    dell'archivio, senza tenere aperta la porta per dirglielo. Se l'avviso non arriva (schermo
-//!    spento, rete assente), la pagina copre i dati da sola dopo un minuto senza risposte.
+//!    dell'archivio, senza tenere aperta la porta per dirglielo. A schermo spento la pagina copre i
+//!    dati, e li mostra solo dopo una nuova risposta; a schermo acceso, dopo un minuto senza.
 //!
 //! # Cosa protegge e cosa no
 //! Chi ascolta il Wi-Fi vede solo dati cifrati e non può inviare file (non ha la chiave:

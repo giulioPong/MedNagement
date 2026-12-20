@@ -27,6 +27,7 @@ let sent: { path: string; patient: string; request?: { op: string } & Record<str
 let confirmAnswer: boolean;
 let agenda: boolean;
 let listeners: Parameters<typeof document.addEventListener>[];
+let windowListeners: Parameters<typeof window.addEventListener>[];
 /** La richiesta arriva e viene salvata, ma la risposta si perde. */
 let lost: boolean;
 /** Il computer non risponde finché non si chiama `release`. */
@@ -132,10 +133,17 @@ beforeEach(async () => {
   });
   // ogni prova riparte da una pagina nuova: gli ascoltatori su `document` si tolgono alla fine
   listeners = [];
+  windowListeners = [];
+  Object.defineProperty(document, "hidden", { value: false, configurable: true });
   const add = document.addEventListener.bind(document);
   vi.spyOn(document, "addEventListener").mockImplementation((...a: Parameters<typeof add>) => {
     listeners.push(a);
     add(...a);
+  });
+  const addWindow = window.addEventListener.bind(window);
+  vi.spyOn(window, "addEventListener").mockImplementation((...a: Parameters<typeof addWindow>) => {
+    windowListeners.push(a);
+    addWindow(...a);
   });
   vi.stubGlobal("confirm", vi.fn(() => confirmAnswer));
   phone = null;
@@ -147,6 +155,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
   listeners.forEach(([type, fn, opts]) => document.removeEventListener(type, fn, opts));
+  windowListeners.forEach(([type, fn, opts]) => window.removeEventListener(type, fn, opts));
   vi.unstubAllGlobals();
   location.hash = "";
 });
@@ -560,15 +569,111 @@ describe("pagina del telefono", () => {
     expect($<HTMLTextAreaElement>("note-body").value).toBe("Bozza");
   });
 
-  it("telefono ripreso in mano dopo un po': coperto prima ancora di chiedere al computer", async () => {
-    Object.defineProperty(document, "hidden", { value: true, configurable: true });
-    vi.setSystemTime(Date.now() + 5 * 60_000);
-    Object.defineProperty(document, "hidden", { value: false, configurable: true });
-    down = true; // l'archivio è stato bloccato mentre lo schermo era spento
+  /** Lo schermo si spegne o si riaccende. */
+  const screen = (on: boolean) => {
+    Object.defineProperty(document, "hidden", { value: !on, configurable: true });
     document.dispatchEvent(new Event("visibilitychange"));
-    expect($("work").hidden).toBe(true);
+  };
+  const revealed = () => !$("work").hidden || !$("log").hidden || !$("status").hidden;
+  const asked = (path: string) => vi.mocked(fetch).mock.calls.filter(([p]) => p === path).length;
+
+  it("schermo spento: coperto subito, e al ritorno si mostra solo dopo la risposta del computer", async () => {
+    type("note-body", "Bozza");
+    const waits = asked("/attesa");
+    screen(false);
+    expect(revealed()).toBe(false);
+    await tick(5000); // pochi secondi bastano
+    expect(revealed()).toBe(false);
+    screen(true);
+    expect(revealed()).toBe(false); // il controllo è partito, la risposta non c'è ancora
+    await tick(10);
+    expect([revealed(), $("covered").hidden]).toEqual([true, true]);
+    expect($<HTMLTextAreaElement>("note-body").value).toBe("Bozza");
+    // la richiesta rimasta aperta può essere morta con lo schermo spento: se ne apre un'altra, e funziona
+    expect(asked("/attesa")).toBe(waits + 1);
+    end(423, "Il computer ha bloccato l'archivio.");
+    await tick(10);
+    expect($("waiting-title").textContent).toBe("Archivio bloccato");
+    expect(leftovers()).not.toMatch(/Rossi|Bozza/);
+  });
+
+  it("archivio bloccato a schermo spento: al ritorno i dati non si vedono mai", async () => {
+    screen(false);
+    down = true; // il computer ha chiuso la porta, e l'avviso non è arrivato
+    screen(true);
+    for (let i = 0; i < 20; i++) {
+      expect(revealed()).toBe(false);
+      await tick(500);
+    }
+    expect([$("covered").hidden, $("offline").hidden]).toEqual([false, false]);
+  });
+
+  it("blocco avvisato mentre è coperto: si svuota e lo dice", async () => {
+    screen(false);
+    end(423, "Il computer ha bloccato l'archivio.");
+    await tick(10);
+    expect([$("covered").hidden, $("waiting-title").textContent]).toEqual([true, "Archivio bloccato"]);
+    screen(true);
     await tick();
+    expect(leftovers()).not.toMatch(/Rossi/);
     expect($("work").hidden).toBe(true);
+  });
+
+  it("controllo rimasto appeso con lo schermo spento: non vale al ritorno e non blocca quello nuovo", async () => {
+    const answers: (() => void)[] = [];
+    vi.mocked(fetch).mockImplementation(((path: string, init: Parameters<typeof network>[1]) =>
+      path === "/paziente" ? new Promise((r) => answers.push(() => r(network(path, init)))) : network(path, init)) as never);
+    await tick(); // parte un controllo, e lo schermo si spegne prima della risposta
+    expect(answers).toHaveLength(1);
+    screen(false);
+    screen(true);
+    expect(answers).toHaveLength(2); // quello nuovo parte subito
+    answers[0]();
+    await tick(10);
+    expect(revealed()).toBe(false);
+    answers[1]();
+    await tick(10);
+    expect(revealed()).toBe(true);
+  });
+
+  it("controllo senza risposta: dopo dieci secondi si rifà", async () => {
+    vi.mocked(fetch).mockImplementation(((path: string, init: Parameters<typeof network>[1] & { signal?: AbortSignal }) =>
+      path === "/paziente" && down
+        ? new Promise((_, no) => init.signal!.addEventListener("abort", () => no(new Error("interrotta"))))
+        : network(path, init)) as never);
+    down = true;
+    screen(false);
+    screen(true);
+    await tick(5000);
+    down = false;
+    expect(revealed()).toBe(false);
+    await tick(8000);
+    expect(revealed()).toBe(true);
+  });
+
+  it("pagina ripresa dalla memoria del browser: coperta finché il computer risponde", async () => {
+    window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+    expect(revealed()).toBe(false);
+    await tick(10);
+    expect(revealed()).toBe(true);
+  });
+
+  it("un salvataggio che finisce mentre è coperto non scopre la scheda", async () => {
+    let release = () => {};
+    held = new Promise((r) => (release = r));
+    type("note-body", "Controllo");
+    $("note-send").click();
+    await tick(10);
+    open = { ...ROSSI, id: "p9", name: "Verdi Anna" };
+    screen(false);
+    release();
+    await tick(10);
+    expect(sent).toHaveLength(1);
+    expect(revealed()).toBe(false);
+    screen(true);
+    await tick(10);
+    expect(revealed()).toBe(true);
+    expect($("who").textContent).toBe("Verdi Anna");
   });
 
   it("nessuna allergia nota è diverso da non indicate, e si scrive con un tocco", async () => {
