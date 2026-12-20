@@ -26,7 +26,10 @@ const api = {
   deleteDocument: vi.fn(slow),
   updateDocumentCategory: vi.fn(slow),
   deletePatient: vi.fn(slow),
+  uploadDocuments: vi.fn(),
+  setPrivacy: vi.fn(),
 };
+vi.mock("../../api/dialogs", async (original) => ({ ...(await original<object>()), pickFiles: async () => ["C:\\1.pdf", "C:\\2.pdf"] }));
 vi.mock("../../api/commands", () => ({ api }));
 
 const { pendingKey, usePatientActions } = await import("./usePatientActions");
@@ -92,5 +95,55 @@ describe("usePatientActions: doppio invio", () => {
       expect(await second).toBe(false);
     });
     expect(onDeleted).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("modulo firmato", () => {
+  const failure = { name: "2.pdf", code: "IO", message: "File non leggibile." };
+  const signed = { signedOn: "2026-12-20", documentId: "m1" };
+  beforeEach(() => {
+    api.uploadDocuments.mockReset().mockResolvedValue({ uploaded: [doc("m1")], failed: [] });
+    api.setPrivacy.mockReset().mockResolvedValue(signed);
+    api.listDocuments.mockClear();
+  });
+  const upload = async (kind: "consent" | "privacy") => {
+    const h = await setup();
+    api.listDocuments.mockClear();
+    await act(() => h.result.current.uploadSigned(kind));
+    return h.result;
+  };
+
+  it.each(["consent", "privacy"] as const)("%s: dice quali file non sono stati caricati", async (kind) => {
+    api.uploadDocuments.mockResolvedValue({ uploaded: [doc("m1")], failed: [failure] });
+    const result = await upload(kind);
+    expect(result.current.feedback).toMatchObject({ tone: "warning", items: ["2.pdf: File non leggibile."] });
+    expect(result.current.feedback!.text).toMatch(/caricat.*1 non è stato aggiunto:$/);
+  });
+
+  it("tutto caricato: nessun avviso", async () => {
+    const result = await upload("privacy");
+    expect(result.current.feedback).toMatchObject({ tone: "info", items: [] });
+    expect(result.current.patient!.privacy).toEqual(signed);
+  });
+
+  it("registrazione non riuscita: l'elenco si aggiorna, e si riprova senza ricaricare il modulo", async () => {
+    api.setPrivacy.mockRejectedValueOnce({ code: "DATABASE", message: "Archivio occupato." });
+    const result = await upload("privacy");
+    expect(api.listDocuments).toHaveBeenCalledTimes(1);
+    expect(result.current.feedback).toMatchObject({ tone: "warning" });
+    expect(result.current.feedback!.text).toMatch(/^Modulo caricato.*non risulta ancora firmata: Archivio occupato\.$/);
+    await act(async () => result.current.feedback!.action!.run());
+    await waitFor(() => expect(result.current.feedback!.tone).toBe("info"));
+    expect(result.current.patient!.privacy).toEqual(signed);
+    expect(api.setPrivacy).toHaveBeenLastCalledWith("p1", expect.any(String), "m1");
+    expect(api.uploadDocuments).toHaveBeenCalledTimes(1);
+  });
+
+  it("elenco non aggiornato: il modulo risulta comunque caricato", async () => {
+    const h = await setup();
+    api.listDocuments.mockRejectedValueOnce({ code: "DATABASE", message: "Archivio occupato." });
+    await act(() => h.result.current.uploadSigned("consent"));
+    expect(h.result.current.feedback).toMatchObject({ tone: "warning", items: ["Elenco dei documenti non aggiornato: Archivio occupato."] });
+    expect(h.result.current.feedback!.text).toMatch(/^Consenso firmato caricato/);
   });
 });
