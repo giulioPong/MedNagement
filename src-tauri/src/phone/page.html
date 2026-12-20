@@ -69,6 +69,10 @@
         background: var(--accent);
         color: var(--card);
       }
+      .button.small {
+        padding: 0.6rem 1rem;
+        font-size: 1rem;
+      }
       .hint {
         margin: -0.25rem 0 1rem;
         font-size: 0.95rem;
@@ -366,6 +370,9 @@
         Il computer non risponde. Controlla che il telefono sia sul Wi-Fi dello studio: appena torna, si ricollega da solo.
         Se sul computer hai premuto "Disconnetti", inquadra un nuovo codice.
       </p>
+      <p class="banner" id="covered" hidden>
+        I dati del paziente sono coperti finché il computer non risponde. Quello che hai scritto è ancora qui e ricompare da solo.
+      </p>
       <section id="waiting" aria-live="polite">
         <h1 id="waiting-title">Collegamento…</h1>
         <p id="waiting-text">Sto chiedendo al computer quale scheda è aperta.</p>
@@ -466,6 +473,7 @@
             <h2>Anamnesi</h2>
             <label for="a-allergies">Allergie</label>
             <textarea class="field" id="a-allergies" rows="3" maxlength="2000"></textarea>
+            <button type="button" class="button small" id="a-none">Nessuna allergia nota</button>
             <label for="a-conditions">Patologie rilevanti</label>
             <textarea class="field" id="a-conditions" rows="3" maxlength="2000"></textarea>
             <label for="a-medications">Terapie in corso</label>
