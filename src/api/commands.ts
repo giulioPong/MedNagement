@@ -162,6 +162,7 @@ export const api = {
 /** Eventi emessi da Rust. */
 export const EVENTS = {
   vaultLocked: "vault-locked",
+  idleWarning: "idle-warning",
   backupError: "backup-error",
   maintenanceReport: "maintenance-report",
   maintenanceError: "maintenance-error",

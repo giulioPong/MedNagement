@@ -125,6 +125,32 @@ export function usePatientActions(id: string, opts: { studio: string; onDeleted:
     [],
   );
 
+  /** Segna firmata oggi l'informativa con quel documento; `null` se riuscito, altrimenti l'errore. */
+  async function registerPrivacy(patientId: string, documentId: string): Promise<string | null> {
+    try {
+      const privacy = await api.setPrivacy(patientId, todayIso(), documentId);
+      setPatient((p) => (p ? { ...p, privacy } : p));
+      return null;
+    } catch (e) {
+      return errorMessage(e);
+    }
+  }
+
+  /** Di nuovo solo la registrazione: il modulo è già tra i documenti. */
+  const retryPrivacy = (patientId: string, documentId: string) =>
+    once(pendingKey.uploadSigned, async () => {
+      const error = await registerPrivacy(patientId, documentId);
+      setFeedback(
+        error === null
+          ? { tone: "info", text: `Informativa registrata con la data di oggi (${formatDate(todayIso())}).` }
+          : {
+              tone: "warning",
+              text: `L'informativa non risulta ancora firmata: ${error}`,
+              action: { label: "Registra l'informativa", run: () => void retryPrivacy(patientId, documentId) },
+            },
+      );
+    });
+
   /** Modulo firmato (scansione): tra i documenti come Consenso; l'informativa si registra. */
   const uploadSigned = (kind: "consent" | "privacy") =>
     once(pendingKey.uploadSigned, async () => {
@@ -138,17 +164,26 @@ export function usePatientActions(id: string, opts: { studio: string; onDeleted:
           setFeedback({ tone: "danger", text: "Il modulo non è stato caricato.", items: r.failed.map((f) => `${f.name}: ${f.message}`) });
           return;
         }
-        if (kind === "privacy") {
-          const privacy = await api.setPrivacy(patient.id, todayIso(), r.uploaded[0].id);
-          setPatient((p) => (p ? { ...p, privacy } : p));
+        // da qui i file sono nella scheda: qualunque cosa vada storta dopo, l'elenco si aggiorna
+        // e non si dice che il caricamento non è riuscito (verrebbero caricati due volte)
+        const signed = kind === "privacy" ? await registerPrivacy(patient.id, r.uploaded[0].id) : null;
+        const failed = r.failed.map((f) => `${f.name}: ${f.message}`);
+        try {
+          setDocs(await api.listDocuments(patient.id));
+        } catch (e) {
+          failed.push(`Elenco dei documenti non aggiornato: ${errorMessage(e)}`);
         }
-        setDocs(await api.listDocuments(patient.id));
-        setFeedback({
-          tone: "info",
-          text:
-            kind === "privacy"
+        const done =
+          kind === "consent"
+            ? "Consenso firmato caricato tra i documenti (categoria Consenso)."
+            : signed === null
               ? `Informativa firmata caricata e registrata con la data di oggi (${formatDate(todayIso())}).`
-              : "Consenso firmato caricato tra i documenti (categoria Consenso).",
+              : `Modulo caricato tra i documenti, ma l'informativa non risulta ancora firmata: ${signed}`;
+        setFeedback({
+          tone: failed.length === 0 && signed === null ? "info" : "warning",
+          text: r.failed.length === 0 ? done : `${done} ${uploadedText(r)}`,
+          items: failed,
+          action: signed === null ? undefined : { label: "Registra l'informativa", run: () => void retryPrivacy(patient.id, r.uploaded[0].id) },
         });
       } catch (e) {
         fail(e);

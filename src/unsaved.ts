@@ -4,7 +4,8 @@
 // smonterebbe quella bozza (Esc, "Torna alla ricerca", cambio di sezione o di tab, Ctrl+F,
 // "Blocca archivio") si chiama `confirmDiscard()`: senza bozze risponde subito di sì,
 // altrimenti chiede con una finestra di Windows.
-// Il blocco automatico per inattività non chiede nulla: l'archivio si chiude comunque.
+// Il blocco automatico per inattività non chiede nulla: l'archivio si chiude comunque. Avvisa un
+// minuto prima (`IdleWarning`) e, dopo lo sblocco, dice se è andata persa una bozza.
 
 import { useEffect } from "react";
 import { askDiscardChanges } from "./api/dialogs";

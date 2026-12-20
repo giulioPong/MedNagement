@@ -7,6 +7,7 @@ import { AuditBanner, Notices } from "./components/Notices";
 import { AgendaScreen } from "./screens/AgendaScreen";
 import { Home } from "./screens/Home";
 import { ImportWizard } from "./screens/ImportWizard";
+import { IdleWarning } from "./components/IdleWarning";
 import { LockScreen } from "./screens/LockScreen";
 import { PatientForm } from "./screens/PatientForm";
 import { PatientScreen } from "./screens/PatientScreen";
@@ -261,7 +262,12 @@ function Root() {
     case "locked":
       return <LockScreen key={`lock-${sessionKey}`} mode="unlock" />;
     case "unlocked":
-      return <UnlockedApp key={sessionKey} />;
+      return (
+        <>
+          <UnlockedApp key={sessionKey} />
+          <IdleWarning />
+        </>
+      );
   }
 }
 

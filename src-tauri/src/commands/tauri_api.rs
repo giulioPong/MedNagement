@@ -10,7 +10,8 @@
 //! ```
 //!
 //! Eventi verso il frontend: `vault-locked` (mostra subito la Lock Screen; arriva anche con
-//! Win+L, cambio utente e sospensione, vedi `session_watcher`),
+//! Win+L, cambio utente e sospensione, vedi `session_watcher`), `idle-warning` (secondi al blocco
+//! per inattività, nell'ultimo minuto; `null` se c'è stata attività e l'avviso va tolto),
 //! `upload-progress` e `import-progress` `{ done, total }` e `backup-error` `{ message }` (archivio bloccato,
 //! ma checkpoint o snapshot non salvati: va mostrato un avviso), `maintenance-report`
 //! (esito della manutenzione dopo lo sblocco) e
@@ -1212,6 +1213,7 @@ pub fn run() {
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 let mut ticks: u32 = 0;
+                let mut warned = false;
                 loop {
                     std::thread::sleep(WATCH_INTERVAL);
                     match core.expire_if_idle() {
@@ -1225,6 +1227,11 @@ pub fn run() {
                             emit_backup_error(&handle, &e);
                         }
                     }
+                    let warning = core.idle_warning();
+                    if warning.is_some() || warned {
+                        let _ = handle.emit("idle-warning", warning);
+                    }
+                    warned = warning.is_some();
                     ticks = ticks.wrapping_add(1);
                     if ticks.is_multiple_of(SNAPSHOT_EVERY_TICKS) {
                         match core.snapshot_db() {
