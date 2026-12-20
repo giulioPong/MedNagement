@@ -7,26 +7,33 @@
     <meta name="color-scheme" content="light dark" />
     <title>MedNagement: dal telefono</title>
     <style>
+      /* Gli stessi colori dell'app sul computer (src/styles.css): qui ricopiati, perché la pagina
+         non carica nulla da fuori. --accent per testo e bordi, --accent-solid per i pulsanti pieni
+         (testo bianco), --line per i separatori, --control per i bordi dei campi (>= 3:1). */
       :root {
-        --bg: #f6f7f9;
-        --fg: #1d232b;
-        --muted: #5a6573;
-        --accent: #1f5fbf;
-        --ok: #1d7a46;
-        --bad: #b3261e;
-        --card: #ffffff;
-        --line: #d9dee5;
+        --bg: #F4F5F9;
+        --fg: #111827;
+        --muted: #4B5563;
+        --accent: #4F46E5;
+        --accent-solid: #4F46E5;
+        --ok: #065F46;
+        --bad: #B91C1C;
+        --card: #FFFFFF;
+        --line: #D2D6E1;
+        --control: #808594;
       }
       @media (prefers-color-scheme: dark) {
         :root {
-          --bg: #12161b;
-          --fg: #e8ecf1;
-          --muted: #a3adb9;
-          --accent: #6ea4ff;
-          --ok: #5fcf8f;
-          --bad: #ff8a80;
-          --card: #1b2128;
-          --line: #2e3742;
+          --bg: #1E1E24;
+          --fg: #F8FAFC;
+          --muted: #94A3B8;
+          --accent: #9195F8;
+          --accent-solid: #5B5EF0;
+          --ok: #34D399;
+          --bad: #FA8F8F;
+          --card: #2A2A32;
+          --line: #3E3E4A;
+          --control: #767B90;
         }
       }
       * {
@@ -66,8 +73,9 @@
         background: var(--card);
       }
       .button.primary {
-        background: var(--accent);
-        color: var(--card);
+        background: var(--accent-solid);
+        border-color: var(--accent-solid);
+        color: #FFFFFF;
       }
       .button.small {
         padding: 0.6rem 1rem;
@@ -99,8 +107,8 @@
       /* paziente appena cambiato: si deve notare */
       @keyframes changed {
         from {
-          background: var(--accent);
-          color: var(--card);
+          background: var(--accent-solid);
+          color: #FFFFFF;
         }
       }
       h1.changed {
@@ -225,7 +233,7 @@
         font: inherit;
         color: var(--fg);
         background: var(--card);
-        border: 2px solid var(--line);
+        border: 2px solid var(--control);
         border-radius: 0.6rem;
       }
       #name:focus {
@@ -248,7 +256,7 @@
         font-weight: 600;
         color: var(--muted);
         background: var(--card);
-        border: 2px solid var(--line);
+        border: 2px solid var(--control);
         border-radius: 0.6rem;
         cursor: pointer;
       }
@@ -264,7 +272,7 @@
         font: inherit;
         color: var(--fg);
         background: var(--card);
-        border: 2px solid var(--line);
+        border: 2px solid var(--control);
         border-radius: 0.6rem;
       }
       /* Safari su iPhone disegna le date a modo suo: larghezza minima propria (escono dallo

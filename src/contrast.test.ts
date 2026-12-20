@@ -58,3 +58,20 @@ it.each([
     }
   }
 });
+
+it("la pagina del telefono usa gli stessi colori dell'app, nei due temi", () => {
+  const page = fs.readFileSync("src-tauri/src/phone/page.html", "utf8");
+  const dark = page.indexOf("@media (prefers-color-scheme: dark)");
+  const vars = (from: number) => {
+    const start = page.indexOf(":root {", from);
+    const body = page.slice(start, page.indexOf("}", start));
+    return Object.fromEntries([...body.matchAll(/(--[\w-]+):\s*(#[0-9A-Fa-f]{6})\b/g)].map((m) => [m[1], m[2].toUpperCase()]));
+  };
+  const same = { "--bg": "--bg-app", "--fg": "--text-primary", "--muted": "--text-secondary", "--accent": "--accent-primary", "--accent-solid": "--accent-solid", "--card": "--bg-surface", "--line": "--border-subtle", "--control": "--border-control", "--ok": "--status-safe-text", "--bad": "--status-danger-text" };
+  for (const [phone, app] of [
+    [vars(0), { ...tokens(":root"), ...tokens(':root[data-theme="light"]') }],
+    [vars(dark), tokens(":root")],
+  ] as const) {
+    for (const [p, a] of Object.entries(same)) expect(phone[p], p).toBe(app[a].toUpperCase());
+  }
+});
