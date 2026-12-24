@@ -3,9 +3,22 @@
 // preme il video. Senza JavaScript restano i comandi del browser (attributo `controls`).
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 
+// Dal telefono: il foglio di condivisione del sistema; senza, il link apre un'email già scritta.
+if (navigator.share) {
+  for (const a of document.querySelectorAll("[data-share]")) {
+    a.addEventListener("click", (e) => {
+      e.preventDefault();
+      navigator.share({ title: "MedNagement", url: new URL("./", location.href).href }).catch(() => {});
+    });
+  }
+}
+
+const close = matchMedia("(max-width: 720px)").matches; // come nei <source> della pagina
+
 const demos = [...document.querySelectorAll(".demo")].map((demo) => {
   const video = demo.querySelector("video");
   const button = demo.querySelector("button");
+  if (close) video.poster = video.poster.replace(/\.jpg$/, "-vicino.jpg");
   let wanted = !reduced.matches; // cosa vuole chi guarda: fermato a mano, non riparte da solo
 
   const sync = () => {

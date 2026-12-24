@@ -1,5 +1,6 @@
 // Assembla il sito pubblicato su GitHub Pages in _site/:
 //   site/            la landing e le domande frequenti (HTML e CSS statici; site.js avvia i video)
+//   guida.html, scheda-privacy.html   da docs/, con testata e piede di domande.html
 //   fonts/           Atkinson Hyperlegible, dal pacchetto npm già usato dall'app
 //   icon.png         l'icona dell'app
 //   demo/            l'interfaccia con l'archivio simulato (prima: npm run build:demo)
@@ -46,6 +47,59 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, "fonts"), { recursive: true });
 
 cpSync(join(root, "site"), out, { recursive: true });
+
+/** Il poco Markdown che usano i documenti di docs/: titoli, elenchi, tabelle, citazioni. */
+function markdown(text) {
+  const inline = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").split(/(`[^`]+`)/).map((x) => (x.startsWith("`")
+    ? `<code>${x.slice(1, -1)}</code>`
+    : x.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>'))).join("")
+    .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/(^|[^*])\*([^*]+)\*/g, "$1<em>$2</em>");
+  const ITEM = /^(-|\d+\.) +/;
+  const blocks = (lines) => {
+    let html = "";
+    for (let i = 0; i < lines.length;) {
+      const take = (ok) => { const from = i; while (i < lines.length && ok(lines[i])) i++; return lines.slice(from, i); };
+      const line = lines[i];
+      const head = /^(#+) (.+)/.exec(line);
+      if (!line.trim()) i++;
+      else if (head) { html += `<h${head[1].length}>${inline(head[2])}</h${head[1].length}>\n`; i++; }
+      else if (/^---+$/.test(line)) i++;
+      else if (line.startsWith(">")) html += `<blockquote>${blocks(take((l) => l.startsWith(">")).map((l) => l.replace(/^> ?/, "")))}</blockquote>\n`;
+      else if (line.startsWith("|")) {
+        const [th, , ...rows] = take((l) => l.startsWith("|")).map((l) => l.trim().slice(1, -1).split("|").map((c) => inline(c.trim())));
+        const row = (cells, tag) => `<tr>${cells.map((c) => `<${tag}>${c}</${tag}>`).join("")}</tr>`;
+        html += `<div class="table"><table><thead>${row(th, "th")}</thead><tbody>${rows.map((r) => row(r, "td")).join("")}</tbody></table></div>\n`;
+      } else if (ITEM.test(line)) {
+        const tag = line.startsWith("-") ? "ul" : "ol";
+        const start = tag === "ol" && parseInt(line, 10) !== 1 ? ` start="${parseInt(line, 10)}"` : "";
+        let items = "";
+        while (i < lines.length && ITEM.test(lines[i]) && lines[i].startsWith("-") === (tag === "ul")) {
+          const first = lines[i++].replace(ITEM, "");
+          const rest = take((l) => /^ {2,}\S/.test(l) || (!l.trim() && /^ {2,}\S/.test(lines[i + 1] ?? "")));
+          const pad = Math.min(...rest.filter((l) => l.trim()).map((l) => /^ */.exec(l)[0].length));
+          items += `<li>${blocks([first, ...rest.map((l) => l.slice(pad))]).replace(/^<p>(.*?)<\/p>\n?/s, "$1")}</li>\n`;
+        }
+        html += `<${tag}${start}>${items}</${tag}>\n`;
+      } else html += `<p>${inline(take((l) => l.trim() && !/^([#>|]|---)/.test(l) && (l === line || !ITEM.test(l))).join(" "))}</p>\n`;
+    }
+    return html;
+  };
+  return blocks(text.replace(/\r/g, "").split("\n"));
+}
+
+const shell = readFileSync(join(root, "site", "domande.html"), "utf8").replace(' aria-current="page"', "");
+for (const [page, source, title, description] of [
+  ["guida.html", "guida-studio.md", "Guida per lo studio", "Primo avvio, uso quotidiano, backup e cosa fare se qualcosa va storto. Non serve nessuna conoscenza di informatica."],
+  ["scheda-privacy.html", "privacy-scheda-tecnica.md", "Scheda tecnica per il GDPR", "Come MedNagement tratta e protegge i dati dei pazienti: per il registro dei trattamenti e il consulente privacy."],
+]) {
+  const body = markdown(readFileSync(join(root, "docs", source), "utf8"))
+    .replace("</h1>", '</h1>\n<p class="hint">Per averla su carta o in PDF usa la stampa del browser (Ctrl+P).</p>');
+  const html = shell
+    .replace(/<title>.*?<\/title>/, () => `<title>${title}, MedNagement</title>`)
+    .replace(/(<meta name="description" content=")[^"]*/, (_, a) => a + description)
+    .replace(/<main[\s\S]*<\/main>/, () => `<main id="contenuto" class="faq doc">\n<div class="narrow">\n${body}<p class="back"><a class="btn" href="./">Torna al sito</a></p>\n</div>\n</main>`);
+  writeFileSync(join(out, page), html);
+}
 
 const installer = await latestInstaller();
 if (installer) {

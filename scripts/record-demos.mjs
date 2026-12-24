@@ -4,6 +4,10 @@
 //   npx playwright install chromium ffmpeg   (una volta)
 //   npm run videos                           (tutti)
 //   npm run videos -- agenda filtri          (solo alcuni; serve già dist-demo/)
+//   npm run videos -- agenda-vicino          (solo la ripresa per il telefono)
+//
+// Ogni scena si gira due volte: intera, e "-vicino", quadrata e ravvicinata sul cursore, perché
+// sullo schermo di un telefono i testi si leggano.
 //
 // Ogni fotogramma è uno screenshot: niente scatti, e l'ingrandimento resta nitido perché la
 // pagina viene ridisegnata più grande invece di allargare l'immagine.
@@ -26,6 +30,8 @@ const PASSWORD = "password"; // vedi src/demo.ts
 const FPS = 25;
 const W = 1040;
 const H = 720;
+const NEAR = 500; // lato della ripresa ravvicinata, in pixel della pagina
+const NEAR_OUT = 720; // e del suo video
 
 function ffmpegPath() {
   if (process.env.FFMPEG_PATH) return process.env.FFMPEG_PATH;
@@ -151,10 +157,28 @@ const lerp = (a, b, t) => a + (b - a) * t;
 
 /** Regista di una scena: muove il cursore e l'inquadratura, un fotogramma alla volta. */
 class Take {
-  constructor(page, cdp, encoder, scale) {
-    Object.assign(this, { page, cdp, encoder, scale, frames: 0 });
+  constructor(page, cdp, encoder, scale, near) {
+    Object.assign(this, { page, cdp, encoder, scale, near, frames: 0 });
     this.mouse = { x: W * 0.62, y: H * 0.72 };
     this.cam = { x: 0, y: 0, z: 1 };
+    this.focus = { x: NEAR / 2, y: H / 2 }; // da vicino si parte da sinistra, dove sono i titoli
+    this.eye = { ...this.focus, side: NEAR }; // centro e lato della ripresa ravvicinata
+    this.goal = { ...this.eye };
+  }
+
+  /** Ripresa ravvicinata: segue il cursore, ma solo quando si allontana dal centro. */
+  square() {
+    const { eye, goal } = this;
+    if (this.phone) Object.assign(goal, { x: W - 28 - 9 - Phone.W / 2, y: H / 2, side: 640 });
+    else {
+      goal.side = NEAR;
+      const from = this.focus ?? this.mouse;
+      const slack = this.focus ? 0 : NEAR * 0.2;
+      for (const k of ["x", "y"]) if (Math.abs(from[k] - goal[k]) > slack) goal[k] = from[k] - Math.sign(from[k] - goal[k]) * slack;
+    }
+    for (const k of ["x", "y", "side"]) eye[k] += (goal[k] - eye[k]) * 0.1;
+    const at = (v, max) => Math.min(Math.max(v - eye.side / 2, 0), max - eye.side);
+    return { x: at(eye.x, W), y: at(eye.y, H), width: eye.side, height: eye.side, scale: NEAR_OUT / eye.side };
   }
 
   async frame() {
@@ -173,10 +197,8 @@ class Take {
       c.style.transform = `translate(${mx}px, ${my}px)`;
       return window.scrollY;
     }, [this.mouse.x, this.mouse.y]);
-    const { data } = await this.cdp.send("Page.captureScreenshot", {
-      format: "jpeg", quality: 96,
-      clip: { x, y: y + scrollY, width: W / z, height: H / z, scale: z * this.scale },
-    });
+    const clip = this.near ? this.square() : { x, y, width: W / z, height: H / z, scale: z * this.scale };
+    const { data } = await this.cdp.send("Page.captureScreenshot", { format: "jpeg", quality: 96, clip: { ...clip, y: clip.y + scrollY } });
     this.last = Buffer.from(data, "base64");
     if (!this.encoder.stdin.write(this.last)) await Promise.race([once(this.encoder.stdin, "drain"), this.encoder.closed]);
     this.frames++;
@@ -195,13 +217,15 @@ class Take {
     await locator.waitFor();
   }
 
+  async center(where) {
+    if (typeof where.boundingBox !== "function") return where;
+    const b = await where.boundingBox();
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  }
+
   /** Inquadratura centrata su un elemento (o su un punto), ingrandita `z` volte. */
   async target(where, z) {
-    let c = where;
-    if (typeof where.boundingBox === "function") {
-      const b = await where.boundingBox();
-      c = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-    }
+    const c = await this.center(where);
     const clamp = (v, max) => Math.min(Math.max(v, 0), max);
     return { x: clamp(c.x - W / z / 2, W - W / z), y: clamp(c.y - H / z / 2, H - H / z), z };
   }
@@ -215,6 +239,7 @@ class Take {
   }
 
   async zoom(where, z, seconds = 0.9) {
+    if (this.near) this.focus = z > 1 ? await this.center(where) : null; // fino al prossimo movimento
     const from = { ...this.cam };
     const to = await this.target(where, z);
     await this.animate(seconds, (t) => {
@@ -224,9 +249,10 @@ class Take {
 
   wide(seconds = 0.9) { return this.zoom({ x: W / 2, y: H / 2 }, 1, seconds); }
 
-  async move(locator, { dx = 0, dy = 0 } = {}) {
-    const b = await locator.boundingBox();
-    const to = { x: b.x + b.width / 2 + dx, y: b.y + b.height / 2 + dy };
+  async move(where, { dx = 0, dy = 0 } = {}) {
+    this.focus = null;
+    const c = await this.center(where);
+    const to = { x: c.x + dx, y: c.y + dy };
     const from = { ...this.mouse };
     const dist = Math.hypot(to.x - from.x, to.y - from.y);
     const bow = Math.min(40, dist * 0.12); // la mano non va mai in linea retta
@@ -249,7 +275,30 @@ class Take {
     await this.hold(0.45);
   }
 
+  /** Trascina dal punto in cui si trova il cursore. */
+  async drag(dx, dy) {
+    await this.page.evaluate(() => window.recPress(true));
+    await this.page.mouse.down();
+    await this.move({ x: this.mouse.x + dx, y: this.mouse.y + dy });
+    await this.page.mouse.up();
+    await this.page.evaluate(() => window.recPress(false));
+    await this.hold(0.3);
+  }
+
+  /** Solo da vicino: inquadra il risultato, che può essere lontano dal cursore. */
+  async look(where) {
+    if (!this.near) return;
+    const c = await this.center(where);
+    const b = await where.boundingBox?.();
+    this.focus = b ? { x: b.x + NEAR / 2 - 28, y: c.y } : c; // un testo si legge dall'inizio
+  }
+
   async type(text) {
+    // da vicino si deve leggere il campo dall'inizio
+    if (this.near) this.focus = await this.page.evaluate((side) => {
+      const b = document.activeElement.getBoundingClientRect();
+      return { x: b.left + side / 2 - 28, y: b.top + 60 };
+    }, NEAR);
     for (const [i, ch] of [...text].entries()) {
       await this.page.keyboard.type(ch);
       await this.hold(i % 4 === 3 ? 0.12 : 0.08);
@@ -325,6 +374,7 @@ const SCENES = {
       const b = await save.boundingBox();
       if (b.y > H - 90) await t.scroll(b.y - H + 170, 0.6);
       await t.click(save);
+      await t.look(p.getByText("Composito sul 46, occlusione controllata.").last());
       await t.hold(2);
     },
   },
@@ -348,6 +398,42 @@ const SCENES = {
       await t.hold(0.6);
       await t.zoom({ x: 770, y: 400 }, 1.35, 0.8);
       await t.hold(1.8);
+    },
+  },
+
+  // Un'endorale (disegnata, src/api/demoXray.ts): zoom sull'apice, negativo, contrasto
+  radiografie: {
+    async setup(p) {
+      await openRossi(p);
+      await tab(p, /^Documenti/).click();
+      await p.getByText("Endorale 36.png").waitFor();
+      const b = await p.getByText("Endorale 36.png").boundingBox();
+      await p.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), b.y - 360);
+    },
+    async run(t, p) {
+      await t.hold(0.6);
+      await t.click(p.getByText("Endorale 36.png"));
+      const image = p.locator(".image-stage img");
+      await t.until(image);
+      await t.hold(0.7);
+      const plus = button(p, "Ingrandisci");
+      await t.click(plus);
+      await t.click(plus);
+      await t.move({ x: 430, y: 520 });
+      await t.drag(80, -110);
+      await t.look({ x: 400, y: 500 });
+      await t.hold(0.7);
+      const negative = button(p, "Negativo");
+      await t.click(negative);
+      await t.hold(1);
+      await t.click(negative);
+      const slider = p.getByLabel("Contrasto");
+      const { width } = await slider.boundingBox();
+      await t.move(slider, { dx: -width / 4 });
+      await t.drag(width * 0.3, 0);
+      await t.move({ x: 500, y: 520 });
+      await t.look({ x: 400, y: 500 });
+      await t.hold(1.6);
     },
   },
 
@@ -391,6 +477,7 @@ const SCENES = {
       await t.click(tab(p, /^Denti e cure/));
       await t.click(button(p, "Denti da curare"));
       await t.hold(0.7);
+      await t.look({ x: NEAR / 2, y: H });
       await t.scroll(300);
       await t.hold(2);
     },
@@ -418,6 +505,7 @@ const SCENES = {
       await openRossi(p);
       await tab(p, /^Documenti/).click();
       await p.getByText("Panoramica 2024.jpg").waitFor();
+      await p.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
       return Phone.open(browser, { id: "p1", name: "Rossi Mario", birthDate: "1958-03-14", allergies: "Penicillina" });
     },
     async run(t, p, phone) {
@@ -425,6 +513,7 @@ const SCENES = {
       await t.click(button(p, "Collega telefono"));
       const qr = p.getByRole("img", { name: /Codice da inquadrare/ });
       await t.until(qr);
+      await t.look(qr);
       await t.until(p.getByRole("heading", { name: "Telefono connesso" }), 8);
       await t.hold(0.3);
       const m = phone.page;
@@ -461,6 +550,7 @@ const SCENES = {
       await t.click(p.locator("dialog[open]").getByRole("button", { name: "Chiudi", exact: true }));
       const photo = p.getByText(/Foto dal telefono/).first();
       await t.until(photo, 4);
+      await t.look(photo);
       const b = await photo.boundingBox();
       if (b.y > H - 160) await t.scroll(b.y - H / 2, 0.7);
       await t.hold(0.4);
@@ -471,7 +561,7 @@ const SCENES = {
 };
 
 const only = process.argv.slice(2);
-const names = Object.keys(SCENES).filter((n) => !only.length || only.includes(n));
+const names = Object.keys(SCENES).flatMap((n) => [n, `${n}-vicino`].filter((v) => !only.length || only.includes(n) || only.includes(v)));
 if (!names.length) throw new Error(`Scene disponibili: ${Object.keys(SCENES).join(", ")}`);
 mkdirSync(out, { recursive: true });
 if (await fetch(URL_).then(() => true, () => false)) throw new Error(`La porta ${PORT} è già occupata: chiudi il server che la usa e riprova`);
@@ -484,8 +574,10 @@ when.setDate(when.getDate() - ((when.getDay() + 4) % 7));
 when.setHours(11, 5, 0, 0);
 
 async function record(browser, name) {
-  const { setup, run, scale = 1.2 } = SCENES[name];
+  const near = name.endsWith("-vicino");
+  const { setup, run, scale = 1.2 } = SCENES[name.replace("-vicino", "")];
   const page = await browser.newPage({ viewport: { width: W, height: H }, locale: "it-IT" });
+  page.setDefaultTimeout(8000);
   try {
     await page.clock.install({ time: when });
     await page.goto(`${URL_}?aggiornato`);
@@ -513,12 +605,12 @@ async function record(browser, name) {
       };
     });
     const encoder = spawn(ffmpegPath(), ["-loglevel", "error", "-y", "-f", "image2pipe", "-c:v", "mjpeg", "-r", String(FPS), "-i", "pipe:0",
-      "-c:v", "libvpx", "-pix_fmt", "yuv420p", "-b:v", scale > 1.2 ? "1100k" : "900k", "-qmin", "4", "-qmax", "34", "-crf", "10", "-deadline", "good", "-cpu-used", "4", "-threads", "4", "-g", "250", "-an", join(out, `${name}.webm`)],
+      "-c:v", "libvpx", "-pix_fmt", "yuv420p", "-b:v", near ? "600k" : scale > 1.2 ? "1100k" : "900k", "-qmin", "4", "-qmax", "34", "-crf", "10", "-deadline", "good", "-cpu-used", "4", "-threads", "4", "-g", "250", "-an", join(out, `${name}.webm`)],
       { stdio: ["pipe", "inherit", "inherit"] });
     const done = new Promise((ok, ko) => encoder.on("close", (c) => (c ? ko(new Error(`ffmpeg: ${c}`)) : ok())).on("error", ko));
     encoder.closed = done.catch(() => {}); // letto sotto, dopo la scena
     encoder.stdin.on("error", () => {}); // il motivo vero lo dice ffmpeg
-    const take = new Take(page, await page.context().newCDPSession(page), encoder, scale);
+    const take = new Take(page, await page.context().newCDPSession(page), encoder, scale, near);
     try {
       await run(take, page, extra);
     } finally {
@@ -542,8 +634,10 @@ try {
   }
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   try {
-    const results = await Promise.allSettled(names.map((n) => record(browser, n)));
-    results.forEach((r, i) => { if (r.status === "rejected") { console.error(`${names[i]}: ${r.reason.message}`); process.exitCode = 1; } });
+    const queue = [...names]; // quattro alla volta
+    await Promise.all(Array.from({ length: 4 }, async () => {
+      for (let n; (n = queue.shift());) await record(browser, n).catch((e) => { console.error(`${n}: ${e.message}`); process.exitCode = 1; });
+    }));
   } finally {
     await browser.close();
   }

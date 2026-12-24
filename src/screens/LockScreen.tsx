@@ -48,7 +48,8 @@ export function LockScreen({ mode: initialMode }: { mode: "setup" | "unlock" }) 
   const { setup, unlock, recover, hasRecovery } = useSession();
   const [mode, setMode] = useState<"setup" | "unlock" | "recover">(initialMode);
   const [recoveryKey, setRecoveryKey] = useState("");
-  const [password, setPassword] = useState("");
+  // nella demo la password è già scritta: per entrare basta premere il pulsante
+  const [password, setPassword] = useState(__DEMO__ && initialMode === "unlock" ? DEMO_PASSWORD : "");
   const [repeat, setRepeat] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -122,7 +123,7 @@ export function LockScreen({ mode: initialMode }: { mode: "setup" | "unlock" }) 
             <p className="lead">Inserisci la password per aprire le schede dei pazienti.</p>
             {__DEMO__ && (
               <p className="callout info demo-password" id="demo-password">
-                Questa è una demo. Per entrare scrivi la password: <strong>{DEMO_PASSWORD}</strong>
+                Questa è una demo e la password è già scritta: premi «Apri l'archivio» per entrare.
               </p>
             )}
           </>

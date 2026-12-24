@@ -15,6 +15,7 @@
   --cera: #F2A69B;
   --nitrile: #9CC0F0;
   --alginato: #93D6B5;
+  --lastra: #C3C9D8;
   --line: #D5CCE8;
   --text: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
   --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
@@ -77,22 +78,37 @@ a:hover { color: var(--ink); }
   .hero-copy { grid-template-columns: minmax(0, 1fr); }
   .hero { background: linear-gradient(var(--violet-deep) 0 calc(100% - 290px), #fff 0); }
 }
+.fits { margin-top: 18px; font-size: 1rem; }
+.fits a { color: #fff; }
+/* Portatili: il video si deve vedere senza scorrere */
+@media (min-width: 941px) and (max-height: 820px) {
+  .hero { padding-top: 32px; }
+  .hero h1 { font-size: clamp(2.5rem, 4.4vw, 4rem); }
+  .hero .cta { margin-top: 18px; }
+  .hero .fits { margin-top: 12px; }
+  .hero .demo { margin-top: 28px; }
+}
+
+/* Il programma si installa solo su Windows: dal telefono, al posto del download, ci si manda il link */
+.on-phone { display: none; }
+@media (hover: none) and (pointer: coarse) { .on-phone { display: inline-flex; } p.on-phone { display: block; } .on-computer { display: none; } }
 
 /* Il programma ripreso mentre lavora */
 .demo { position: relative; margin: 0; }
 .demo video { display: block; width: 100%; height: auto; border-radius: 8px; background: #F4F5F9; box-shadow: 0 0 0 1px rgba(34, 19, 79, 0.22), 0 24px 44px -22px rgba(34, 19, 79, 0.6); }
-/* Tutto il video è il pulsante: il segno di pausa compare passandoci sopra, quello di avvio
+/* Sul telefono c'è una ripresa più ravvicinata, quadrata */
+@media (max-width: 720px) { .demo video { aspect-ratio: 1; object-fit: cover; } }
+/* Tutto il video è il pulsante; il segno sta piccolo nell'angolo in basso a destra: quello di pausa compare passandoci sopra, quello di avvio
    resta finché il video è fermo (anche sul telefono, dove il cursore non c'è). */
 .demo button { position: absolute; inset: 0; width: 100%; padding: 0; border: 0; border-radius: 8px; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .demo button[hidden] { display: none; }
-.demo button::before, .demo button::after { content: ""; position: absolute; inset: 0; margin: auto; width: 60px; height: 60px; opacity: 0; transition: opacity .15s; }
-.demo button::before { border-radius: 50%; background: var(--violet-deep); box-shadow: 0 0 0 2px #fff, 0 6px 16px rgba(34, 19, 79, 0.4); }
+.demo button::before, .demo button::after { content: ""; position: absolute; right: 12px; bottom: 12px; width: 34px; height: 34px; opacity: 0; transition: opacity .15s; }
+.demo button::before { border-radius: 50%; background: rgba(34, 19, 79, 0.55); }
 .demo button::after { background: #fff; clip-path: polygon(35% 30%, 46% 30%, 46% 70%, 35% 70%, 35% 30%, 54% 30%, 65% 30%, 65% 70%, 54% 70%, 54% 30%); }
 .demo.stopped button::after { clip-path: polygon(39% 28%, 72% 50%, 39% 72%); }
 .demo.stopped button::before, .demo.stopped button::after,
 .demo button:focus-visible::before, .demo button:focus-visible::after { opacity: 1; }
 @media (hover: hover) { .demo button:hover::before, .demo button:hover::after { opacity: 1; } }
-@media (max-width: 720px) { .demo button::before, .demo button::after { width: 50px; height: 50px; } }
 
 /* Schedario. Ogni linguetta sta in una colonna diversa: quando le cartelle si sovrappongono
    restano tutte visibili e fanno da indice. */
@@ -102,29 +118,33 @@ a:hover { color: var(--ink); }
    senza JavaScript le cartelle scorrono una dopo l'altra. */
 .folder {
   --tint: var(--gesso); --col: 0;
+  overflow: clip; /* l'ombra del video non deve spuntare sotto la cartella successiva */
   position: sticky; top: min(var(--bar), 100svh - max(var(--h), 100svh - var(--bar))); isolation: isolate;
   display: grid; grid-template-columns: minmax(0, 1fr); align-items: center;
   min-height: max(100svh - var(--bar), var(--h, 0px)); padding-top: var(--tab);
 }
 .folder::before { content: ""; position: absolute; inset: var(--tab) 0 0; z-index: -1; background: var(--tint); }
 .tab {
-  position: absolute; top: 0; left: calc(var(--side) + var(--col) * (100% - 2 * var(--side)) / 5);
-  width: calc((100% - 2 * var(--side)) / 5 - 8px); height: calc(var(--tab) + 1px);
+  position: absolute; top: 0; left: calc(var(--side) + var(--col) * (100% - 2 * var(--side)) / 6);
+  width: calc((100% - 2 * var(--side)) / 6 - 8px); height: calc(var(--tab) + 1px);
   display: flex; align-items: center; justify-content: center;
   background: var(--tint); color: var(--ink); text-decoration: none; font-weight: 700;
   clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 100%, 0 100%);
 }
 .tab:hover { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
 .tab:focus-visible { outline: none; text-decoration: underline; text-decoration-thickness: 4px; text-underline-offset: 4px; }
-.cera { --tint: var(--cera); --col: 1; }
-.nitrile { --tint: var(--nitrile); --col: 2; }
-.alginato { --tint: var(--alginato); --col: 3; }
-.ink { --tint: var(--ink); --col: 4; color: #DDD4F6; }
+.nitrile { --tint: var(--nitrile); }
+.gesso { --tint: var(--gesso); --col: 1; }
+.lastra { --tint: var(--lastra); --col: 2; }
+.cera { --tint: var(--cera); --col: 3; }
+.alginato { --tint: var(--alginato); --col: 4; }
+.ink { --tint: var(--ink); --col: 5; color: #DDD4F6; }
 .ink .tab, .ink h2, .ink a, .ink strong { color: #fff; }
 .folder > .row { padding-block: clamp(40px, 5vw, 72px); }
 .sheet { display: grid; grid-template-columns: minmax(0, 0.62fr) minmax(0, 1.38fr); gap: clamp(28px, 5vw, 88px); align-items: center; }
 .copy p { margin-top: 18px; max-width: 42ch; }
 
+@media (min-width: 941px) and (max-width: 1200px) { .tab { font-size: 1rem; } }
 @media (min-width: 941px) {
   .folder > .row { padding-block: 32px; }
   /* il video sta tutto nello schermo, finché resta leggibile */
@@ -136,10 +156,10 @@ a:hover { color: var(--ink); }
   .sheet .demo { width: min(100%, max(300px, (100svh - var(--bar) - var(--tab) - 300px) * 1.4444)); }
   .copy p { max-width: 60ch; margin-top: 12px; }
 }
-/* Su schermi stretti cinque linguette in fila non ci stanno: delle cartelle dietro spunta solo il bordo
+/* Su schermi stretti sei linguette in fila non ci stanno: delle cartelle dietro spunta solo il bordo
    colorato, che resta un collegamento, e il nome si legge su quella davanti */
 @media (max-width: 940px) {
-  .tab { width: 168px; left: calc(var(--col) * 9vw + 12px); }
+  .tab { width: 168px; left: calc(var(--col) * 8vw + 12px); }
   .behind .tab { color: transparent; }
 }
 /* Telefoni bassi: meno margini, così resta visibile anche la linguetta */
@@ -168,12 +188,17 @@ a:hover { color: var(--ink); }
 .more { display: grid; grid-template-columns: repeat(3, 1fr); gap: 36px clamp(28px, 4vw, 64px); margin: clamp(28px, 4vw, 52px) 0 0; }
 .more dt { font-weight: 700; font-size: 1.3rem; line-height: 1.3; }
 .more dd { margin: 6px 0 0; color: var(--ink-soft); }
-.limits, .questions { display: grid; grid-template-columns: 1fr 1.6fr; gap: 32px clamp(32px, 6vw, 96px); align-items: start; }
+.limits, .questions, .who { display: grid; grid-template-columns: 1fr 1.6fr; gap: 32px clamp(32px, 6vw, 96px); align-items: start; }
+.who { grid-template-columns: 1.1fr 1fr; }
+.who > div p { margin-top: 24px; max-width: 46ch; font-size: clamp(1.15rem, 1.6vw, 1.35rem); line-height: 1.5; }
+.who dl { display: grid; gap: 26px; margin: 0; }
+.who dt { font-weight: 700; font-size: 1.3rem; line-height: 1.3; }
+.who dd { margin: 4px 0 0; color: var(--ink-soft); overflow-wrap: anywhere; }
 .limits > div p, .questions > div > p { margin-top: 14px; color: var(--ink-soft); }
 .limits ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 22px; }
 .limits li { color: var(--ink-soft); }
 .limits strong { display: block; color: var(--ink); font-size: 1.3rem; line-height: 1.3; }
-@media (max-width: 860px) { .more { grid-template-columns: 1fr 1fr; } .limits, .questions { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 860px) { .more { grid-template-columns: 1fr 1fr; } .limits, .questions, .who { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 600px) { .more, .facts { grid-template-columns: minmax(0, 1fr); } }
 
 /* Domande nella pagina iniziale */
@@ -202,6 +227,24 @@ a:hover { color: var(--ink); }
 .checks li::marker { color: var(--violet); }
 code { padding: 1px 6px; border-radius: 6px; background: var(--lilla); font: 0.88em var(--mono); }
 .folders { margin: 18px 0 0; padding: 24px; overflow-x: auto; border-radius: 8px; background: #FBF0CC; font: 0.95rem/1.75 var(--mono); }
+
+/* Guida e scheda privacy, generate da docs/ (build-site.mjs) */
+.doc h1 { font-size: clamp(2.1rem, 4.6vw, 3.4rem); line-height: 1.05; }
+.doc h2 { margin-top: 56px; }
+.doc h3 { margin: 32px 0 0; font-size: 1.25rem; line-height: 1.3; }
+.doc p, .doc ul, .doc ol, .doc blockquote, .doc .table { margin: 14px 0 0; }
+.doc ul, .doc ol { padding-left: 1.3em; }
+.doc li { margin-top: 8px; }
+.doc li::marker { color: var(--violet); }
+.doc hr { display: none; }
+.doc blockquote { padding: 18px 22px; border-radius: 8px; background: #FBF0CC; }
+.doc blockquote p { margin: 0; }
+.doc .hint { color: var(--ink-soft); }
+.doc .table { overflow-x: auto; }
+.doc table { width: 100%; border-collapse: collapse; font-size: 1rem; line-height: 1.5; }
+.doc th, .doc td { padding: 12px 16px 12px 0; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.doc td:first-child { min-width: 9.5em; }
+@media print { .top, footer, .skip, .doc .hint, .doc .back { display: none; } .faq { padding: 0; } .narrow { width: auto; } body { font-size: 11pt; } .doc tr, .doc blockquote { break-inside: avoid; } }
 
 /* Piede */
 footer { display: flex; flex-wrap: wrap; gap: 20px 40px; align-items: center; width: min(1360px, 100% - 2 * var(--side)); margin-inline: auto; padding: 36px 0 56px; border-top: 2px solid var(--ink); }
