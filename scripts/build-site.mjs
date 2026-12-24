@@ -1,5 +1,5 @@
 // Assembla il sito pubblicato su GitHub Pages in _site/:
-//   site/            la landing e le domande frequenti (HTML e CSS statici, nessun JavaScript)
+//   site/            la landing e le domande frequenti (HTML e CSS statici; site.js avvia i video)
 //   fonts/           Atkinson Hyperlegible, dal pacchetto npm già usato dall'app
 //   icon.png         l'icona dell'app
 //   demo/            l'interfaccia con l'archivio simulato (prima: npm run build:demo)
