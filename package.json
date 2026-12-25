@@ -16,7 +16,8 @@
     "gen:types": "node scripts/gen-types.mjs",
     "check:types": "node scripts/gen-types.mjs --check",
     "e2e": "playwright test",
-    "decode-stack": "node scripts/decode-stack.mjs"
+    "decode-stack": "node scripts/decode-stack.mjs",
+    "videos": "node scripts/record-demos.mjs"
   },
   "dependencies": {
     "@fontsource/atkinson-hyperlegible": "^5.3.0",

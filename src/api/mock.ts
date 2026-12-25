@@ -10,6 +10,7 @@ import type { ArgsOf, Command, RetOf } from "./commandMap";
 import type { Appointment, AppointmentInput, ClinicalSummary, CommandError, DocumentInfo, Guardian, GuardianInput, NoteInput, Patient, PatientFilters, PatientNote, PhoneEnd, PhoneStatus, Preferences, PrintTemplates, RestoreReport } from "./types";
 import { DEMO_PASSWORD, DEMO_STUDIO_NAME } from "../demo";
 import { buildDemoCases } from "./demoCases";
+import { DEMO_XRAY } from "./demoXray";
 import { isTooth } from "../teeth";
 import { lastVisitOf, toTreatOf } from "../components/ClinicalSummaryLine";
 import { todayIso } from "../dates";
@@ -989,31 +990,39 @@ export async function mockInvoke<K extends Command>(cmd: K, a?: ArgsOf<K>): Prom
 }
 
 
-/** Immagine finta "da radiografia" (arcata stilizzata), come byte PNG. */
+/** Le endorali aprono la radiografia disegnata, le altre immagini un'arcata stilizzata. Byte PNG. */
 async function fakeRadiograph(label: string): Promise<ArrayBuffer> {
+  const xray = /^(endorale|bite-wing)/i.test(label);
   const c = document.createElement("canvas");
-  c.width = 1600;
+  c.width = xray ? 1200 : 1600;
   c.height = 900;
   const g = c.getContext("2d")!;
-  const bg = g.createRadialGradient(800, 450, 100, 800, 450, 900);
-  bg.addColorStop(0, "#3a3f42");
-  bg.addColorStop(1, "#0d0f10");
-  g.fillStyle = bg;
-  g.fillRect(0, 0, 1600, 900);
-  for (let i = 0; i < 16; i++) {
-    const x = 180 + i * 78;
-    const y = 450 + Math.sin((i / 15) * Math.PI) * -120;
-    const tooth = g.createLinearGradient(x, y - 160, x, y + 160);
-    tooth.addColorStop(0, "#f2f2ee");
-    tooth.addColorStop(1, "#8d918f");
-    g.fillStyle = tooth;
-    g.beginPath();
-    g.ellipse(x, y, 30, 150, 0, 0, Math.PI * 2);
-    g.fill();
+  if (xray) {
+    const img = new Image();
+    img.src = `data:image/svg+xml,${encodeURIComponent(DEMO_XRAY)}`;
+    await img.decode();
+    g.drawImage(img, 0, 0);
+  } else {
+    const bg = g.createRadialGradient(800, 450, 100, 800, 450, 900);
+    bg.addColorStop(0, "#3a3f42");
+    bg.addColorStop(1, "#0d0f10");
+    g.fillStyle = bg;
+    g.fillRect(0, 0, 1600, 900);
+    for (let i = 0; i < 16; i++) {
+      const x = 180 + i * 78;
+      const y = 450 + Math.sin((i / 15) * Math.PI) * -120;
+      const tooth = g.createLinearGradient(x, y - 160, x, y + 160);
+      tooth.addColorStop(0, "#f2f2ee");
+      tooth.addColorStop(1, "#8d918f");
+      g.fillStyle = tooth;
+      g.beginPath();
+      g.ellipse(x, y, 30, 150, 0, 0, Math.PI * 2);
+      g.fill();
+    }
   }
   g.fillStyle = "#cfd6d4";
-  g.font = "28px sans-serif";
-  g.fillText(`[simulazione] ${label}`, 40, 860);
+  g.font = `${xray ? 18 : 28}px sans-serif`;
+  g.fillText(`[simulazione] ${label}`, xray ? 24 : 40, xray ? 880 : 860);
   const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), "image/png"));
   return blob.arrayBuffer();
 }

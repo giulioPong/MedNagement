@@ -5,7 +5,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'" />
   <meta name="referrer" content="no-referrer" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Domande frequenti · MedNagement</title>
+  <title>Domande frequenti su MedNagement</title>
   <meta name="description" content="Cosa serve per installare MedNagement, cosa fa e cosa non fa, come importare il vecchio archivio e cosa succede se dimentichi la password." />
   <meta name="color-scheme" content="light" />
   <link rel="icon" type="image/png" href="icon.png" />
@@ -16,24 +16,25 @@
   <a class="skip" href="#contenuto">Vai al contenuto</a>
 
   <header class="top">
-    <div class="wrap top-row">
+    <div class="row">
       <a class="brand" href="./" aria-label="MedNagement, pagina iniziale">
-        <img src="icon.png" width="32" height="32" alt="" />
+        <img src="icon.png" width="34" height="34" alt="" />
         <span>MedNagement</span>
       </a>
       <nav aria-label="Sezioni">
-        <a href="./#funzioni">Funzioni</a>
-        <a href="./#dati">Privacy</a>
+        <a href="./#richiami">Funzioni</a>
+        <a href="./#privacy">Privacy</a>
+        <a href="./#chi">Chi lo fa</a>
+        <a href="./#limiti">Cosa non fa</a>
         <a href="domande.html" aria-current="page">Domande</a>
-        <a class="nav-cta" href="./#prova">Provalo</a>
       </nav>
+      <a class="btn btn-small" href="demo/">Prova la demo</a>
     </div>
   </header>
 
   <main id="contenuto" class="faq">
-    <div class="wrap narrow">
-      <p class="eyebrow">Domande frequenti</p>
-      <h1>Tutto quello che conviene sapere prima di iniziare.</h1>
+    <div class="narrow">
+      <h1>Tutte le domande</h1>
 
       <section id="installare">
         <h2>Cosa serve per installarlo?</h2>
@@ -44,16 +45,23 @@
           <li>Facoltativo: un <strong>telefono</strong> collegato alla stessa rete Wi-Fi del computer, per foto, note e anamnesi alla poltrona.</li>
         </ul>
         <p>Scarichi il file di installazione e lo apri. Al primo avvio scegli la password, stampi il foglio di recupero e il backup serale si attiva da solo.</p>
-        <p><a class="btn" href="https://github.com/giulioPong/MedNagement/releases/latest" data-download>
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m0 0-5-5m5 5 5-5M4 19h16"/></svg>
-          Scarica per Windows
-        </a></p>
+        <p><a class="btn" href="https://github.com/giulioPong/MedNagement/releases/latest" data-download>Scarica per Windows</a></p>
       </section>
 
       <section id="avviso">
         <h2>Windows mi chiede una conferma al primo avvio. È normale?</h2>
         <p>Sì. MedNagement è gratuito e non ha il certificato a pagamento di Microsoft, quindi la prima volta Windows può mostrare il messaggio <q>Windows ha protetto il PC</q>. Per continuare clicca <strong>Ulteriori informazioni</strong> e poi <strong>Esegui comunque</strong>.</p>
         <p>Succede solo con l'installazione. Gli aggiornamenti li controlla il programma stesso, che accetta solo quelli firmati dall'autore.</p>
+      </section>
+
+      <section id="pronto">
+        <h2>È già pronto per il mio studio?</h2>
+        <p>Non è ancora alla versione 1.0 e va ancora messo alla prova in studi veri. Per ora usalo <strong>accanto al gestionale che hai</strong>, non al suo posto. Chi lo sviluppa e perché è gratis lo trovi <a href="./#chi">nella pagina iniziale</a>.</p>
+      </section>
+
+      <section id="sensore">
+        <h2>Si collega al mio sensore radiografico?</h2>
+        <p>No. Salvi l'immagine con il programma del sensore e la trascini nella scheda del paziente. Si aprono anche i file TIFF e DICOM.</p>
       </section>
 
       <section id="archivio">
@@ -96,7 +104,7 @@
 
       <section id="aiuto">
         <h2>Chi mi aiuta se ho un problema?</h2>
-        <p>Per primo avvio, backup e cambio di computer c'è la <a href="https://github.com/giulioPong/MedNagement/blob/main/docs/guida-studio.md">guida per lo studio</a>. MedNagement è un progetto open source e non ha un servizio clienti: problemi e richieste si segnalano su <a href="https://github.com/giulioPong/MedNagement/issues">GitHub</a>, dove trovi anche le novità di ogni versione.</p>
+        <p>Per primo avvio, backup e cambio di computer c'è la <a href="guida.html">guida per lo studio</a>. Non c'è un'assistenza telefonica: scrivi a <a href="mailto:giuliopongetti@gmail.com">giuliopongetti@gmail.com</a>, senza nomi né dati dei pazienti, e ti rispondo io. Se conosci GitHub puoi anche <a href="https://github.com/giulioPong/MedNagement/issues">aprire una segnalazione</a>.</p>
       </section>
 
       <section id="funzioni">
@@ -115,22 +123,23 @@
 
       <section id="tecnica">
         <h2>Dove trovo i dettagli tecnici?</h2>
-        <p>Su GitHub: il <a href="https://github.com/giulioPong/MedNagement">codice sorgente</a>, l'<a href="https://github.com/giulioPong/MedNagement/blob/main/docs/sicurezza.md">architettura di sicurezza</a> e la <a href="https://github.com/giulioPong/MedNagement/blob/main/docs/privacy-scheda-tecnica.md">scheda tecnica per il consulente privacy</a>.</p>
+        <p>Su GitHub: il <a href="https://github.com/giulioPong/MedNagement">codice sorgente</a>, l'<a href="https://github.com/giulioPong/MedNagement/blob/main/docs/sicurezza.md">architettura di sicurezza</a> e la <a href="scheda-privacy.html">scheda tecnica per il consulente privacy</a>.</p>
       </section>
 
-      <p class="back"><a class="btn btn-primary" href="demo/">
-        <svg aria-hidden="true" viewBox="0 0 24 24"><path class="fill" d="M7 4.5v15l12-7.5z"/></svg>
-        Prova la demo
-      </a></p>
+      <p class="back"><a class="btn btn-primary" href="demo/">Prova la demo</a></p>
     </div>
   </main>
 
   <footer>
-    <div class="wrap foot">
-      <a class="brand" href="./"><img src="icon.png" width="24" height="24" alt="" /><span>MedNagement</span></a>
-      <p><a href="./">Pagina iniziale</a> · <a href="https://github.com/giulioPong/MedNagement/blob/main/docs/guida-studio.md">Guida per lo studio</a> · Codice sorgente e documentazione tecnica su <a href="https://github.com/giulioPong/MedNagement">GitHub</a> (licenza Apache 2.0)</p>
-      <p class="colophon">Questa pagina non usa cookie, statistiche né risorse esterne.</p>
-    </div>
+    <a class="brand" href="./"><img src="icon.png" width="28" height="28" alt="" /><span>MedNagement</span></a>
+    <ul>
+      <li><a href="domande.html">Domande frequenti</a></li>
+      <li><a href="guida.html">Guida per lo studio</a></li>
+      <li><a href="scheda-privacy.html">Scheda privacy</a></li>
+      <li><a href="mailto:giuliopongetti@gmail.com">giuliopongetti@gmail.com</a></li>
+      <li><a href="https://github.com/giulioPong/MedNagement">Codice sorgente su GitHub</a></li>
+    </ul>
+    <p>Realizzato da Giulio Pongetti. Licenza Apache 2.0. Questo sito non usa cookie, statistiche né risorse esterne.</p>
   </footer>
 </body>
 </html>
