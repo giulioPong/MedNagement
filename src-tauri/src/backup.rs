@@ -1,7 +1,7 @@
 //! Struttura della cartella dati, lock di istanza e comando `--backup-db` per lo scheduler.
 //!
 //! # Perché il backup non presidiato non usa la chiave
-//! La chiave nasce dalla password e uno scheduler alle 20:00 non può averla; salvarla da
+//! La chiave nasce dalla password e uno scheduler notturno non può averla; salvarla da
 //! qualche parte per lui indebolirebbe tutto il resto. Ma non serve: `gestionale.db` è già
 //! cifrato da SQLCipher, quindi basta copiarlo quando nessuno ci scrive. Serve solo
 //! sapere se l'app è aperta, e lo dice il lock di istanza:
@@ -38,6 +38,8 @@ pub const LEGACY_APP_IDENTIFIER: &str = "com.p0ng.dental-clinic-dms";
 pub const VAULT_DIR: &str = "vault";
 pub const DB_FILE: &str = "gestionale.db";
 pub const STAGING_DIR: &str = "backup-staging";
+/// Testi dei moduli da stampare, se personalizzati (vedi `commands::dental`).
+pub const TEMPLATES_FILE: &str = "modelli.json";
 pub const LOCK_FILE: &str = "app.lock";
 /// Presente mentre `--backup-db` tiene il lock: dice all'app che vale la pena aspettare.
 pub const BACKUP_MARKER: &str = "backup.running";
@@ -71,8 +73,9 @@ const BACKUP_README: &str = "LEGGIMI.txt";
 const BACKUP_README_TEXT: &str = "MedNagement - backup dell'archivio\r\n\
 \r\n\
 Questa cartella e' la copia di sicurezza dell'archivio dei pazienti, aggiornata ogni\r\n\
-notte. E' tutta CIFRATA: senza la password dell'archivio (o la chiave di recupero)\r\n\
-nessuno puo' leggerne il contenuto.\r\n\
+notte. Schede e documenti sono CIFRATI: senza la password dell'archivio (o la chiave\r\n\
+di recupero) nessuno puo' leggerli. In chiaro ci sono solo i testi dei moduli da\r\n\
+stampare (modelli.json), che non contengono dati dei pazienti.\r\n\
 \r\n\
 Per rimetterla in uso: apri MedNagement, scegli \"Ripristina da una copia\" nella\r\n\
 schermata della password e indica questa cartella. In storico\\ ci sono le copie del\r\n\
@@ -505,6 +508,15 @@ pub fn backup_full(data_dir: &Path, dest_root: &Path) -> Result<FullBackupOutcom
         if src.is_file() {
             copied_bytes += copy_atomic(&src, &vault_dst.join(name))?;
         }
+    }
+
+    // 2b. testi dei moduli da stampare, se sono stati personalizzati (in chiaro: non contengono
+    // dati dei pazienti). Tornati a quelli di serie, la copia vecchia si toglie.
+    let templates = data_dir.join(TEMPLATES_FILE);
+    if templates.is_file() {
+        copied_bytes += copy_atomic(&templates, &dest.join(TEMPLATES_FILE))?;
+    } else {
+        let _ = fs::remove_file(dest.join(TEMPLATES_FILE));
     }
 
     let today = &humantime_utc(SystemTime::now())[..10];

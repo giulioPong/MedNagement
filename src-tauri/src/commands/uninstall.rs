@@ -14,7 +14,7 @@
 //! disinstallazione futura non cancellerà nulla senza una nuova scelta.
 
 use super::*;
-use crate::backup::{DB_FILE, VAULT_DIR};
+use crate::backup::{DB_FILE, TEMPLATES_FILE, VAULT_DIR};
 
 /// Segnale per il disinstallatore: "elimina anche la cartella dei dati".
 pub const DELETE_DATA_MARKER: &str = "uninstall-delete-data";
@@ -81,9 +81,11 @@ impl AppCore {
         let result = (|| -> Res<ArchiveExportDto> {
             let mut entries: Vec<(String, PathBuf)> = vec![(DB_FILE.to_string(), tmp_db.clone())];
             collect_vault(&self.vault_dir, &self.vault_dir, &mut entries)?;
-            let prefs = self.data_dir().join(PREFERENCES_FILE);
-            if prefs.is_file() {
-                entries.push((PREFERENCES_FILE.to_string(), prefs));
+            for name in [PREFERENCES_FILE, TEMPLATES_FILE] {
+                let p = self.data_dir().join(name);
+                if p.is_file() {
+                    entries.push((name.to_string(), p));
+                }
             }
             let bytes: u64 = entries.iter().filter_map(|(_, p)| fs::metadata(p).ok()).map(|m| m.len()).sum();
             let texts = [("LEGGIMI.txt".to_string(), README.as_bytes().to_vec())];

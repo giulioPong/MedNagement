@@ -121,7 +121,8 @@ impl Storage {
 
     /// File rimasti in `purging/` da un purge interrotto (crash, blackout): se la riga
     /// esiste ancora il file torna al suo posto, altrimenti il purge era stato confermato e
-    /// il file si cancella.
+    /// il file si cancella. Lo spostamento passa da un segnaposto vuoto (`rename_no_clobber`): se
+    /// l'interruzione è arrivata lì, il documento è intero dall'altra parte e il vuoto si toglie.
     pub(super) fn recover_purging(&self, db: &Db) -> Result<()> {
         for entry in fs::read_dir(self.purging_dir())? {
             let entry = entry?;
@@ -130,8 +131,16 @@ impl Storage {
                 continue;
             }
             let id = name.trim_end_matches(".enc");
+            let home = self.root.join(&name);
             match db.get_document(id) {
-                Ok(_) => match rename_no_clobber(&entry.path(), &self.root.join(&name)) {
+                // interrotto mentre usciva dall'archivio: l'originale è ancora al suo posto
+                Ok(_) if entry.metadata()?.len() == 0 => {
+                    if home.is_file() {
+                        remove_placeholder(&entry.path())?;
+                    }
+                }
+                // interrotto mentre rientrava: al suo posto c'è solo il segnaposto
+                Ok(_) => match remove_placeholder(&home).and_then(|()| rename_no_clobber(&entry.path(), &home)) {
                     Ok(()) => {}
                     // c'è già un file con quel nome al suo posto: si tiene quello, il doppione resta qui
                     Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}

@@ -7,11 +7,13 @@
 //! comprese) e si contano schede e documenti. La verifica si ferma qui e cancella la cartella
 //! di lavoro. Il ripristino poi mette da parte l'archivio attuale in
 //! `<dati>/archivio-sostituito-<data>/` (non lo cancella mai) e al suo posto mette la copia.
-//! Se qualcosa va storto a metà, l'archivio attuale torna al suo posto.
+//! Se qualcosa va storto a metà, l'archivio attuale torna al suo posto; se è il computer a
+//! spegnersi, ci torna all'avvio successivo (`recover_interrupted_restore`).
 
 use super::*;
-use crate::backup::{BACKUP_FOLDER, CHECKPOINT_FILE, DB_FILE, QUARANTINE_DIR, STAGING_DIR, VAULT_DIR};
+use crate::backup::{BACKUP_FOLDER, CHECKPOINT_FILE, DB_FILE, QUARANTINE_DIR, STAGING_DIR, TEMPLATES_FILE, VAULT_DIR};
 use crate::storage::IntegrityProblem;
+use std::fs::OpenOptions;
 use std::io::Read;
 
 const WORK_DIR: &str = "ripristino-in-corso";
@@ -42,13 +44,82 @@ fn io(msg: &str) -> CommandError {
     CommandError::new(ErrorCode::IoError, msg)
 }
 
-/// Solo i file che servono: `gestionale.db`, i file diretti di `vault/` (chiavi, checkpoint,
-/// documenti) e quelli di `vault/quarantine/` (documenti senza riga, a volte gli unici
-/// originali). Nessun'altra sottocartella, niente altro.
+/// Presente solo mentre `restore_backup` scambia i file: dice come tornare indietro se l'app si
+/// interrompe lì in mezzo (blackout). Lo legge `recover_interrupted_restore` all'avvio.
+const JOURNAL_FILE: &str = "ripristino-in-corso.json";
+
+#[derive(Debug, Serialize, serde::Deserialize)]
+struct RestoreJournal {
+    /// Cartella (nome, dentro quella dei dati) dove va l'archivio attuale.
+    aside: String,
+    /// Cosa prende il suo posto, dalla cartella di lavoro.
+    install: Vec<String>,
+}
+
+/// Da chiamare all'avvio, prima di aprire l'archivio. Un ripristino interrotto a metà si annulla:
+/// l'archivio di prima torna al suo posto e il ripristino si può rifare. Se invece la copia era già
+/// tutta al suo posto, resta. `Ok(true)` se è stato annullato. Se fallisce si può ripetere.
+pub fn recover_interrupted_restore(data: &Path) -> std::io::Result<bool> {
+    let journal = data.join(JOURNAL_FILE);
+    let bytes = match fs::read(&journal) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        r => r?,
+    };
+    // illeggibile: scritto a metà, quindi prima di spostare qualsiasi cosa
+    let Ok(j) = serde_json::from_slice::<RestoreJournal>(&bytes) else {
+        fs::remove_file(&journal)?;
+        return Ok(false);
+    };
+    let work = data.join(WORK_DIR);
+    let aside = data.join(Path::new(&j.aside).file_name().unwrap_or_default());
+    let installed = |n: &String| !work.join(n).exists() && data.join(n).exists();
+    let undo = !j.install.iter().all(installed);
+    if undo {
+        // `rename` è atomico: quello che manca dalla cartella di lavoro ed è in quella dei dati
+        // viene dalla copia, e quello che è da parte è dell'archivio di prima
+        fs::create_dir_all(&work)?;
+        for n in j.install.iter().filter(|n| installed(n)) {
+            fs::rename(data.join(n), work.join(n))?;
+        }
+        if aside.is_dir() {
+            for e in fs::read_dir(&aside)? {
+                let e = e?;
+                fs::rename(e.path(), data.join(e.file_name()))?;
+            }
+            fs::remove_dir(&aside)?;
+        }
+    }
+    fs::remove_file(&journal)?;
+    let _ = fs::remove_dir_all(&work);
+    Ok(undo)
+}
+
+/// Contenuto su disco prima dello scambio: un blackout subito dopo non deve lasciare file vuoti.
+fn sync_tree(dir: &Path) -> std::io::Result<()> {
+    for e in fs::read_dir(dir)? {
+        let e = e?;
+        if e.file_type()?.is_dir() {
+            sync_tree(&e.path())?;
+        } else {
+            // su Windows serve l'accesso in scrittura; un file di sola lettura (attributo rimasto
+            // dalla copia) non deve impedire il ripristino
+            match OpenOptions::new().write(true).open(e.path()) {
+                Ok(f) => f.sync_all()?,
+                Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {}
+                Err(e) => return Err(e),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Solo i file che servono: `gestionale.db`, i testi dei moduli, i file diretti di `vault/` (chiavi,
+/// checkpoint, documenti) e quelli di `vault/quarantine/` (documenti senza riga, a volte gli
+/// unici originali). Nessun'altra sottocartella, niente altro.
 fn wanted(rel: &Path) -> bool {
     let parts: Vec<String> = rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
     match parts.as_slice() {
-        [f] => f == DB_FILE,
+        [f] => f == DB_FILE || f == TEMPLATES_FILE,
         [d, f] => d == VAULT_DIR && !f.is_empty(),
         [d, q, f] => d == VAULT_DIR && q == QUARANTINE_DIR && f.ends_with(".enc"),
         _ => false,
@@ -74,6 +145,10 @@ fn copy_folder(src: &Path, work: &Path) -> Res<()> {
         let dest = work.join(VAULT_DIR).join(QUARANTINE_DIR);
         fs::create_dir_all(&dest).map_err(|_| io("Cartella di lavoro non scrivibile."))?;
         copy_files(&quarantine, &dest)?;
+    }
+    let templates = src.join(TEMPLATES_FILE);
+    if templates.is_file() {
+        fs::copy(templates, work.join(TEMPLATES_FILE)).map_err(|_| io("Un file della copia non è leggibile."))?;
     }
     Ok(())
 }
@@ -227,7 +302,16 @@ impl AppCore {
         // 1. l'archivio attuale da parte (database, copie pre-migrazione, vault, snapshot)
         let mut moved: Vec<(PathBuf, PathBuf)> = Vec::new();
         let aside = aside_dir(&data);
+        // testi dei moduli: quelli della copia, se ci sono (le copie di prima non li avevano) e si leggono
+        let templates = work.join(TEMPLATES_FILE);
+        if templates.exists() && !super::dental::valid_templates(&templates) {
+            let _ = fs::remove_file(&templates);
+        }
+        let install: Vec<&str> = [DB_FILE, VAULT_DIR, TEMPLATES_FILE].into_iter().filter(|n| work.join(n).exists()).collect();
         let mut current: Vec<PathBuf> = vec![data.join(VAULT_DIR), data.join(STAGING_DIR)];
+        if install.contains(&TEMPLATES_FILE) {
+            current.push(data.join(TEMPLATES_FILE));
+        }
         if let Ok(rd) = fs::read_dir(&data) {
             for e in rd.flatten() {
                 let name = e.file_name().to_string_lossy().into_owned();
@@ -236,21 +320,43 @@ impl AppCore {
                 }
             }
         }
+        // se qualcosa non torna al suo posto il segnale resta: ci riprova l'avvio dell'app
         let rollback = |moved: &[(PathBuf, PathBuf)]| {
+            let mut undone = true;
             for (from, to) in moved.iter().rev() {
-                let _ = fs::rename(to, from);
+                undone &= fs::rename(to, from).is_ok();
+            }
+            if undone {
+                let _ = fs::remove_file(data.join(JOURNAL_FILE));
+                let _ = fs::remove_dir(&aside);
+                let _ = fs::remove_dir_all(&work);
             }
         };
         // un archivio vero ha il database o le chiavi; la sola cartella vault/ vuota la crea l'app
         let had_archive = data.join(DB_FILE).exists() || data.join(VAULT_DIR).join("vault.meta").exists();
+        let journal = data.join(JOURNAL_FILE);
+        let record = RestoreJournal {
+            aside: aside.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+            install: install.iter().map(|n| n.to_string()).collect(),
+        };
+        let ready = sync_tree(&work)
+            .and_then(|()| serde_json::to_vec(&record).map_err(std::io::Error::other))
+            .and_then(|json| write_replace_synced(&journal, &json));
+        if ready.is_err() {
+            let _ = fs::remove_file(&journal);
+            let _ = fs::remove_dir_all(&work);
+            return Err(io("Ripristino non riuscito: la cartella dei dati non è scrivibile. L'archivio attuale è rimasto com'era."));
+        }
         if current.iter().any(|p| p.exists()) {
-            fs::create_dir_all(&aside).map_err(|_| io("Non è stato possibile mettere da parte l'archivio attuale."))?;
+            if fs::create_dir_all(&aside).is_err() {
+                let _ = fs::remove_file(&journal);
+                let _ = fs::remove_dir_all(&work);
+                return Err(io("Non è stato possibile mettere da parte l'archivio attuale."));
+            }
             for p in current.into_iter().filter(|p| p.exists()) {
                 let to = aside.join(p.file_name().unwrap_or_default());
                 if fs::rename(&p, &to).is_err() {
                     rollback(&moved);
-                    let _ = fs::remove_dir(&aside);
-                    let _ = fs::remove_dir_all(&work);
                     return Err(io("Un file dell'archivio attuale è in uso: chiudi gli altri programmi e riprova."));
                 }
                 moved.push((p, to));
@@ -258,16 +364,18 @@ impl AppCore {
         }
 
         // 2. la copia al suo posto
-        let installed = fs::rename(work.join(DB_FILE), data.join(DB_FILE))
-            .and_then(|_| fs::rename(work.join(VAULT_DIR), data.join(VAULT_DIR)));
-        if installed.is_err() {
-            let _ = fs::remove_file(data.join(DB_FILE));
-            let _ = fs::rename(data.join(VAULT_DIR), work.join(VAULT_DIR));
+        let mut installed: Vec<(PathBuf, PathBuf)> = Vec::new();
+        for name in &install {
+            let (from, to) = (work.join(name), data.join(name));
+            if fs::rename(&from, &to).is_ok() {
+                installed.push((from, to));
+                continue;
+            }
+            moved.extend(installed);
             rollback(&moved);
-            let _ = fs::remove_dir(&aside);
-            let _ = fs::remove_dir_all(&work);
             return Err(io("Ripristino non riuscito: l'archivio attuale è rimasto com'era."));
         }
+        let _ = fs::remove_file(&journal);
         let _ = fs::remove_dir_all(&work);
         // cartelle di lavoro del vault (tmp, quarantena, purging)
         let _ = Storage::open(&self.vault_dir);

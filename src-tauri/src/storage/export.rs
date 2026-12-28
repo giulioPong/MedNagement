@@ -177,9 +177,9 @@ fn patient_record_txt(r: &Record) -> String {
 
     let updated = a.updated_at.as_deref().map(|u| format!(" (aggiornata il {})", it_date(u))).unwrap_or_default();
     let _ = writeln!(t, "\nANAMNESI{updated}\n{rule}");
-    let _ = writeln!(t, "Allergie:\n{}\n", or_none(&a.allergies, "Nessuna indicata."));
-    let _ = writeln!(t, "Patologie rilevanti:\n{}\n", or_none(&a.conditions, "Nessuna indicata."));
-    let _ = writeln!(t, "Terapie / farmaci in corso:\n{}\n", or_none(&a.medications, "Nessuna indicata."));
+    let _ = writeln!(t, "Allergie:\n{}\n", or_none(&a.allergies, "Non indicate (non ancora chieste al paziente)."));
+    let _ = writeln!(t, "Patologie rilevanti:\n{}\n", or_none(&a.conditions, "Non indicate."));
+    let _ = writeln!(t, "Terapie / farmaci in corso:\n{}\n", or_none(&a.medications, "Non indicate."));
     let _ = writeln!(t, "Note cliniche:\n{}", or_none(&a.clinical_notes, "Nessuna nota."));
 
     let _ = writeln!(t, "\nODONTOGRAMMA (numerazione FDI)\n{rule}");
