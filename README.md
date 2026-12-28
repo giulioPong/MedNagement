@@ -10,7 +10,7 @@ Schede dei pazienti, radiografie, consensi e preventivi in un unico posto: tutto
 ![Tauri 2](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=white)
 ![Rust](https://img.shields.io/badge/Rust-2024-B7410E?logo=rust&logoColor=white)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
-![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-7-3178C6?logo=typescript&logoColor=white)
 ![SQLCipher](https://img.shields.io/badge/SQLCipher-AES--256-4FC4A3)
 ![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?logo=windows&logoColor=white)
 [![Licenza Apache 2.0](https://img.shields.io/badge/licenza-Apache%202.0-D22128?logo=apache&logoColor=white)](LICENSE)
@@ -52,8 +52,8 @@ In uno studio dentistico le radiografie finiscono spesso in cartelle sparse, i c
 - **Contratto tra Rust e TypeScript verificato dai due lati.** I tipi delle DTO sono generati da Rust con `ts-rs` e la CI fallisce se non sono aggiornati (`npm run check:types`); un test Rust confronta [`commandMap.ts`](src/api/commandMap.ts) con i comandi registrati in `generate_handler!`, nomi e argomenti `Option` compresi.
 - **Una sola interfaccia per app, test e demo.** Client vero e [API simulata](src/api/mock.ts) usano la stessa mappa dei comandi: la simulazione alimenta i test Playwright e la [demo pubblica](https://giulioPong.github.io/MedNagement/demo/), che è una build separata (`__DEMO__`). La CI controlla che il mock non entri mai nell'installer.
 - **Migrazioni provate su archivi veri.** Ogni release con una migrazione aggiunge in [`src-tauri/fixtures/archivi`](src-tauri/fixtures/archivi) un archivio creato da quella versione; prima di migrare l'app salva una copia cifrata del database.
-- **Log senza dati personali.** Gli errori dell'interfaccia vengono ripuliti (codici fiscali, email, telefoni, percorsi) prima di finire nei log; le source map restano fuori dall'installer, sono allegate alla release e [`decode-stack`](scripts/decode-stack.mjs) traduce gli stack.
-- **Integrato con Windows senza privilegi.** Blocco immediato con Win+L, cambio utente o sospensione; backup notturno con un'attività pianificata dell'utente; installer per utente, aggiornamenti firmati con minisign.
+- **Log senza dati personali.** Degli errori dell'interfaccia si registrano tipo e posizione, e il testo solo se lo scrive il motore JavaScript, ripulito da codici fiscali, email, telefoni e percorsi; le source map restano fuori dall'installer, sono allegate alla release e [`decode-stack`](scripts/decode-stack.mjs) traduce gli stack.
+- **Integrato con Windows senza privilegi.** Blocco immediato con Win+L, cambio utente o sospensione (regolabile); backup notturno con un'attività pianificata dell'utente; installer per utente, aggiornamenti firmati con minisign.
 - **Dal telefono senza app e senza TLS, ma cifrato.** Un piccolo server HTTP sulla rete locale, acceso solo mentre un telefono è collegato: la chiave sta nel frammento dell'URL del QR (che il browser non invia mai), il telefono cifra con `nacl.secretbox` e Rust decifra con `crypto_secretbox`, anche le risposte con i dati della scheda; token monouso, accesso legato a un solo telefono, nonce mai ripetuti, Host verificato, `from_phone=1` nel registro degli accessi. Limiti dichiarati in [docs/sicurezza.md](docs/sicurezza.md).
 - **Testato.** Oltre 300 test Rust (crittografia, migrazioni, comandi, backup), Vitest sull'interfaccia, Playwright end-to-end e `cargo audit`, a ogni pull request.
 
@@ -93,10 +93,10 @@ MedNagement tratta dati sanitari: la sicurezza non è un'aggiunta, è il modo in
 | **Database** | SQLCipher: anagrafiche e metadati cifrati con AES-256. |
 | **Documenti** | AES-256-GCM a blocchi, una chiave derivata per file; l'identificativo del documento è autenticato insieme al contenuto, quindi i file non si possono scambiare tra loro. Dimensione e SHA-256 verificati a ogni apertura. |
 | **In memoria** | I documenti si decifrano solo in RAM, mai su disco; i buffer vengono azzerati. Il menu "Salva immagine con nome" della WebView è disattivato. |
-| **Blocco** | Dopo 5–30 minuti di inattività, e subito con Win+L, cambio utente o sospensione del computer. |
+| **Blocco** | Di serie dopo 15 minuti di inattività (da 5 a 30, o mai, dalle Impostazioni) e subito con Win+L o la sospensione del computer (con "Mai" si può togliere anche questo). Con il cambio utente e la disconnessione, sempre. |
 | **Registro** | Catena HMAC a sola aggiunta, con un checkpoint esterno: modifiche e troncamenti vengono rilevati e segnalati all'apertura. |
 | **Superficie d'attacco** | CSP restrittiva, nessuna risorsa remota nella WebView, permessi Tauri ridotti al minimo (solo le finestre di apertura e salvataggio). Nessuna porta in ascolto, tranne mentre un telefono è collegato: solo sulla rete locale, per un telefono e per le schede aperte sul computer, chiusa al blocco. |
-| **Log diagnostici** | Solo nomi dei comandi, codici d'errore e durate: niente dati dei pazienti, niente percorsi. |
+| **Log diagnostici** | Nomi dei comandi, codici d'errore e durate; degli errori dell'interfaccia tipo e posizione nel programma, e il testo solo se è del motore JavaScript, ripulito. Niente dati dei pazienti, niente percorsi. 30 giorni. |
 
 ## Architettura
 
@@ -142,7 +142,9 @@ Tutto sta in `%APPDATA%\com.p0ng.mednagement`:
 vault\                    vault.meta, vault.recovery, documenti cifrati (*.enc), checkpoint del registro
   quarantine\             file senza scheda (mai cancellati in automatico)
 gestionale.db             database SQLCipher
-gestionale.db.pre-vN      copia cifrata fatta prima di ogni aggiornamento dello schema
+gestionale.db.pre-vN      copia cifrata fatta prima di ogni aggiornamento dello schema (mai cancellata in automatico)
+archivio-sostituito-…\    archivio messo da parte da un ripristino (mai cancellato in automatico)
+modelli.json              testi dei moduli da stampare, se personalizzati (in chiaro, senza dati dei pazienti)
 backup-staging\           snapshot cifrato del database, al blocco e ogni 30 minuti
 backup-last.json          esito dell'ultimo backup notturno, mostrato in Impostazioni
 preferences.json          preferenze dell'interfaccia (blocco automatico, testo, orario dello studio)
@@ -153,18 +155,19 @@ logs\                     log diagnostici, un file al giorno, 30 giorni
 
 Si attiva da solo alla prima apertura dell'archivio: cartella dell'utente di Windows (`C:\Users\<nome>\MedNagement-backup`, non Documenti, spesso sincronizzata con OneDrive) alle 19:00, con un primo backup subito. Da **Impostazioni → Backup** si cambiano cartella (meglio un disco esterno sempre collegato) e ora, o lo si disattiva (e l'app non lo riattiva da sola). L'app crea un'attività pianificata di Windows con l'utente attuale, senza privilegi di amministratore né password salvate. Se a quell'ora il computer è spento, il backup parte appena si riaccende. "Esegui backup adesso" fa la stessa copia subito.
 
-Il backup va in `<cartella>\MedNagement-backup\`, con la stessa struttura della cartella dei dati e tutto cifrato:
+Il backup va in `<cartella>\MedNagement-backup\`, con la stessa struttura della cartella dei dati. Schede e documenti sono cifrati; in chiaro ci sono solo i testi dei moduli da stampare:
 
 ```
 gestionale.db, audit.checkpoint   copia coerente del database (con l'app aperta: il suo ultimo snapshot)
 vault\                            chiavi avvolte e documenti .enc (si copiano solo i nuovi)
+modelli.json                      testi dei moduli da stampare, se personalizzati
 storico\AAAA-MM-GG\               il database degli ultimi 7 giorni
 LEGGIMI.txt                       come rimetterlo in uso
 ```
 
 Non serve la password: si copiano file già cifrati. L'attività avvia `mednagement.exe --backup "<cartella>"` (codici di uscita: `0` riuscito, `1` non eseguito, `2` argomenti non validi; `--data-dir` se la cartella dei dati è altrove). L'esito compare in **Impostazioni → Backup**, con un allarme rosso se l'ultimo è fallito o ha più di 48 ore; "Verifica che si riapra" apre la copia in una cartella di prova, come un ripristino, e controlla ogni documento, senza toccare l'archivio in uso. Resta anche `--backup-db <cartella>`, che copia il solo database.
 
-**Ripristino**: nella schermata della password, **Ripristina da una copia**, scegliendo la cartella del backup (o il disco) oppure lo ZIP completo salvato dalle Impostazioni o prima di disinstallare. La copia si controlla con la sua password; poi prende il posto dell'archivio attuale, che non viene cancellato ma messo da parte in `archivio-sostituito-<data>\` nella cartella dei dati.
+**Ripristino**: nella schermata della password, **Ripristina da una copia**, scegliendo la cartella del backup (o il disco) oppure lo ZIP completo salvato dalle Impostazioni o prima di disinstallare. La copia si controlla con la sua password; poi prende il posto dell'archivio attuale, che non viene cancellato ma messo da parte in `archivio-sostituito-<data>\` nella cartella dei dati. Se il computer si spegne a metà, all'avvio successivo l'app rimette al suo posto l'archivio di prima.
 
 ## Sviluppo
 
@@ -190,7 +193,8 @@ Per lavorare solo sull'interfaccia, `npm run dev` apre l'app nel browser con un 
 
 ```powershell
 cd src-tauri; cargo test     # crittografia, database, migrazioni, comandi, backup
-cd ..; npm test              # Vitest: date, formati, avvisi
+cd ..; npm run lint          # oxlint: regole di React e codice sospetto
+npm test                     # Vitest: date, formati, avvisi
 npm run e2e                  # Playwright sull'interfaccia con l'archivio simulato
 ```
 
