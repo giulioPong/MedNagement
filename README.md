@@ -162,7 +162,7 @@ storico\AAAA-MM-GG\               il database degli ultimi 7 giorni
 LEGGIMI.txt                       come rimetterlo in uso
 ```
 
-Non serve la password: si copiano file già cifrati. L'attività avvia `mednagement.exe --backup "<cartella>"` (codici di uscita: `0` riuscito, `1` non eseguito, `2` argomenti non validi; `--data-dir` se la cartella dei dati è altrove). L'esito compare in **Impostazioni → Backup**, con un allarme rosso se l'ultimo è fallito o ha più di 48 ore; "Verifica che si riapra" apre la copia in una cartella di prova, come un ripristino, senza toccare l'archivio in uso. Resta anche `--backup-db <cartella>`, che copia il solo database.
+Non serve la password: si copiano file già cifrati. L'attività avvia `mednagement.exe --backup "<cartella>"` (codici di uscita: `0` riuscito, `1` non eseguito, `2` argomenti non validi; `--data-dir` se la cartella dei dati è altrove). L'esito compare in **Impostazioni → Backup**, con un allarme rosso se l'ultimo è fallito o ha più di 48 ore; "Verifica che si riapra" apre la copia in una cartella di prova, come un ripristino, e controlla ogni documento, senza toccare l'archivio in uso. Resta anche `--backup-db <cartella>`, che copia il solo database.
 
 **Ripristino**: nella schermata della password, **Ripristina da una copia**, scegliendo la cartella del backup (o il disco) oppure lo ZIP completo salvato dalle Impostazioni o prima di disinstallare. La copia si controlla con la sua password; poi prende il posto dell'archivio attuale, che non viene cancellato ma messo da parte in `archivio-sostituito-<data>\` nella cartella dei dati.
 

@@ -76,7 +76,7 @@ Informazioni**.
 - Esito dell'ultimo backup visibile nelle Impostazioni, con **allarme** se è fallito o ha più di
   48 ore.
 - **Verifica del backup**: "Verifica che si riapra" apre la copia in prova senza toccare
-  l'archivio in uso.
+  l'archivio in uso e controlla che ogni documento si decifri e sia quello registrato.
 - **Ripristino** guidato dalla schermata della password. L'archivio sostituito non viene
   cancellato, ma messo da parte.
 - **Copia di sicurezza** cifrata prima di ogni aggiornamento della struttura dell'archivio.

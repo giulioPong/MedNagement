@@ -209,6 +209,13 @@ export function BackupSetup({ onBackupDone }: { onBackupDone: () => void }) {
         )}
         {message && <p className="callout info">{message}</p>}
         {verified && <RestoreSummary r={verified} />}
+        {verified && verified.corruptedFiles > 0 && (
+          <p className="callout warning">
+            I backup successivi non sostituiscono i documenti danneggiati già copiati. Controlla l'archivio con "Avanzate →
+            Verifica completa dell'archivio"; se è integro, premi "Cambia cartella o ora" e scegli una cartella nuova, meglio su un
+            altro disco: verrà ricopiato tutto. Non cancellare la copia vecchia finché la nuova non è verificata.
+          </p>
+        )}
         {error && (
           <p className="callout danger" role="alert">
             {error}

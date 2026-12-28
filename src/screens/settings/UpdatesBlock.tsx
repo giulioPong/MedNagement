@@ -4,6 +4,7 @@ import { api, EVENTS } from "../../api/commands";
 import type { Preferences, UpdateInfo } from "../../api/types";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
 import { formatBytes, formatDate } from "../../format";
+import { updatePreferences } from "../../preferences";
 
 type Check =
   | { state: "idle" }
@@ -44,7 +45,7 @@ export function UpdatesBlock() {
     const prev = prefs;
     setPrefs({ ...prefs, checkUpdatesOnStart: value });
     try {
-      setPrefs(await api.setPreferences({ ...prefs, checkUpdatesOnStart: value }));
+      setPrefs(await updatePreferences({ checkUpdatesOnStart: value }));
     } catch {
       setPrefs(prev);
     }

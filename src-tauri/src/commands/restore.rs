@@ -11,6 +11,7 @@
 
 use super::*;
 use crate::backup::{BACKUP_FOLDER, CHECKPOINT_FILE, DB_FILE, QUARANTINE_DIR, STAGING_DIR, VAULT_DIR};
+use crate::storage::IntegrityProblem;
 use std::io::Read;
 
 const WORK_DIR: &str = "ripristino-in-corso";
@@ -25,6 +26,8 @@ pub struct RestoreReportDto {
     pub documents: u32,
     /// Documenti senza il loro file nella copia.
     pub missing_files: u32,
+    /// Documenti il cui file nella copia non si decifra o non è quello registrato.
+    pub corrupted_files: u32,
     /// Il registro degli accessi della copia è integro.
     pub audit_ok: bool,
     /// Solo dopo un ripristino: cartella (nome, dentro quella dei dati) con l'archivio sostituito.
@@ -180,19 +183,22 @@ impl AppCore {
             }
             Err(e) => return Err(e),
         };
-        let counts = (|| -> Res<(u32, u32, u32)> {
+        let counts = (|| -> Res<(u32, u32, u32, u32)> {
+            let (keys, _) = c.op_session()?;
             let g = c.lock_session();
             let s = g.as_ref().ok_or_else(CommandError::locked)?;
             let (_, patients) = s.db.list_patients(crate::db::PatientSort::Name, 1, 0)?;
             let documents = s.db.all_documents()?.len() as u32;
-            let missing = c.storage.check_consistency(&s.db)?.missing_files.len() as u32;
-            Ok((patients, documents, missing))
+            // ogni documento si decifra per intero: che il file ci sia non dice che si apra
+            let problems = c.storage.verify_all_checked(&s.db, &keys, &|| true, &mut |_, _| {})?.problems;
+            let missing = problems.iter().filter(|(_, p)| *p == IntegrityProblem::Missing).count() as u32;
+            Ok((patients, documents, missing, problems.len() as u32 - missing))
         })();
         let _ = c.lock(); // checkpoint coerente con il database (eventualmente migrato)
-        let (patients, documents, missing_files) = counts?;
+        let (patients, documents, missing_files, corrupted_files) = counts?;
         // file lasciati dall'apertura di prova
         let _ = fs::remove_file(work.join(VAULT_DIR).join(THROTTLE_FILE));
-        Ok(RestoreReportDto { patients, documents, missing_files, audit_ok: info.audit_ok, set_aside: None })
+        Ok(RestoreReportDto { patients, documents, missing_files, corrupted_files, audit_ok: info.audit_ok, set_aside: None })
     }
 
     /// Controlla che una copia si riapra davvero, senza toccare l'archivio in uso.

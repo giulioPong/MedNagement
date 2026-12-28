@@ -626,8 +626,13 @@ fn un_documento_alterato_non_cancella_la_copia_buona_del_backup() {
         fs::create_dir_all(b.join(HISTORY_DIR).join(format!("2020-01-0{d}"))).unwrap();
     }
     let o = backup_full(&data, &disk).unwrap();
-    assert!(!o.needs_attention() && o.replaced_files == 0, "nessun nuovo cambio");
+    assert_eq!((o.replaced_files, o.recently_replaced), (0, 1), "nessun nuovo cambio, ma un documento da controllare");
+    assert!(o.needs_attention() && o.summary(1).starts_with("ATTENZIONE: negli ultimi 30 giorni 1 documenti"), "{}", o.summary(1));
     assert!(kept.is_file());
+    // l'avviso scade dopo 30 giorni, la copia messa da parte no
+    let in_days = |n: u64| SystemTime::now() + Duration::from_secs(n * 86_400);
+    assert_eq!(recently_replaced(&b.join(REPLACED_DIR), in_days(29)), 1);
+    assert_eq!(recently_replaced(&b.join(REPLACED_DIR), in_days(32)), 0);
 
     // a riga di comando: backup fatto (codice OK), esito con l'avviso
     fs::write(&src, b"terzo contenuto").unwrap();
@@ -727,4 +732,33 @@ fn con_l_app_aperta_un_documento_eliminato_lascia_il_backup_un_giro_dopo() {
     drop(_app);
     fs::remove_dir_all(data).ok();
     fs::remove_dir_all(disk).ok();
+}
+
+#[test]
+fn la_verifica_trova_i_documenti_danneggiati_nella_copia() {
+    let data = tmpdir();
+    archive_with_document(&data, b"radiografia di prova, contenuto noto");
+    let disk = tmpdir();
+    let fresh = tmpdir();
+    backup_full(&data, &disk).unwrap();
+    let c = app_core(&fresh);
+    let r = c.verify_backup(&disk, PW).unwrap();
+    assert_eq!((r.documents, r.missing_files, r.corrupted_files), (1, 0, 0));
+
+    // stessa lunghezza, un byte diverso: il file c'è ma non si apre
+    let (_, enc) = only_enc(&disk.join(BACKUP_FOLDER).join(VAULT_DIR));
+    let mut bytes = fs::read(&enc).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0xff;
+    fs::write(&enc, bytes).unwrap();
+    let r = c.verify_backup(&disk, PW).unwrap();
+    assert_eq!((r.documents, r.missing_files, r.corrupted_files), (1, 0, 1));
+
+    // senza il file è un documento mancante, non danneggiato
+    fs::remove_file(&enc).unwrap();
+    let r = c.verify_backup(&disk, PW).unwrap();
+    assert_eq!((r.missing_files, r.corrupted_files), (1, 0));
+    for d in [data, disk, fresh] {
+        fs::remove_dir_all(d).ok();
+    }
 }
