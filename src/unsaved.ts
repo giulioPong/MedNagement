@@ -57,7 +57,7 @@ function ask(): Promise<boolean> {
  */
 export async function confirmDiscard(): Promise<boolean> {
   while (saving.size > 0) {
-    const results = await Promise.all([...saving]);
+    const results = await Promise.all(saving);
     if (results.includes(false)) return false;
   }
   return dirty.size === 0 ? true : ask();

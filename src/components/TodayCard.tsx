@@ -12,13 +12,13 @@ import { PatientIdentity } from "./PatientIdentity";
 /** "La giornata" nella pagina iniziale: chi tocca adesso, a che punto si è e tutti gli impegni di oggi. */
 export function TodayCard(props: { onAgenda: () => void; onOpenPatient?: (id: string) => void }) {
   const [data, setData] = useState<{ today: Appointment[]; tomorrow: Appointment[]; hours: OpeningHours } | null>(null);
-  const now = useNowMin();
+  const now = useNowMin(); // si aggiorna ogni minuto: dopo mezzanotte cambia anche il giorno
+  const day = todayIso();
   const phoneUpdates = usePhoneUpdates();
   const list = useRef<HTMLOListElement>(null);
 
   useEffect(() => {
     let current = true;
-    const day = todayIso();
     Promise.all([api.listAppointments(day), api.listAppointments(addDays(day, 1)), api.getPreferences()]).then(
       ([today, tomorrow, p]) => current && setData({ today, tomorrow: tomorrow.filter(isBusy), hours: p.openingHours }),
       () => {}, // l'errore lo mostra l'agenda
@@ -26,7 +26,7 @@ export function TodayCard(props: { onAgenda: () => void; onOpenPatient?: (id: st
     return () => {
       current = false;
     };
-  }, [phoneUpdates]);
+  }, [phoneUpdates, day]);
 
   // con molti impegni l'elenco parte dal prossimo, con quello prima ancora in vista
   useEffect(() => {
@@ -36,7 +36,6 @@ export function TodayCard(props: { onAgenda: () => void; onOpenPatient?: (id: st
 
   if (!data) return null;
   const { today, tomorrow, hours } = data;
-  const day = todayIso();
   const busy = today.filter(isBusy);
   const ended = (a: Appointment) => a.startMin + a.durationMin <= now;
   const todo = today.filter((a) => a.status === "fissato" && !ended(a));

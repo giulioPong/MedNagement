@@ -5,6 +5,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { api } from "../api/commands";
+import type { Patient } from "../api/types";
 import { PatientForm } from "./PatientForm";
 
 beforeAll(async () => {
@@ -47,6 +48,17 @@ describe("PatientForm", () => {
     expect(errorOf(last)).toBeNull();
     expect(errorOf(screen.getByLabelText("Nome"))).toBe("Scrivi il nome.");
     expect(screen.getByRole("alert").textContent).toBe("Controlla i 4 campi segnalati.");
+  });
+
+  it("codice fiscale tolto da una scheda salvata: riaprendola non si ricompila da solo", async () => {
+    const p = { ...(await api.getPatient("p1")), lastName: "Rossi", firstName: "Mario", birthDate: "1980-05-12", sex: "M", birthPlace: "Roma (RM)", birthPlaceCode: "H501", fiscalCode: null } as Patient;
+    render(<PatientForm patient={p} onSaved={() => {}} onCancel={() => {}} onOpenExisting={() => {}} />);
+    const user = userEvent.setup();
+    const cf = screen.getAllByLabelText(/Codice fiscale/)[0] as HTMLInputElement;
+    expect(cf.value).toBe("");
+    // cambiano i dati da cui si calcola: torna automatico
+    await user.type(screen.getByLabelText("Nome"), "b");
+    expect(cf.value).toHaveLength(16);
   });
 
   it("dati corretti: la scheda si crea, senza errori", async () => {

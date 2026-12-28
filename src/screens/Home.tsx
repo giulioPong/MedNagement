@@ -145,7 +145,8 @@ export function Home(props: {
       current = false;
       clearTimeout(t);
     };
-    // senza filtri `query` qui è vuota o di soli spazi
+    // senza filtri `query` qui è vuota o di soli spazi; `listKey` si ricava da queste stesse voci
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [listing, browsing, query, filters, sort, attempt]);
 
   useEffect(() => {

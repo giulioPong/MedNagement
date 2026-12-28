@@ -89,6 +89,8 @@ function usePreference<T extends string | boolean>(read: (p: Preferences | null)
     update();
     window.addEventListener(CHANGED, update);
     return () => window.removeEventListener(CHANGED, update);
+    // `read` è sempre la stessa funzione per ogni chiamante
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return value;
 }

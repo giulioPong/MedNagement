@@ -29,7 +29,7 @@ async function latestInstaller() {
     const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, { headers });
     if (!res.ok) throw new Error(`API di GitHub: ${res.status}`);
     const release = await res.json();
-    const exe = release.assets?.find((a) => /_x64-setup\.exe$/.test(a.name));
+    const exe = release.assets?.find((a) => a.name.endsWith("_x64-setup.exe"));
     if (!exe) throw new Error(`nessun installer nella release ${release.tag_name}`);
     return { url: exe.browser_download_url, name: exe.name, size: exe.size, version: release.tag_name.replace(/^v/, "") };
   } catch (e) {
