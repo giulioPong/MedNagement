@@ -95,6 +95,7 @@ for (const [page, source, title, description] of [
   const body = markdown(readFileSync(join(root, "docs", source), "utf8"))
     .replace("</h1>", '</h1>\n<p class="hint">Per averla su carta o in PDF usa la stampa del browser (Ctrl+P).</p>');
   const html = shell
+    .replace(`<a href="${page}">Guida</a>`, `<a href="${page}" aria-current="page">Guida</a>`)
     .replace(/<title>.*?<\/title>/, () => `<title>${title}, MedNagement</title>`)
     .replace(/(<meta name="description" content=")[^"]*/, (_, a) => a + description)
     .replace(/<main[\s\S]*<\/main>/, () => `<main id="contenuto" class="faq doc">\n<div class="narrow">\n${body}<p class="back"><a class="btn" href="./">Torna al sito</a></p>\n</div>\n</main>`);
