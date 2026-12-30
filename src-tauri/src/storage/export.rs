@@ -115,6 +115,11 @@ impl Record<'_> {
     }
 }
 
+fn hidden_char(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}')
+}
+
 fn teeth_text(t: &[u8]) -> String {
     t.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ")
 }
@@ -237,6 +242,14 @@ fn patient_record_txt(r: &Record) -> String {
             d.sha256
         );
     }
+    // Un archivio di prima può avere caratteri di controllo o segni di direzione nei campi:
+    // nel file di testo resterebbero invisibili o cambierebbero quello che si legge.
+    let t: String = t
+        .chars()
+        .enumerate()
+        .filter(|&(i, c)| c == '\n' || c == '\t' || (i == 0 && c == '\u{feff}') || !hidden_char(c))
+        .map(|(_, c)| c)
+        .collect();
     t.replace('\n', "\r\n")
 }
 

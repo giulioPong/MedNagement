@@ -1,0 +1,107 @@
+# MedNagement — final audit report
+
+- **Audited commit:** `main` `00f2b10` (v0.9.0 + PR #59), branch `audit`.
+- **Changes on the branch:** the audit tests plus the fixes below. **Nothing committed.**
+- **Environment:** Windows 10 Pro, Rust 1.100.0 (pinned), Node 24, Strawberry Perl for SQLCipher, `APPDATA=C:\mn-audit\appdata`. The real app was never started, and no real archive or scheduled task was touched.
+- **Pass reports:** [pass1-inventory.md](pass1-inventory.md), [pass2-functional.md](pass2-functional.md), [pass3-security.md](pass3-security.md), [pass4-data-reliability.md](pass4-data-reliability.md).
+
+## 1. Verdict: **PASS WITH RISKS**
+
+No release blocker is hit, and no finding is Critical or High. Two blockers could not be fully proven in this environment (5 and 8): see the notes in the table.
+
+| # | Blocker | Status | Evidence |
+|---|---|---|---|
+| 1 | Verified Critical | not hit | no Critical in passes 1–4 |
+| 2 | Verified High in crypto / keystore / phone / lock / audit / migrations / backup | not hit | P3-1 and P4-1 were challenged by an independent reviewer and confirmed **Medium** (§5) |
+| 3 | Plaintext patient data outside the vault (temp, logs, cache, crash) | not hit | [pass 3, boundary E](pass3-security.md#boundary-e--leaks-held-static) |
+| 4 | Phone change without token / key / nonce, or on a patient not opened | not hit | [pass 3, boundary B](pass3-security.md#boundary-b--phone-server-held-for-confidentiality-and-integrity-broken-for-availability-p3-2-interface-selection-weaker-than-the-doc-says-p3-4) and pass 2 `audit_telefono_su_scheda_non_aperta` |
+| 5 | Panic reachable from the phone HTTP parser | not hit in tests; **fuzz not run here** (no nightly, no WSL). The CI `fuzz` job runs it on Linux | pass 3 |
+| 6 | Migration fixture fails or loses data | not hit for v0.1.0, v0.2.0 and v0.3.0; **no fixture exists** for schemas 11–13 (P1-1) | [pass 4, migrations](pass4-data-reliability.md#migrations--held-for-the-fixtures-that-exist-gap-p1-1-confirmed) |
+| 7 | Suite failing | not hit, all green (§3 of this report) | below |
+| 8 | Mock or `__DEMO__` reachable in production | not hit in code read; the CI check runs only after merge, and `release.ps1` could not be read (P1-2, *Needs human check*) | pass 1 |
+
+## 2. Scores per area
+
+Deductions follow rubric §5 and count the findings **still open after the fixes**. The "before fixes" column shows the code as audited.
+
+| Area | Before fixes | After fixes (arithmetic) |
+|---|---|---|
+| Functional | 10 − 1.5 (P2-1 M) − 0.5 (P2-2 L) − 0.5 (P1-3 L) = **7.5** | 10 − 0.5 (P2-2 L) = **9.5** |
+| Security | 10 − 1.5 (P3-1 M) − 1.5 (P3-2 M) − 0.5 (P3-3 L) − 0.75 (P3-4 M, static ½) = **5.75** | 10 − 1.5 (P3-2 M) − 0.75 (P3-4 M, static ½) = **7.75** |
+| Data and reliability | 10 − 1.5 (P4-1 M) = **8.5** | **10.0** |
+| Test baseline | 10 − 0.5 (P1-1 = P4-2 L) = **9.5** | 10 − 0.5 (P1-1 L) = **9.5** |
+| **Overall (minimum)** | **5.75** | **7.75** |
+
+- No High is left as Static Risk or *Needs human check*, so no area is capped at 6.0.
+- P1-1 is counted once, under Test baseline.
+
+## 3. Fixed
+
+| ID | What was wrong | Change | Regression test |
+|---|---|---|---|
+| P2-1 (Medium) | First and last names accepted NUL, ESC, CR and bidi/zero-width marks, which were copied as-is into `00_Scheda_paziente.txt` | `db/mod.rs`: `clean_patient_fields` refuses control and invisible format characters; `create_patient` now uses the same function as `update_patient_from` (`db/patients.rs`). `storage/export.rs`: the text record drops those characters too, for archives created before the fix | `commands::tests::audit_caratteri_di_controllo_nei_nomi_e_nelle_note`, `commands::tests::audit_nomi_con_caratteri_di_controllo_negli_export` |
+| P3-1 (Medium) | A plaintext export could be written into the data folder (including `vault\`) through `\\localhost\C$\…`, because the guard compared path prefixes only | `commands/util.rs`: `check_plain_dest` also compares the **volume serial and folder index** (`GetFileInformationByHandle`) of every ancestor of the destination with the data folder. This catches shares, mapped drives and `subst` | `commands::tests::audit_p3_export_nella_cartella_dei_dati_da_una_condivisione` |
+| P3-3 (Low) | `docs/sicurezza.md` said the phone does not receive the birth date; it does (to tell namesakes apart) | doc corrected; code unchanged | `commands::tests::audit_p3_telefono_campi_riservati_e_agenda_spenta` now asserts that the birth date is sent and the fiscal code and guardian are not |
+| P4-1 (Medium) | "Verifica copia" and restore only checked that each `.enc` **existed**, so a damaged document in the backup passed as OK | `commands/restore.rs`: `inspect_copy` decrypts every document with `verify_all_checked`. The new DTO field `damaged_files` is shown in `RestoreDialog.tsx` (types regenerated, mock updated) | `backup::tests::audit_p4_verifica_della_copia_non_controlla_i_documenti`, `backup::tests::audit_p4_copie_rovinate_e_ripristino_completo` |
+| P1-3 (Low) | No tests for print templates | covered by pass 2 | `commands::tests::audit_denti_e_modelli_di_stampa` |
+
+Public DTO change: `RestoreReport.damagedFiles: number`. Ran `npm run gen:types`. Updated `mock.ts`. `commandMap.ts` is unchanged (same command).
+
+Behaviour change to note: verifying or restoring a copy now reads and decrypts every document, so it takes longer on a large archive. There is no progress bar for this step yet.
+
+## 4. Open
+
+| ID | Sev. / label | What | Suggested owner action |
+|---|---|---|---|
+| P3-2 | Medium · Verified | A device on the Wi-Fi with no key can stall the paired phone (a slow `/abbina` holds the single-threaded server for up to 90 s, and the stall is never counted) | **Changes phone server behaviour, so this was not fixed without your go-ahead.** Count timeouts as failures, give `/abbina` a short total deadline, optionally a small worker pool. Test: `phone::tests::audit_p3_richiesta_lasciata_a_meta_non_ferma_il_server` (ignored) |
+| P2-2 | Low · Verified | Oversized body → 413 sent without draining the body, so the phone may see a reset instead of the message | Same area (phone HTTP). Drain up to a bound before closing, or rely on the phone's 50 MB pre-check (already present) |
+| P3-4 | Medium · Static Risk | With a full-tunnel VPN holding the default route with a private IP, the server binds to the VPN address | Check the default-route address against the physical-adapter filter in `adapters.rs`. Unit test with a fake adapter list |
+| P1-1 | Low · Verified | No upgrade fixtures for v0.4.0, v0.7.0 and v0.9.0 (schemas 11–13) | Generate them following `fixtures/archivi/LEGGIMI.md`. The audit may not write in `fixtures/` |
+| P1-2 | Needs human check | The mock/demo check runs only in `sito.yml` after merge | Confirm that `scripts/release.ps1` repeats it, or add it to the PR workflow |
+| — | Needs human check | A corrupted or deleted `vault/unlock.throttle` resets the throttle | Within the threat model (offline brute force is possible anyway). Decide whether a corrupted file should count as "locked" |
+| — | Needs human check | `set_trash_settings` (it can switch on automatic purge) writes no audit row | Decide whether settings changes belong in the access log |
+| — | Needs human check | Cloud folders: exports show an overridable warning, "Save anyway" | Confirm this is intended for the full archive ZIP, and check that the backup folder picker warns too |
+| — | Note | Rolling back DB + checkpoint together to an older copy is undetectable | By design (= restoring a backup) |
+
+## 5. Dismissed / re-rated
+
+- **P3-1 and P4-1 as High.** An independent reviewer that had not seen the earlier reasoning reproduced both and argued for Medium:
+  - **P3-1:** the destination comes from the user's own save dialog. Reaching the data folder needs a deliberately typed admin-share path, so this is "validation with bounded impact", not attacker-controlled traversal.
+  - **P4-1:** the restored archive opens; only the damaged document fails. The previous archive is set aside, not deleted. "Restore that can produce an archive that won't open" does not apply.
+- Both were kept as Medium and are now fixed.
+- Nothing was dismissed outright.
+
+## Final run (after the fixes)
+
+```
+npm run build          ✓ built
+npm test               Test Files 46 passed (46) · Tests 260 passed (260)
+npm run check:types    Tipi allineati alle DTO di Rust (73 file).
+npm run e2e            6 passed (38.4s)
+cargo test --locked    375 passed; 0 failed; 3 ignored
+                       (ignored: audit P3-2, scale measurement, pre-existing misura_registro_grande)
+cargo audit            2 allowed warnings (chrono RUSTSEC-2026-0543, encoding RUSTSEC-2021-0153)
+```
+
+## 6. Coverage of the audit
+
+- **Not run:**
+  - fuzzing (no nightly toolchain or WSL here);
+  - coverage (`cargo-llvm-cov` not installed, which needs your OK);
+  - the real app and WebView (CSP, Tauri capabilities at runtime);
+  - update download and signatures (network);
+  - real scheduled task commands (forbidden);
+  - a real VPN or multi-adapter machine;
+  - disk-full simulation and killing the process mid-write;
+  - Windows ACLs on the data folder.
+- **e2e** runs against the mock API only and is not backend evidence.
+- **Scale:** debug build, 5,000 patients, 50,000 documents. Every interactive list stays under 260 ms.
+
+## 7. Human spot-check list
+
+No Critical or High survived. Worth a look by hand anyway:
+
+1. **P3-1 fix.** `cargo test --locked audit_p3_export_nella_cartella_dei_dati_da_una_condivisione -- --nocapture`. It needs the `C$` admin share enabled; on a machine without it the test skips.
+2. **P4-1 fix.** `cargo test --locked audit_p4_ -- --nocapture`. Also try "Verifica copia" on a real (test) backup and judge whether the wait without progress is acceptable.
+3. **P3-2 (open).** `cargo test --locked audit_p3_richiesta_lasciata_a_meta_non_ferma_il_server -- --include-ignored --nocapture`. Decide on the fix.
+4. **P2-1.** Check that no real patient name in use contains characters that are now refused, such as zero-width joiners in names written in non-Latin scripts.
