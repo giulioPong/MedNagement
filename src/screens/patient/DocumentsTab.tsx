@@ -5,6 +5,7 @@ import { DownloadIcon, TagBadge, TagPicker, ToothIcon, TrashIcon } from "../../c
 import { TeethField } from "../../components/TeethField";
 import { formatBytes, formatDate } from "../../format";
 import { formatTeeth } from "../../teeth";
+import { confirmDiscardDraft, useUnsavedChanges } from "../../unsaved";
 import { pendingKey, type usePatientActions } from "./usePatientActions";
 
 type DocSort = "newest" | "oldest" | "name" | "category" | "largest";
@@ -91,6 +92,11 @@ export function DocumentsTab(props: {
   const { isPending } = actions;
   const [docSort, setDocSort] = useState<DocSort>(loadDocSort);
   const [teethEdit, setTeethEdit] = useState<{ id: string; teeth: number[] | null } | null>(null);
+
+  // vale anche mentre i numeri scritti non sono ancora validi (`teeth === null`)
+  const teethDoc = teethEdit && docs.find((d) => d.id === teethEdit.id);
+  const teethDirty = !!teethDoc && (teethEdit.teeth === null || teethEdit.teeth.join(",") !== teethDoc.teeth.join(","));
+  useUnsavedChanges(teethDirty);
 
   const counts = useMemo(() => {
     const m = new Map<CategoryTag, number>();
@@ -196,7 +202,9 @@ export function DocumentsTab(props: {
                     <button
                       type="button"
                       className={d.teeth.length > 0 ? "icon-button has-value" : "icon-button"}
-                      onClick={() => setTeethEdit(teethEdit?.id === d.id ? null : { id: d.id, teeth: d.teeth })}
+                      onClick={() =>
+                        void confirmDiscardDraft(teethDirty).then((ok) => ok && setTeethEdit(teethEdit?.id === d.id ? null : { id: d.id, teeth: d.teeth }))
+                      }
                       aria-expanded={teethEdit?.id === d.id}
                       aria-label={`Denti di ${d.originalFilename}${d.teeth.length > 0 ? `: ${formatTeeth(d.teeth)}` : ""}`}
                       title={d.teeth.length > 0 ? `Denti: ${formatTeeth(d.teeth)}` : "Indica i denti a cui si riferisce"}
@@ -242,7 +250,7 @@ export function DocumentsTab(props: {
                       >
                         Salva
                       </button>
-                      <button type="button" className="button quiet small" onClick={() => setTeethEdit(null)}>
+                      <button type="button" className="button quiet small" onClick={() => void confirmDiscardDraft(teethDirty).then((ok) => ok && setTeethEdit(null))}>
                         Annulla
                       </button>
                     </span>

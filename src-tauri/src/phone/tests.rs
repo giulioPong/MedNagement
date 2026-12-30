@@ -106,6 +106,7 @@ fn start(limits: Limits) -> Test {
                 Ok(category(item.kind))
             }
         }),
+        shown: Box::new(|_| true),
         lock: Box::new(move || l.store(true, Ordering::SeqCst)),
         alive: Box::new(move || a.load(Ordering::SeqCst)),
         on_change: Box::new(move |snap| guard(&c).push(snap)),
@@ -619,6 +620,7 @@ fn nuovo_collegamento_chiude_il_precedente() {
     let hooks = Hooks {
         save: Box::new(|_| Ok("Foto")),
         record: Box::new(|_| Err(SaveError::Failed)),
+        shown: Box::new(|_| true),
         lock: Box::new(|| {}),
         alive: Box::new(|| true),
         on_change: Box::new(|_| {}),

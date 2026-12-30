@@ -33,6 +33,24 @@ export function preferencesChanged(p: Preferences) {
   window.dispatchEvent(new CustomEvent(CHANGED));
 }
 
+let pending: Promise<unknown> = Promise.resolve();
+
+/**
+ * Salva solo le preferenze indicate, sopra a quelle in vigore adesso: `set_preferences` le scrive
+ * tutte insieme, e una copia letta prima annullerebbe le modifiche fatte altrove. Un salvataggio
+ * alla volta, per lo stesso motivo. È l'unico punto dell'interfaccia che le scrive.
+ */
+export function updatePreferences(patch: Partial<Preferences>): Promise<Preferences> {
+  const save = async () => {
+    const p = await api.setPreferences({ ...(await api.getPreferences()), ...patch });
+    preferencesChanged(p);
+    return p;
+  };
+  const result = pending.then(save);
+  pending = result.catch(() => {}); // un errore non ferma i salvataggi dopo
+  return result;
+}
+
 /** All'avvio: legge le preferenze salvate. Se non ci riesce restano testo normale e tema chiaro. */
 export async function applySavedPreferences() {
   try {
@@ -55,10 +73,9 @@ export function savedPatientTab(): PatientTab {
 /** Ricorda la tab consultata (in `preferences.json`). Se non si salva, pazienza: è comodità. */
 export async function savePatientTab(tab: PatientTab) {
   if (!current || current.patientTab === tab) return;
-  const next = { ...current, patientTab: tab };
-  current = next;
+  current = { ...current, patientTab: tab };
   try {
-    current = await api.setPreferences(next);
+    await updatePreferences({ patientTab: tab });
   } catch {
     // non essenziale
   }
@@ -72,6 +89,8 @@ function usePreference<T extends string | boolean>(read: (p: Preferences | null)
     update();
     window.addEventListener(CHANGED, update);
     return () => window.removeEventListener(CHANGED, update);
+    // `read` è sempre la stessa funzione per ogni chiamante
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return value;
 }

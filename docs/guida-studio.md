@@ -111,7 +111,8 @@ questo:
    collegato.
 2. In **Impostazioni → Backup** scegli quel disco come cartella del backup.
 3. Ogni tanto premi **"Verifica che si riapra"**: apre la copia in prova, senza toccare
-   l'archivio in uso, e ti dice se è integra.
+   l'archivio in uso, controlla ogni documento e ti dice se è integra. Con molti documenti può volerci
+   qualche minuto.
 4. Se puoi, tieni un **secondo disco** fuori dallo studio e scambiali ogni settimana o ogni
    mese.
 

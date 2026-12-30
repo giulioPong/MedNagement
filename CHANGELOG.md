@@ -4,6 +4,33 @@ Le stesse note, più brevi, accompagnano ogni release su GitHub e l'avviso di ag
 nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 [release su GitHub](https://github.com/giulioPong/MedNagement/releases).
 
+## Prossima versione
+
+**Correzioni**
+- Le preferenze non tornano più indietro da sole quando se ne cambia un'altra.
+- La data della privacy si scrive senza che il modulo si chiuda a metà.
+- "Verifica che si riapra" e il ripristino controllano ogni documento della copia. L'avviso sui
+  documenti cambiati nell'archivio resta in vista 30 giorni.
+- Import: "NICOLÒ" e "Nicolò" sono riconosciuti come la stessa persona.
+- Se il computer si spegne durante un ripristino, all'avvio torna l'archivio di prima. Uno spegnimento
+  durante un'eliminazione non lascia più un file vuoto al posto di un documento.
+- Con la chiave di recupero la password cambia solo dopo che l'archivio si è aperto.
+- "Password dimenticata?" è giusto anche subito dopo un ripristino.
+- Un codice fiscale tolto apposta non si ricompila da solo riaprendo "Modifica dati".
+- I denti di un documento cambiati dall'elenco non si perdono senza avviso.
+- "La giornata" passa al giorno nuovo anche se il programma è aperto a mezzanotte.
+- Nell'esportazione, allergie, patologie e terapie mai compilate risultano "Non indicate" invece di
+  "Nessuna indicata".
+
+**Backup e sicurezza**
+- I testi dei moduli da stampare entrano nel backup, nello ZIP dell'archivio e nel ripristino.
+- Nel registro degli accessi c'è una riga per ogni scheda mandata al telefono.
+- "Collega telefono" evita le VPN riconosciute anche quando sono la connessione principale.
+- Nei log non finisce più il testo degli errori che potrebbe contenere un nome; anche `crash.log` tiene
+  solo gli ultimi 30 giorni.
+- La scheda per il registro dei trattamenti dice cosa riceve il telefono, cosa si può disattivare e
+  quali copie restano dopo un'eliminazione definitiva.
+
 ## 0.9.0
 
 **Nuove funzioni**
@@ -106,7 +133,7 @@ cifrata del database com'era.
 - Anche note, dati e anamnesi dal telefono sono segnati nel registro degli accessi
   (`from_phone=1`), come l'apertura della sezione "Scheda". Le risposte del computer al telefono
   sono cifrate con la chiave del QR.
-- **Eliminazione definitiva senza residui**: le pagine liberate nel database vengono azzerate,
+- **Eliminazione definitiva senza residui nell'archivio in uso** (le copie già fatte restano): le pagine liberate nel database vengono azzerate,
   l'indice di ricerca non conserva più nome e codice fiscale delle schede eliminate e il file
   `-wal` si svuota subito dopo. Il database si aggiorna (schema 12) e all'aggiornamento l'indice
   di ricerca viene ricostruito una volta.

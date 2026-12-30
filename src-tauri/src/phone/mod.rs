@@ -203,6 +203,9 @@ pub type RecordFn = Box<dyn Fn(&[u8]) -> Result<RecordReply, SaveError> + Send>;
 pub struct Hooks {
     pub save: SaveFn,
     pub record: RecordFn,
+    /// Il telefono sta per ricevere nome, data di nascita e allergie di una scheda diversa dalla
+    /// precedente: va scritto nel registro. Falso se non si è potuto: allora non li riceve.
+    pub shown: Box<dyn Fn(&str) -> bool + Send>,
     /// "Disconnetti e blocca l'archivio" dal telefono. Il collegamento si chiude comunque.
     pub lock: Box<dyn Fn() + Send>,
     /// Falso appena l'archivio si blocca o la sessione cambia. Non deve contare come attività.
@@ -324,6 +327,7 @@ impl PhoneBridge {
             failures: 0,
             seen_nonces: HashSet::new(),
             done: VecDeque::new(),
+            shown: None,
             waiting: None,
         };
         std::thread::Builder::new().name("telefono".into()).spawn(move || server.run())?;
@@ -396,10 +400,10 @@ impl PhoneBridge {
 
 /// Indirizzo IPv4 privato del PC sulla rete dello studio (Wi-Fi o cavo). Prima quello
 /// dell'interfaccia usata per la rotta predefinita; se non c'è una rotta predefinita (rete
-/// isolata, senza router verso l'esterno) o porta a una VPN con indirizzo non privato, la prima
-/// scheda fisica con un indirizzo privato. `None` se il PC non è in nessuna rete locale.
+/// isolata, senza router verso l'esterno) o porta a una VPN, la prima scheda fisica con un
+/// indirizzo privato. `None` se il PC non è in nessuna rete locale.
 pub fn lan_ipv4() -> Option<Ipv4Addr> {
-    default_route_ipv4().or_else(adapters::private_ipv4)
+    adapters::choose(default_route_ipv4(), adapters::list().as_deref())
 }
 
 /// Collegare un socket UDP non invia nulla: serve solo a far scegliere al sistema l'interfaccia.
@@ -485,6 +489,8 @@ struct Server {
     failures: u32,
     seen_nonces: HashSet<[u8; NONCE_LEN]>,
     done: VecDeque<Done>,
+    /// Ultima scheda mandata al telefono, già nel registro.
+    shown: Option<String>,
     /// La richiesta tenuta aperta dal telefono abbinato.
     waiting: Option<TcpStream>,
 }
@@ -691,16 +697,26 @@ impl Server {
         Ok(plain)
     }
 
-    /// Quale scheda è aperta sul PC: `{"patient": {"id", "name"} | null, "agenda": bool}`, cifrata. La pagina lo
-    /// chiede ogni pochi secondi; non conta come attività.
+    /// Quale scheda è aperta sul PC: `{"patient": {"id", "name", "birthDate", "allergies"} | null, "agenda": bool}`,
+    /// cifrata. La pagina lo chiede ogni pochi secondi; non conta come attività.
     fn follow(&mut self, stream: &mut TcpStream, head: &mut http::Head, deadline: Instant) -> Outcome {
         if let Err(outcome) = self.open_sealed(stream, head, deadline, NONCE_LEN + TAG_LEN + 1) {
             return outcome;
         }
-        let json = {
+        let (mut patient, agenda) = {
             let f = guard(&self.follow);
-            Zeroizing::new(serde_json::json!({ "patient": f.current, "agenda": f.agenda }).to_string().into_bytes())
+            (f.current.clone(), f.agenda)
         };
+        // nel registro prima di mandarla, una volta per ogni cambio di scheda
+        let id = patient.as_ref().map(|t| t.id.clone());
+        if id != self.shown {
+            if id.as_deref().is_none_or(|id| (self.hooks.shown)(id)) {
+                self.shown = id;
+            } else {
+                patient = None;
+            }
+        }
+        let json = Zeroizing::new(serde_json::json!({ "patient": patient, "agenda": agenda }).to_string().into_bytes());
         let _ = http::respond(stream, 200, "application/octet-stream", &[], &seal(&self.secrets.key, &json));
         Outcome::Ok
     }
