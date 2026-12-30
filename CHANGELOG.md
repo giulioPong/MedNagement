@@ -4,9 +4,39 @@ Le stesse note, più brevi, accompagnano ogni release su GitHub e l'avviso di ag
 nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 [release su GitHub](https://github.com/giulioPong/MedNagement/releases).
 
-## Prossima versione
+## 0.9.1
+
+**Da fare dopo l'aggiornamento**
+- **Ristampa il foglio di recupero** se l'hai stampato con la 0.9.0: poteva uscire senza la chiave. Se non
+  hai la chiave scritta altrove, generane una nuova dalle Impostazioni.
+
+**Dati al sicuro**
+- Computer e telefono non si cancellano più le modifiche a vicenda: se la stessa scheda è cambiata da
+  tutte e due le parti si vedono le due versioni e si sceglie.
+- Una chiave di recupero nuova vale solo dopo la conferma; fino ad allora resta valida la precedente.
+- Un minuto prima del blocco per inattività compare un conto alla rovescia, e dopo lo sblocco si sa se
+  c'erano modifiche non salvate.
+- Bozze del diario, dell'anamnesi e dei denti di un documento non si perdono più per una nota arrivata dal
+  telefono, un aggiornamento non riuscito o un cambio di documento.
+- Se solo alcuni file di un modulo firmato si caricano, si vede quali mancano.
+
+**Riconoscere il paziente**
+- Nome e data di nascita vanno sempre insieme, così gli omonimi si distinguono. Nella scheda restano in
+  vista con le allergie anche scorrendo.
+- "Nessuna allergia nota" è diverso da "Allergie non indicate".
+- La ricerca dice quando ci sono altri risultati, e Invio non apre più il paziente della ricerca di prima.
+
+**Telefono**
+- Al blocco dell'archivio, o a schermo spento, la pagina del telefono non mostra più i dati del paziente.
+- Se la risposta si perde, riprovare non salva due volte la stessa nota o lo stesso file.
+- Un altro dispositivo sulla stessa rete non può più bloccare il telefono collegato con richieste lente.
+- Con un file troppo grande si legge il motivo invece di un errore di rete.
 
 **Correzioni**
+- Un appuntamento fissato dalla scheda parte dal primo spazio libero.
+- "Togli" sull'informativa firmata chiede conferma.
+- Diario, odontogramma, cestino e pagina iniziale dicono quando non si sono caricati, con "Riprova".
+- Bordi, errori ed etichette più leggibili; tastiera e lettori di schermo funzionano in più punti.
 - Le preferenze non tornano più indietro da sole quando se ne cambia un'altra.
 - La data della privacy si scrive senza che il modulo si chiuda a metà.
 - "Verifica che si riapra" e il ripristino controllano ogni documento della copia. L'avviso sui
@@ -23,6 +53,9 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
   "Nessuna indicata".
 
 **Backup e sicurezza**
+- Nomi e cognomi con caratteri invisibili o di controllo vengono rifiutati.
+- Le esportazioni in chiaro non possono più finire nella cartella dei dati passando da una condivisione di
+  rete.
 - I testi dei moduli da stampare entrano nel backup, nello ZIP dell'archivio e nel ripristino.
 - Nel registro degli accessi c'è una riga per ogni scheda mandata al telefono.
 - "Collega telefono" evita le VPN riconosciute anche quando sono la connessione principale.

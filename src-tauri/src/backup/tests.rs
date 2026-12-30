@@ -996,3 +996,69 @@ fn la_verifica_trova_i_documenti_danneggiati_nella_copia() {
         fs::remove_dir_all(d).ok();
     }
 }
+
+/// Blackout durante il ripristino e backup notturno prima che l'app riparta: il backup non deve
+/// copiare un archivio a metà, e all'avvio l'archivio giusto si apre con i suoi documenti.
+#[test]
+fn audit_backup_notturno_dopo_un_ripristino_interrotto() {
+    const WORK: &str = "ripristino-in-corso";
+    const ASIDE: &str = "archivio-sostituito-x";
+    let snapshot = |root: &Path| {
+        let mut files = Vec::new();
+        audit_files(root, &mut files);
+        files.sort();
+        files.into_iter().map(|p| (p.clone(), fs::read(p).unwrap())).collect::<Vec<_>>()
+    };
+    // la copia da ripristinare è di un altro archivio, con la stessa password
+    let other = tmpdir();
+    archive_with_document(&other, b"documento della copia");
+    let model = tmpdir();
+    archive_with_document(&model, b"documento di prima");
+
+    let moves = [(VAULT_DIR, false), (DB_FILE, false), (DB_FILE, true), (VAULT_DIR, true)];
+    for steps in 0..=moves.len() {
+        let data = tmpdir();
+        audit_copy_dir(&model, &data);
+        let disk = tmpdir();
+        backup_full(&data, &disk).unwrap();
+        let before = snapshot(&disk);
+
+        let work = data.join(WORK);
+        audit_copy_dir(&other.join(VAULT_DIR), &work.join(VAULT_DIR));
+        fs::copy(other.join(DB_FILE), work.join(DB_FILE)).unwrap();
+        fs::create_dir_all(data.join(ASIDE)).unwrap();
+        fs::write(
+            data.join("ripristino-in-corso.json"),
+            format!(r#"{{"aside":"{ASIDE}","install":["{DB_FILE}","{VAULT_DIR}"]}}"#),
+        )
+        .unwrap();
+        for (name, install) in &moves[..steps] {
+            let (from, to) = if *install { (work.join(name), data.join(name)) } else { (data.join(name), data.join(ASIDE).join(name)) };
+            fs::rename(from, to).unwrap();
+        }
+
+        let night = backup_full(&data, &disk);
+        eprintln!("passo {steps}: {:?}", night.as_ref().map(|o| o.total_files));
+        if (1..moves.len()).contains(&steps) {
+            assert!(night.is_err(), "passo {steps}: backup di un archivio a metà");
+        }
+        if night.is_err() {
+            assert!(snapshot(&disk) == before, "passo {steps}: la copia buona è cambiata");
+        }
+
+        let undone = crate::commands::recover_interrupted_restore(&data).unwrap();
+        assert_eq!(undone, steps < moves.len(), "passo {steps}");
+        let c = app_core(&data);
+        assert!(c.unlock(PW).unwrap().audit_ok, "passo {steps}");
+        let pid = c.list_patients("name", 10, 0).unwrap().items[0].id.clone();
+        let doc = c.list_documents(&pid, None).unwrap()[0].id.clone();
+        let out = tmpdir().join("x.jpg");
+        c.export_document(&doc, &out).unwrap();
+        let expected: &[u8] = if undone { b"documento di prima" } else { b"documento della copia" };
+        assert_eq!(fs::read(out).unwrap(), expected, "passo {steps}");
+        c.lock().unwrap();
+        for d in [data, disk] {
+            fs::remove_dir_all(d).ok();
+        }
+    }
+}
