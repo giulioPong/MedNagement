@@ -684,10 +684,9 @@ fn audit_dimensioni_dei_file_ai_limiti() {
     let over = vec![b'x'; MAX_FILE_BYTES + 1];
     let r = t.post(Some(&access), &seal(&t.key(), [22; 24], &named(Kind::File, "a.bin", &over)));
     assert_eq!(r.status, 413, "50 MB + 1");
-    // oltre il limite del corpo: rifiutato prima di leggerlo
-    // oltre il limite del corpo: 413 prima di leggerlo, poi la connessione si chiude con dati
-    // non letti e il sistema può scartare la risposta (il client vede un errore di rete). La
-    // pagina del telefono non ci arriva: controlla i 50 MB prima di inviare (app.js:593).
+    // oltre il limite del corpo: 413 senza leggerlo, poi il server scarta per poco quello che
+    // arriva, così la risposta non si perde in un reset (P2-2). La pagina del telefono di
+    // solito non ci arriva: controlla i 50 MB prima di inviare (app.js:593).
     let way_over = vec![b'x'; MAX_FILE_BYTES + 4096];
     let body = seal(&t.key(), [23; 24], &named(Kind::File, "a.bin", &way_over));
     let mut req = format!("POST /file HTTP/1.1\r\nHost: {}\r\nX-Accesso: {access}\r\nContent-Length: {}\r\n\r\n", t.link.address, body.len()).into_bytes();
@@ -699,7 +698,7 @@ fn audit_dimensioni_dei_file_ai_limiti() {
     let _ = st.read_to_end(&mut out);
     let text = String::from_utf8_lossy(&out);
     eprintln!("corpo oltre il limite: {:?}", text.lines().next());
-    assert!(out.is_empty() || text.starts_with("HTTP/1.1 413"), "{text}");
+    assert!(text.starts_with("HTTP/1.1 413"), "il telefono deve leggere il 413, non un errore di rete: {text:?}");
     let r = t.post(Some(&access), &seal(&t.key(), [24; 24], &named(Kind::File, "vuoto.pdf", &[])));
     eprintln!("file vuoto dal telefono: {} {}", r.status, r.text());
     assert_eq!(guard(&t.saved).len(), if r.status == 200 { 2 } else { 1 });
@@ -771,7 +770,6 @@ fn audit_p3_foto_che_non_e_un_jpeg() {
 /// Una richiesta lasciata a metà da chi è sulla rete (senza chiave) non deve fermare il server
 /// per il telefono abbinato.
 #[test]
-#[ignore = "audit P3-2"]
 fn audit_p3_richiesta_lasciata_a_meta_non_ferma_il_server() {
     let t = start(quick());
     let access = t.pair();
@@ -784,8 +782,52 @@ fn audit_p3_richiesta_lasciata_a_meta_non_ferma_il_server() {
     let r = t.post(Some(&access), &seal(&t.key(), [61; 24], &item(Kind::Photo, JPEG)));
     let waited = started.elapsed();
     eprintln!("risposta al telefono abbinato dopo {waited:?} (stato {})", r.status);
-    assert!(t.bridge.snapshot().unwrap().ended.is_none(), "la richiesta lenta non conta come tentativo");
+    assert_eq!(r.status, 200);
+    assert!(t.bridge.snapshot().unwrap().ended.is_none(), "una sola richiesta lenta non chiude il collegamento");
     drop(slow);
     assert!(waited < Duration::from_secs(2), "il telefono abbinato ha aspettato {waited:?} per una richiesta lenta di altri");
     t.bridge.stop(End::Disconnected);
+}
+
+/// Connessioni aperte e mute (anche molte) non fanno aspettare il telefono e non contano.
+#[test]
+fn audit_p3_connessioni_mute_non_fanno_aspettare() {
+    let t = start(quick());
+    let access = t.pair();
+    let addr = t.link.address.clone();
+    let mute: Vec<TcpStream> = (0..20).map(|_| TcpStream::connect(&addr).unwrap()).collect();
+    std::thread::sleep(Duration::from_millis(300));
+    let started = std::time::Instant::now();
+    let r = t.post(Some(&access), &seal(&t.key(), [62; 24], &item(Kind::Photo, JPEG)));
+    let waited = started.elapsed();
+    assert_eq!(r.status, 200);
+    assert!(waited < Duration::from_secs(1), "il telefono ha aspettato {waited:?} dietro a connessioni mute");
+    drop(mute);
+    assert!(t.bridge.snapshot().unwrap().ended.is_none(), "le connessioni mute non contano come tentativi");
+    t.bridge.stop(End::Disconnected);
+}
+
+/// Chi lascia a metà `/abbina` (o intestazioni) più volte fa spegnere il server, come per 5
+/// richieste non valide: non può tenerlo occupato all'infinito.
+#[test]
+fn audit_p3_richieste_lente_ripetute_spengono_il_server() {
+    let t = start(quick());
+    let addr = t.link.address.clone();
+    for i in 0..5 {
+        let mut slow = TcpStream::connect(&addr).unwrap();
+        let req = if i % 2 == 0 {
+            format!("POST /abbina HTTP/1.1\r\nHost: {addr}\r\nContent-Length: 72\r\n\r\n")
+        } else {
+            format!("POST /abbina HTTP/1.1\r\nHost: {addr}\r\n")
+        };
+        slow.write_all(req.as_bytes()).unwrap();
+        slow.set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let mut out = Vec::new();
+        let _ = slow.read_to_end(&mut out); // il server chiude dopo la scadenza
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while t.bridge.snapshot().unwrap().ended.is_none() && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(t.bridge.snapshot().unwrap().ended, Some(End::TooManyFailures));
 }
