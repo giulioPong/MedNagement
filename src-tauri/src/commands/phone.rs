@@ -252,7 +252,7 @@ impl AppCore {
         })?;
         let epoch = self.epoch.load(Ordering::SeqCst);
         let (w_save, w_alive, w_lock) = (Arc::downgrade(self), Arc::downgrade(self), Arc::downgrade(self));
-        let w_record = Arc::downgrade(self);
+        let (w_record, w_shown) = (Arc::downgrade(self), Arc::downgrade(self));
         let hooks = Hooks {
             save: Box::new(move |item| match w_save.upgrade() {
                 Some(core) => core.save_phone_file(epoch, item),
@@ -262,6 +262,7 @@ impl AppCore {
                 Some(core) => core.phone_record(epoch, json),
                 None => Err(SaveError::Locked),
             }),
+            shown: Box::new(move |id| w_shown.upgrade().is_some_and(|core| core.phone_shown(epoch, id))),
             // solo la sessione che ha aperto il collegamento: una aperta dopo non si tocca
             lock: Box::new(move || {
                 if let Some(core) = w_lock.upgrade().filter(|c| c.still_current(epoch)) {
@@ -330,6 +331,24 @@ impl AppCore {
             return Ok(());
         }
         Err(SaveError::Invalid("Questa scheda non è stata aperta sul computer: aprila e riprova.".into()))
+    }
+
+    /// Nome, data di nascita e allergie della scheda aperta stanno per andare al telefono: conta
+    /// come apertura della scheda, con `from_phone=1`. Falso se non si è potuto registrare.
+    fn phone_shown(&self, epoch: u64, patient_id: &str) -> bool {
+        let _op = self.begin_op();
+        if !self.still_current(epoch) {
+            return false;
+        }
+        let logged = self.keystore.keys_quiet().map_err(CommandError::from).and_then(|keys| {
+            let mut db = self.heavy_db(&keys)?;
+            db.mark_audit("from_phone=1");
+            Ok(db.log_audit("VIEW_PATIENT", Some(patient_id), None)?)
+        });
+        if let Err(e) = &logged {
+            tracing::warn!(code = ?e.code, "scheda non mandata al telefono: registro non scritto");
+        }
+        logged.is_ok()
     }
 
     /// Qualcosa salvato dal telefono: chi lavora c'è, il blocco per inattività riparte da capo.

@@ -6,10 +6,12 @@
 // Password dell'archivio simulato: "prova prova 123" (nella demo quella di demo.ts). Nell'indirizzo: `?nuovo` parte da un
 // archivio da creare, `?audit` simula il registro alterato.
 
+import { version } from "../../package.json";
 import type { ArgsOf, Command, RetOf } from "./commandMap";
 import type { Appointment, AppointmentInput, ClinicalSummary, CommandError, DocumentInfo, Guardian, GuardianInput, NoteInput, Patient, PatientFilters, PatientNote, PhoneEnd, PhoneStatus, Preferences, PrintTemplates, RestoreReport } from "./types";
 import { DEMO_PASSWORD, DEMO_STUDIO_NAME } from "../demo";
 import { buildDemoCases } from "./demoCases";
+import { DEMO_XRAY } from "./demoXray";
 import { isTooth } from "../teeth";
 import { lastVisitOf, toTreatOf } from "../components/ClinicalSummaryLine";
 import { todayIso } from "../dates";
@@ -361,7 +363,7 @@ async function openBackup(a: ArgsOf<"verify_backup">, restore: boolean): Promise
     recovery.valid = MOCK_RECOVERY_KEY;
   }
   return {
-    patients: patients.filter((p) => !p.inTrash).length, documents: documents.length, missingFiles: 0, damagedFiles: 0, auditOk: true,
+    patients: patients.filter((p) => !p.inTrash).length, documents: documents.length, missingFiles: 0, corruptedFiles: 0, auditOk: true,
     setAside: restore && hadArchive ? "archivio-sostituito-2026-12-01_09-30-00" : null,
   };
 }
@@ -692,7 +694,7 @@ const handlers: MockHandlers = {
     return { ...audit };
   },
   system_info: async (a) => {
-    return { appVersion: "0.3.1", schemaVersion: 14, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" };
+    return { appVersion: version, schemaVersion: 14, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" };
   },
   verify_archive: async (a) => {
     const list = documents;
@@ -740,7 +742,7 @@ const handlers: MockHandlers = {
       fail("IO_ERROR", "Non è stato possibile contattare il server degli aggiornamenti: il computer è offline o il server non risponde.");
     return (params.has("aggiornato") || __DEMO__
       ? null
-      : { version: "0.3.2", currentVersion: "0.3.1", notes: "- Anteprima delle radiografie più veloce\n- Correzioni minori", date: "2026-12-05" });
+      : { version: updateVersion, currentVersion: version, notes: "- Anteprima delle radiografie più veloce\n- Correzioni minori", date: "2026-12-05" });
   },
   install_update: async (a) => {
     const total = 18_400_000;
@@ -989,31 +991,39 @@ export async function mockInvoke<K extends Command>(cmd: K, a?: ArgsOf<K>): Prom
 }
 
 
-/** Immagine finta "da radiografia" (arcata stilizzata), come byte PNG. */
+/** Le endorali aprono la radiografia disegnata, le altre immagini un'arcata stilizzata. Byte PNG. */
 async function fakeRadiograph(label: string): Promise<ArrayBuffer> {
+  const xray = /^(endorale|bite-wing)/i.test(label);
   const c = document.createElement("canvas");
-  c.width = 1600;
+  c.width = xray ? 1200 : 1600;
   c.height = 900;
   const g = c.getContext("2d")!;
-  const bg = g.createRadialGradient(800, 450, 100, 800, 450, 900);
-  bg.addColorStop(0, "#3a3f42");
-  bg.addColorStop(1, "#0d0f10");
-  g.fillStyle = bg;
-  g.fillRect(0, 0, 1600, 900);
-  for (let i = 0; i < 16; i++) {
-    const x = 180 + i * 78;
-    const y = 450 + Math.sin((i / 15) * Math.PI) * -120;
-    const tooth = g.createLinearGradient(x, y - 160, x, y + 160);
-    tooth.addColorStop(0, "#f2f2ee");
-    tooth.addColorStop(1, "#8d918f");
-    g.fillStyle = tooth;
-    g.beginPath();
-    g.ellipse(x, y, 30, 150, 0, 0, Math.PI * 2);
-    g.fill();
+  if (xray) {
+    const img = new Image();
+    img.src = `data:image/svg+xml,${encodeURIComponent(DEMO_XRAY)}`;
+    await img.decode();
+    g.drawImage(img, 0, 0);
+  } else {
+    const bg = g.createRadialGradient(800, 450, 100, 800, 450, 900);
+    bg.addColorStop(0, "#3a3f42");
+    bg.addColorStop(1, "#0d0f10");
+    g.fillStyle = bg;
+    g.fillRect(0, 0, 1600, 900);
+    for (let i = 0; i < 16; i++) {
+      const x = 180 + i * 78;
+      const y = 450 + Math.sin((i / 15) * Math.PI) * -120;
+      const tooth = g.createLinearGradient(x, y - 160, x, y + 160);
+      tooth.addColorStop(0, "#f2f2ee");
+      tooth.addColorStop(1, "#8d918f");
+      g.fillStyle = tooth;
+      g.beginPath();
+      g.ellipse(x, y, 30, 150, 0, 0, Math.PI * 2);
+      g.fill();
+    }
   }
   g.fillStyle = "#cfd6d4";
-  g.font = "28px sans-serif";
-  g.fillText(`[simulazione] ${label}`, 40, 860);
+  g.font = `${xray ? 18 : 28}px sans-serif`;
+  g.fillText(`[simulazione] ${label}`, xray ? 24 : 40, xray ? 880 : 860);
   const blob = await new Promise<Blob>((r) => c.toBlob((b) => r(b!), "image/png"));
   return blob.arrayBuffer();
 }
@@ -1049,6 +1059,9 @@ export async function mockListen<T>(event: string, handler: (payload: T) => void
   return () => set.delete(handler as (p: unknown) => void);
 }
 
+/** Una versione dopo quella attuale, per l'aggiornamento simulato. */
+const updateVersion = version.replace(/\d+$/, (n) => String(Number(n) + 1));
+
 /** Come `problem_texts` in Rust (`commands/support.rs`), con dati tecnici finti. */
 function mockProblemReport(description: string, logsFile: string | null) {
   const what = description.trim() || "(da scrivere)";
@@ -1056,6 +1069,6 @@ function mockProblemReport(description: string, logsFile: string | null) {
   const logs = name ? `Allego i log dell'app: ${name} (senza dati dei pazienti).` : "Non ho allegato i log dell'app.";
   const body =
     `Buongiorno,\nho un problema con MedNagement.\n\nCosa stavo facendo e cosa è successo:\n${what}\n\n${logs}\n\n` +
-    "—\nDati tecnici (senza dati dei pazienti)\nMedNagement 0.6.0 (simulazione), archivio versione 11\nWindows 11 (simulazione)\nWebView2 non nota\nData e ora: adesso\n";
-  return { to: "giuliopongetti@gmail.com", subject: "MedNagement 0.6.0: segnalazione di un problema", body };
+    `—\nDati tecnici (senza dati dei pazienti)\nMedNagement ${version} (simulazione), archivio versione 14\nWindows 11 (simulazione)\nWebView2 non nota\nData e ora: adesso\n`;
+  return { to: "giuliopongetti@gmail.com", subject: `MedNagement ${version}: segnalazione di un problema`, body };
 }

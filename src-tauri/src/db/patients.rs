@@ -423,14 +423,20 @@ impl Db {
                 return Ok(PatientMatch::InTrash(id.clone()));
             }
         }
-        let rows: Vec<(String, Option<String>, Option<String>)> = {
-            let mut st = self.conn.prepare(
-                "SELECT id, deleted_at, fiscal_code FROM patients
-                 WHERE lower(last_name) = lower(?1) AND lower(first_name) = lower(?2) AND birth_date = ?3",
-            )?;
-            let rows = st.query_map(params![last.trim(), first.trim(), birth], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-            rows.collect::<rusqlite::Result<_>>()?
-        };
+        // il confronto dei nomi si fa qui: `lower()` di SQLite conosce solo le lettere ASCII, e
+        // "NICOLÒ" non sarebbe la stessa persona di "Nicolò"
+        let (first, last) = (first.trim().to_lowercase(), last.trim().to_lowercase());
+        let mut rows: Vec<(String, Option<String>, Option<String>)> = Vec::new();
+        {
+            let mut st =
+                self.conn.prepare("SELECT id, deleted_at, fiscal_code, first_name, last_name FROM patients WHERE birth_date = ?1")?;
+            let mut found = st.query(params![birth])?;
+            while let Some(r) = found.next()? {
+                if r.get::<_, String>(3)?.to_lowercase() == first && r.get::<_, String>(4)?.to_lowercase() == last {
+                    rows.push((r.get(0)?, r.get(1)?, r.get(2)?));
+                }
+            }
+        }
         let same_person: Vec<_> =
             rows.into_iter().filter(|(_, _, other)| cf.is_none() || other.is_none() || *other == cf).collect();
         let active: Vec<_> = same_person.iter().filter(|(_, del, _)| del.is_none()).collect();

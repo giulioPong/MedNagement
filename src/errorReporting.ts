@@ -5,9 +5,10 @@
 // percorsi. Quindi, prima di inviare:
 // - un errore di un comando Rust si registra solo con il codice (il messaggio può contenere
 //   un nome o un percorso, e Rust ha già registrato l'esito del comando);
-// - di un `Error` JavaScript si tengono il tipo, il messaggio ripulito e le righe dello stack
-//   ridotte a funzione + nome del modulo;
-// - tutto il testo passa da `scrub` (codici fiscali, email, telefoni, date, percorsi, testo
+// - di un `Error` JavaScript si tengono il tipo e le righe dello stack ridotte a funzione +
+//   nome del modulo. Il messaggio solo se l'ha scritto il motore ("Cannot read properties of
+//   undefined") o React: in un testo qualsiasi un nome di persona non si saprebbe riconoscere;
+// - il testo che resta passa da `scrub` (codici fiscali, email, telefoni, date, percorsi, testo
 //   tra virgolette) ed è troncato.
 // Limiti: al più 10 errori per avvio e nessun doppione entro 5 secondi, così un errore in un
 // ciclo (o un invio che fallisce) non riempie il disco.
@@ -58,7 +59,7 @@ export function scrubStack(stack: string): string {
     // Chromium/WebView2: "at fn (url:1:2)" oppure "at url:1:2"
     const m = /^at (?:(.+?) \()?(.+?):(\d+):(\d+)\)?$/.exec(line);
     if (!m) continue;
-    const fn = (m[1] ?? "<anonima>").replace(/[^\w$.<> \[\]]/g, "").slice(0, 80);
+    const fn = (m[1] ?? "<anonima>").replace(/[^\w$.<> [\]]/g, "").slice(0, 80);
     const file = (m[2].split(/[\\/]/).pop() ?? "").replace(/\?.*$/, "").replace(/[^\w.-]/g, "").slice(0, 60);
     frames.push(`at ${fn} (${file}:${m[3]}:${m[4]})`);
     if (frames.length === MAX_FRAMES) break;
@@ -73,6 +74,15 @@ export interface ErrorReport {
   stack: string | null;
 }
 
+/** Al posto di un messaggio che potrebbe contenere dati (l'errore si trova dallo stack). */
+export const NOT_LOGGED = "<testo non registrato>";
+
+/** Messaggio da registrare: solo quelli scritti dal motore JavaScript o da React. */
+function safeMessage(e: Error): string {
+  if ([TypeError, ReferenceError, RangeError, SyntaxError, URIError, EvalError].some((c) => e instanceof c)) return scrub(e.message);
+  return /^Minified React error #\d+/.exec(e.message)?.[0] ?? NOT_LOGGED;
+}
+
 /** Cosa si registra di un errore qualsiasi (senza dati personali). */
 export function describe(source: string, e: unknown, extraStack?: string | null): ErrorReport {
   if (isCommandError(e)) {
@@ -81,9 +91,9 @@ export function describe(source: string, e: unknown, extraStack?: string | null)
   if (e instanceof Error) {
     const name = /^\w{1,40}$/.test(e.name) ? e.name : "Error";
     const stack = [e.stack ? scrubStack(e.stack) : "", extraStack ? scrubStack(extraStack) : ""].filter(Boolean).join("\n--\n");
-    return { kind: `${source}/${name}`, message: scrub(e.message), stack: stack || null };
+    return { kind: `${source}/${name}`, message: safeMessage(e), stack: stack || null };
   }
-  if (typeof e === "string") return { kind: `${source}/stringa`, message: scrub(e), stack: null };
+  if (typeof e === "string") return { kind: `${source}/stringa`, message: NOT_LOGGED, stack: null };
   return { kind: `${source}/${e === null ? "null" : typeof e}`, message: "", stack: null };
 }
 
@@ -95,7 +105,7 @@ export function reportError(source: string, e: unknown, extraStack?: string | nu
   try {
     if (sent >= MAX_PER_SESSION) return;
     const r = describe(source, e, extraStack);
-    const key = `${r.kind}|${r.message}`;
+    const key = `${r.kind}|${r.message}|${r.stack}`;
     const now = Date.now();
     const last = recent.get(key);
     if (last !== undefined && now - last < DEDUP_MS) return;

@@ -29,6 +29,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm run lint
       - run: npm run build # tsc + vite build
       - run: npm test
 
@@ -77,6 +78,12 @@ jobs:
       - name: cargo test
         working-directory: src-tauri
         run: cargo test --locked
+      # solo qui, su Windows: altrove il codice che Windows usa risulterebbe inutilizzato
+      - name: cargo clippy
+        working-directory: src-tauri
+        run: |
+          rustup component add clippy
+          cargo clippy --locked --all-targets -- -D warnings
       - name: Tipi TypeScript allineati alle DTO di Rust
         run: npm run check:types
 

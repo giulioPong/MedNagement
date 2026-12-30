@@ -1,5 +1,5 @@
-//! Indirizzo del PC sulla rete dello studio. Quello della rotta predefinita vale solo se non è di
-//! una VPN. Quando manca (rete isolata, con indirizzi messi a mano e nessun router verso
+//! Indirizzo del PC sulla rete dello studio. Di solito è quello della rotta predefinita, a meno
+//! che non sia una VPN. Se manca (rete isolata, con indirizzi messi a mano e nessun router verso
 //! l'esterno) o è di una VPN, si cercano le schede di rete attive (Wi-Fi o
 //! cavo) con un indirizzo privato, lasciando stare quelle virtuali (Hyper-V/WSL, VirtualBox,
 //! VMware) che hanno anch'esse indirizzi privati ma non sono raggiungibili dal telefono.
@@ -16,44 +16,56 @@ pub(super) struct Adapter {
     pub description: String,
 }
 
+/// VPN riconosciute dal nome del driver: alcune si presentano come schede Ethernet. Le altre
+/// (tunnel, PPP) si riconoscono dal tipo.
+const VPN_WORDS: [&str; 18] = [
+    "vpn", "tap-", "tunnel", "wireguard", "wintun", "anyconnect", "cisco secure client", "fortinet", "forticlient", "pangp",
+    "globalprotect", "juniper", "pulse secure", "check point", "tailscale", "zerotier",
+    "sonicwall", "netextender",
+];
+
+fn is_vpn(a: &Adapter) -> bool {
+    let d = a.description.to_lowercase();
+    !a.physical || VPN_WORDS.iter().any(|w| d.contains(w))
+}
+
+/// Schede virtuali: di macchine virtuali, o di VPN con un nome che non conosciamo.
+fn is_virtual(a: &Adapter) -> bool {
+    let d = a.description.to_lowercase();
+    ["virtual", "vmware"].iter().any(|w| d.contains(w))
+}
+
+fn is_hyper_v(a: &Adapter) -> bool {
+    a.description.to_lowercase().contains("hyper-v")
+}
+
+/// `default`: indirizzo della rotta predefinita. Vale se è di una scheda dell'elenco che non è
+/// una VPN né virtuale, salvo quella di Hyper-V, quando il PC esce da lì (switch esterno);
+/// altrimenti si sceglie tra le schede fisiche. Con l'elenco non leggibile resta l'unica
+/// indicazione.
+pub(super) fn choose(default: Option<Ipv4Addr>, adapters: Option<&[Adapter]>) -> Option<Ipv4Addr> {
+    let Some(adapters) = adapters else { return default };
+    default
+        .filter(|ip| adapters.iter().any(|a| a.ip == *ip && !is_vpn(a) && (is_hyper_v(a) || !is_virtual(a))))
+        .or_else(|| pick(adapters))
+}
+
 /// Prima scheda fisica, non virtuale, con indirizzo privato (nell'ordine di Windows).
 pub(super) fn pick(adapters: &[Adapter]) -> Option<Ipv4Addr> {
     adapters
         .iter()
-        .find(|a| {
-            let d = a.description.to_lowercase();
-            a.physical && a.ip.is_private() && !["virtual", "hyper-v", "vmware", "vpn", "tap-", "tunnel", "netextender"].iter().any(|w| d.contains(w))
-        })
+        .find(|a| a.ip.is_private() && !is_vpn(a) && !is_virtual(a) && !is_hyper_v(a))
         .map(|a| a.ip)
 }
 
-/// La scheda della rotta predefinita porta alla rete dello studio, non a una VPN. Le VPN sono
-/// tunnel oppure schede Ethernet finte, riconoscibili solo dalla descrizione. Hyper-V fa
-/// eccezione tra le virtuali: con uno switch esterno l'indirizzo vero del PC sta su quella.
-fn leads_to_studio(a: &Adapter) -> bool {
-    let d = a.description.to_lowercase();
-    a.physical && (d.contains("hyper-v") || !["virtual", "vmware", "vpn", "tap-", "tunnel", "netextender"].iter().any(|w| d.contains(w)))
-}
-
-/// `route`: indirizzo privato della rotta predefinita, se c'è. Vale solo se è di una scheda che
-/// porta alla rete dello studio; altrimenti (VPN, scheda sconosciuta) si cerca una scheda fisica.
-fn choose(route: Option<Ipv4Addr>, adapters: &[Adapter]) -> Option<Ipv4Addr> {
-    route.filter(|ip| adapters.iter().any(|a| a.ip == *ip && leads_to_studio(a))).or_else(|| pick(adapters))
-}
-
-#[cfg(windows)]
-pub(super) fn lan_ipv4(route: Option<Ipv4Addr>) -> Option<Ipv4Addr> {
-    choose(route, &list().unwrap_or_default())
-}
-
 #[cfg(not(windows))]
-pub(super) fn lan_ipv4(route: Option<Ipv4Addr>) -> Option<Ipv4Addr> {
-    route
+pub(super) fn list() -> Option<Vec<Adapter>> {
+    None
 }
 
 /// Schede attive con i loro indirizzi IPv4, da `GetAdaptersAddresses`.
 #[cfg(windows)]
-fn list() -> Option<Vec<Adapter>> {
+pub(super) fn list() -> Option<Vec<Adapter>> {
     use windows_sys::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, NO_ERROR};
     use windows_sys::Win32::NetworkManagement::IpHelper::{
         GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, GetAdaptersAddresses, IF_TYPE_ETHERNET_CSMACD,
@@ -153,6 +165,28 @@ mod tests {
         assert_eq!(pick(&[a([8, 8, 8, 8], true, "Ethernet")]), None);
     }
 
+    #[test]
+    fn la_rotta_predefinita_di_una_vpn_non_vale() {
+        let ip = |n| Ipv4Addr::new(10, 8, 0, n);
+        let wifi = a([192, 168, 1, 5], true, "Intel(R) Wi-Fi 6 AX201 160MHz");
+        let lan = Some(wifi.ip);
+        // VPN riconosciuta dal tipo o dal nome: si usa la scheda dello studio, se c'è
+        for vpn in [
+            a([10, 8, 0, 2], false, "WireGuard Tunnel"),
+            a([10, 8, 0, 2], true, "TAP-Windows Adapter V9"),
+            a([10, 8, 0, 2], true, "Fortinet Virtual Ethernet Adapter (NDIS 6.30)"),
+        ] {
+            assert_eq!(choose(Some(ip(2)), Some(&[vpn.clone(), wifi.clone()])), lan);
+            assert_eq!(choose(Some(ip(2)), Some(&[vpn])), None);
+        }
+        // rotta predefinita sulla scheda dello studio, anche attraverso lo switch di Hyper-V
+        assert_eq!(choose(lan, Some(std::slice::from_ref(&wifi))), lan);
+        assert_eq!(choose(Some(ip(3)), Some(&[a([10, 8, 0, 3], true, "Hyper-V Virtual Ethernet Adapter")])), Some(ip(3)));
+        // nessuna rotta predefinita; elenco non leggibile
+        assert_eq!(choose(None, Some(std::slice::from_ref(&wifi))), lan);
+        assert_eq!(choose(Some(ip(2)), None), Some(ip(2)));
+    }
+
     /// P3-4: con una VPN che fa passare tutto il traffico la rotta predefinita è la sua.
     #[test]
     fn audit_p3_la_rotta_predefinita_di_una_vpn_non_si_usa() {
@@ -166,13 +200,15 @@ mod tests {
             (true, "Cisco AnyConnect Virtual Miniport Adapter for Windows x64"),
             (true, "Fortinet Virtual Ethernet Adapter (NDIS 6.30)"),
             (true, "SonicWall NetExtender Adapter"),
+            // nome sconosciuto: basta che sia virtuale
+            (true, "Acme Secure Virtual NIC"),
         ] {
             let list = [a([10, 8, 0, 2], physical, description), a([192, 168, 1, 5], true, "Intel(R) Wi-Fi 6 AX201 160MHz")];
-            assert_eq!(choose(Some(vpn), &list), Some(studio), "{description}");
-            assert_eq!(choose(Some(vpn), &list[..1]), None, "{description}, senza rete dello studio");
+            assert_eq!(choose(Some(vpn), Some(&list)), Some(studio), "{description}");
+            assert_eq!(choose(Some(vpn), Some(&list[..1])), None, "{description}, senza rete dello studio");
         }
         // indirizzo che non è di nessuna scheda nota: non ci si fida
-        assert_eq!(choose(Some(vpn), &[]), None);
+        assert_eq!(choose(Some(vpn), Some(&[])), None);
     }
 
     /// Con più schede dello studio resta quella della rotta predefinita, anche se passa da uno
@@ -184,9 +220,9 @@ mod tests {
             a([192, 168, 1, 5], true, "Intel(R) Wi-Fi 6 AX201 160MHz"),
             a([192, 168, 1, 9], true, "Hyper-V Virtual Ethernet Adapter #2"),
         ];
-        assert_eq!(choose(Some(Ipv4Addr::new(192, 168, 1, 5)), &list), Some(Ipv4Addr::new(192, 168, 1, 5)));
-        assert_eq!(choose(Some(Ipv4Addr::new(192, 168, 1, 9)), &list), Some(Ipv4Addr::new(192, 168, 1, 9)));
-        assert_eq!(choose(None, &list), Some(Ipv4Addr::new(192, 168, 10, 20)));
+        assert_eq!(choose(Some(Ipv4Addr::new(192, 168, 1, 5)), Some(&list)), Some(Ipv4Addr::new(192, 168, 1, 5)));
+        assert_eq!(choose(Some(Ipv4Addr::new(192, 168, 1, 9)), Some(&list)), Some(Ipv4Addr::new(192, 168, 1, 9)));
+        assert_eq!(choose(None, Some(&list)), Some(Ipv4Addr::new(192, 168, 10, 20)));
     }
 
     /// Sul PC che esegue i test: l'elenco si legge e non va in errore.

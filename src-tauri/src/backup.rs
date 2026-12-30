@@ -1,7 +1,7 @@
 //! Struttura della cartella dati, lock di istanza e comando `--backup-db` per lo scheduler.
 //!
 //! # Perché il backup non presidiato non usa la chiave
-//! La chiave nasce dalla password e uno scheduler alle 20:00 non può averla; salvarla da
+//! La chiave nasce dalla password e uno scheduler notturno non può averla; salvarla da
 //! qualche parte per lui indebolirebbe tutto il resto. Ma non serve: `gestionale.db` è già
 //! cifrato da SQLCipher, quindi basta copiarlo quando nessuno ci scrive. Serve solo
 //! sapere se l'app è aperta, e lo dice il lock di istanza:
@@ -38,6 +38,8 @@ pub const LEGACY_APP_IDENTIFIER: &str = "com.p0ng.dental-clinic-dms";
 pub const VAULT_DIR: &str = "vault";
 pub const DB_FILE: &str = "gestionale.db";
 pub const STAGING_DIR: &str = "backup-staging";
+/// Testi dei moduli da stampare, se personalizzati (vedi `commands::dental`).
+pub const TEMPLATES_FILE: &str = "modelli.json";
 pub const LOCK_FILE: &str = "app.lock";
 /// Presente mentre `--backup-db` tiene il lock: dice all'app che vale la pena aspettare.
 pub const BACKUP_MARKER: &str = "backup.running";
@@ -56,6 +58,9 @@ pub const REMOVED_DIR: &str = "eliminati";
 /// documenti che risultano cambiati nell'archivio, in `sostituiti/<AAAA-MM-GG>/`. Un `.enc`
 /// non cambia mai: se cambia, quella vecchia è con ogni probabilità la copia buona.
 pub const REPLACED_DIR: &str = "sostituiti";
+/// Per quanti giorni l'esito del backup continua a segnalare i documenti cambiati: con una sola
+/// notte, chi non guarda le Impostazioni quel giorno non lo saprebbe mai.
+const REPLACED_WARNING_DAYS: u64 = 30;
 /// Nel backup completo: documenti già spariti dall'archivio ma visti per la prima volta con
 /// l'app aperta, da togliere al giro successivo se mancano ancora (vedi `backup_full`).
 const PENDING_REMOVAL_FILE: &str = "da-togliere.txt";
@@ -68,8 +73,9 @@ const BACKUP_README: &str = "LEGGIMI.txt";
 const BACKUP_README_TEXT: &str = "MedNagement - backup dell'archivio\r\n\
 \r\n\
 Questa cartella e' la copia di sicurezza dell'archivio dei pazienti, aggiornata ogni\r\n\
-notte. E' tutta CIFRATA: senza la password dell'archivio (o la chiave di recupero)\r\n\
-nessuno puo' leggerne il contenuto.\r\n\
+notte. Schede e documenti sono CIFRATI: senza la password dell'archivio (o la chiave\r\n\
+di recupero) nessuno puo' leggerli. In chiaro ci sono solo i testi dei moduli da\r\n\
+stampare (modelli.json), che non contengono dati dei pazienti.\r\n\
 \r\n\
 Per rimetterla in uso: apri MedNagement, scegli \"Ripristina da una copia\" nella\r\n\
 schermata della password e indica questa cartella. In storico\\ ci sono le copie del\r\n\
@@ -415,6 +421,9 @@ pub struct FullBackupOutcome {
     /// guasto, file troncato, ransomware). La copia precedente è stata conservata in
     /// `sostituiti/<giorno>/`, che non ruota mai.
     pub replaced_files: u32,
+    /// Documenti con una copia in `sostituiti/` degli ultimi `REPLACED_WARNING_DAYS` giorni, oggi
+    /// compreso: l'avviso resta anche se il backup della notte dopo non trova altri cambi.
+    pub recently_replaced: u32,
     /// File in `vault/quarantine/` presenti nel backup.
     pub quarantine_files: u32,
     /// Documenti spariti dall'archivio con l'app aperta: restano nel backup fino al giro dopo.
@@ -427,7 +436,7 @@ impl FullBackupOutcome {
     /// Backup fatto, ma da controllare: qualcosa ha alterato documenti dell'archivio (vedi
     /// `replaced_files`). Nelle Impostazioni è un avviso, non un errore.
     pub fn needs_attention(&self) -> bool {
-        self.replaced_files > 0 || self.db.needs_attention()
+        self.replaced_files > 0 || self.recently_replaced > 0 || self.db.needs_attention()
     }
 
     /// Riga di esito per il registro del backup e per le Impostazioni, senza percorsi.
@@ -445,6 +454,15 @@ impl FullBackupOutcome {
             "backup completo: {} documenti ({} nuovi{removed}), {} byte copiati in {ms} ms",
             self.total_files, self.new_files, self.copied_bytes
         );
+        if self.recently_replaced > 0 {
+            let db = if self.db.needs_attention() { format!(". {}", self.db.describe()) } else { String::new() };
+            return format!(
+                "ATTENZIONE: negli ultimi {REPLACED_WARNING_DAYS} giorni {} documenti sono risultati cambiati nell'archivio, \
+                 cosa che non dovrebbe mai succedere (disco danneggiato o file alterati). Le copie precedenti sono \
+                 conservate nel backup, nella cartella {REPLACED_DIR}. Fatto il {line}{db}",
+                self.recently_replaced
+            );
+        }
         if self.db.needs_attention() {
             return format!("{}. Fatto il {line}", self.db.describe());
         }
@@ -492,6 +510,15 @@ pub fn backup_full(data_dir: &Path, dest_root: &Path) -> Result<FullBackupOutcom
         }
     }
 
+    // 2b. testi dei moduli da stampare, se sono stati personalizzati (in chiaro: non contengono
+    // dati dei pazienti). Tornati a quelli di serie, la copia vecchia si toglie.
+    let templates = data_dir.join(TEMPLATES_FILE);
+    if templates.is_file() {
+        copied_bytes += copy_atomic(&templates, &dest.join(TEMPLATES_FILE))?;
+    } else {
+        let _ = fs::remove_file(dest.join(TEMPLATES_FILE));
+    }
+
     let today = &humantime_utc(SystemTime::now())[..10];
     let day = dest.join(HISTORY_DIR).join(today);
 
@@ -527,6 +554,7 @@ pub fn backup_full(data_dir: &Path, dest_root: &Path) -> Result<FullBackupOutcom
             replaced_files += u32::from(s.replaced);
         }
     }
+    let recently_replaced = recently_replaced(&dest.join(REPLACED_DIR), SystemTime::now());
     if let Ok(rd) = fs::read_dir(&quarantine_dst) {
         for e in rd.flatten() {
             let n = e.file_name();
@@ -591,7 +619,7 @@ pub fn backup_full(data_dir: &Path, dest_root: &Path) -> Result<FullBackupOutcom
     prune_history(&dest.join(HISTORY_DIR));
 
     let _ = write_atomic(&dest.join(BACKUP_README), BACKUP_README_TEXT.as_bytes());
-    Ok(FullBackupOutcome { db, new_files, total_files, removed_files, replaced_files, quarantine_files, pending_files, copied_bytes })
+    Ok(FullBackupOutcome { db, new_files, total_files, removed_files, replaced_files, recently_replaced, quarantine_files, pending_files, copied_bytes })
 }
 
 /// File `.enc` (file normali, non cartelle) direttamente in `dir`: nome e percorso.
@@ -645,6 +673,28 @@ fn sync_enc(src: &Path, dst: &Path, replaced_dir: &Path) -> Result<EncSync, Stri
     }
     let bytes = copy_atomic(src, dst)?;
     Ok(EncSync { copied: true, replaced, bytes })
+}
+
+/// Documenti diversi (non copie: lo stesso può essere cambiato più volte) messi da parte in
+/// `sostituiti/<giorno>/`, quarantena compresa, negli ultimi `REPLACED_WARNING_DAYS` giorni.
+fn recently_replaced(replaced: &Path, now: SystemTime) -> u32 {
+    let since = now.checked_sub(Duration::from_secs(REPLACED_WARNING_DAYS * 86_400)).unwrap_or(SystemTime::UNIX_EPOCH);
+    let since = &humantime_utc(since)[..10];
+    let mut docs = std::collections::HashSet::new();
+    for day in fs::read_dir(replaced).into_iter().flatten().flatten() {
+        if !day.file_name().to_str().is_some_and(|n| is_day_name(n) && n >= since) {
+            continue;
+        }
+        for dir in [day.path(), day.path().join(QUARANTINE_DIR)] {
+            for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+                // `<id>.enc`, o `<id>.enc.2` se cambiato più volte lo stesso giorno
+                if let Some((id, _)) = e.file_name().to_str().and_then(|n| n.split_once(".enc")) {
+                    docs.insert(id.to_string());
+                }
+            }
+        }
+    }
+    docs.len() as u32
 }
 
 /// Tiene solo le ultime `HISTORY_KEEP` cartelle giornaliere (nomi `AAAA-MM-GG`).

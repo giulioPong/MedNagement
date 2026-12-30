@@ -990,9 +990,9 @@ pub async fn uninstall_app(app: AppHandle, core: Core<'_>, delete_data: bool, pa
 // ───────── licenze ─────────
 
 /// Errori dell'interfaccia (JavaScript) da registrare nei log. È l'unica eccezione alla regola
-/// "nei log solo campi fissi" (vedi `logging`): il testo arriva già ripulito dal frontend
-/// (`src/errorReporting.ts`: niente codici fiscali, email, telefoni, date, percorsi, testo tra
-/// virgolette; degli errori dei comandi solo il codice). Qui, in più, si limitano lunghezza,
+/// "nei log solo campi fissi" (vedi `logging`): dal frontend (`src/errorReporting.ts`)
+/// arrivano tipo e posizione, e il testo, ripulito, solo degli errori scritti dal motore
+/// JavaScript; degli errori dei comandi solo il codice. Qui, in più, si limitano lunghezza,
 /// caratteri di controllo e numero di righe per avvio, contro un frontend che va in ciclo.
 #[tauri::command]
 pub fn log_frontend_error(kind: String, message: String, stack: Option<String>) {
@@ -1179,6 +1179,15 @@ pub fn run() {
             // tenuto per tutta la vita dell'app: `--backup-db` sa che il DB è in uso
             app.manage(lock);
             app.manage(LogGuard(Mutex::new(log_guard)));
+            // prima di aprire: un ripristino interrotto da un blackout lascerebbe l'archivio da parte
+            match super::recover_interrupted_restore(&dir) {
+                Ok(true) => tracing::warn!("ripristino interrotto annullato: rimesso al suo posto l'archivio di prima"),
+                Ok(false) => {}
+                Err(e) => {
+                    tracing::error!(kind = ?e.kind(), "ripristino interrotto non annullato");
+                    return Err(e.into());
+                }
+            }
             let core = Arc::new(
                 AppCore::new(&dir.join(VAULT_DIR), &dir.join(DB_FILE), IDLE_TIMEOUT)?
                     .with_snapshot_dir(&dir.join(STAGING_DIR))
