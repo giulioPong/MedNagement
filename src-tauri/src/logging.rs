@@ -4,7 +4,9 @@
 //! fissi: nome del comando, codice d'errore (`ErrorCode`), durata, conteggi, motivi del
 //! blocco. Mai `CommandError::message`, mai il `Display` di `StorageError` o di `io::Error`
 //! (possono contenere un percorso, e un percorso può contenere un nome: `Rossi_Mario.zip`).
-//! Per gli errori di sistema si registra solo `io::ErrorKind`.
+//! Per gli errori di sistema si registra solo `io::ErrorKind`. Unica eccezione gli errori
+//! dell'interfaccia (`log_frontend_error`): tipo, posizione e, solo per quelli scritti dal motore
+//! JavaScript, il testo ripulito.
 //!
 //! La cartella `logs` sta fuori da `vault/`: non entra nel perimetro dell'archivio cifrato
 //! e si può mandare a chi fa assistenza così com'è.
@@ -53,9 +55,31 @@ pub fn init(data_dir: &Path) -> Option<WorkerGuard> {
         .with(file_layer.and_then(console).with_filter(filter))
         .try_init()
         .ok()?;
+    prune_crash_log(&dir.join(CRASH_FILE), unix_now());
     let _ = CRASH_PATH.set(dir.join(CRASH_FILE));
     install_panic_hook();
     Some(guard)
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Anche `crash.log` tiene solo gli ultimi 30 giorni: all'avvio si tolgono le righe più vecchie.
+/// Best effort: se non riesce, ci riprova l'avvio dopo.
+fn prune_crash_log(path: &Path, now: u64) {
+    let Ok(text) = std::fs::read_to_string(path) else { return };
+    let since = now.saturating_sub(MAX_FILES as u64 * 86_400);
+    let recent = |l: &&str| {
+        let secs = l.strip_prefix("unix=").and_then(|r| r.split(' ').next()).and_then(|n| n.parse::<u64>().ok());
+        secs.is_some_and(|s| s >= since)
+    };
+    let kept: String = text.lines().filter(recent).flat_map(|l| [l, "\n"]).collect();
+    if kept.is_empty() {
+        let _ = std::fs::remove_file(path);
+    } else if kept.len() != text.len() {
+        let _ = std::fs::write(path, kept);
+    }
 }
 
 /// Al panic si registra solo DOVE è successo (`file:riga` del nostro sorgente), mai il
@@ -69,10 +93,7 @@ fn install_panic_hook() {
         if let Some(path) = CRASH_PATH.get()
             && let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path)
         {
-            let secs = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs())
-                .unwrap_or(0);
+            let secs = unix_now();
             let _ = writeln!(f, "unix={secs} panic thread={thread} at {location}");
             let _ = f.sync_all();
         }
@@ -85,6 +106,18 @@ fn install_panic_hook() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn crash_log_tiene_trenta_giorni() {
+        let path = std::env::temp_dir().join(format!("dms-crash-{}.log", uuid::Uuid::new_v4()));
+        let (now, day) = (1_800_000_000u64, 86_400u64);
+        let line = |t: u64| format!("unix={t} panic thread=main at src/x.rs:1\n");
+        std::fs::write(&path, line(now - 31 * day) + "riga rovinata\n" + &line(now - 29 * day)).unwrap();
+        prune_crash_log(&path, now);
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), line(now - 29 * day));
+        prune_crash_log(&path, now + 2 * day);
+        assert!(!path.exists());
+    }
 
     #[test]
     fn crea_la_cartella_e_scrive_su_file() {

@@ -3,7 +3,7 @@ import { beforeEach, describe as group, expect, it, vi } from "vitest";
 const logFrontendError = vi.fn(() => Promise.resolve());
 vi.mock("./api/commands", () => ({ api: { logFrontendError } }));
 
-const { describe, reportError, resetErrorReportingForTests, scrub, scrubStack } = await import("./errorReporting");
+const { describe, NOT_LOGGED, reportError, resetErrorReportingForTests, scrub, scrubStack } = await import("./errorReporting");
 
 group("scrub", () => {
   it("toglie codice fiscale, email, telefono, date e percorsi", () => {
@@ -55,6 +55,14 @@ group("describe", () => {
     expect(r.message).not.toContain("Rossi");
   });
 
+  it("il testo di un errore non scritto dal motore non si registra: può contenere un nome", () => {
+    expect(describe("window", new Error("Scheda di Rossi Mario non trovata")).message).toBe(NOT_LOGGED);
+    expect(describe("promise", "Rossi Mario").message).toBe(NOT_LOGGED);
+    expect(describe("react", new Error("Minified React error #185; visit https://react.dev/errors/185?args[]=Rossi")).message).toBe(
+      "Minified React error #185",
+    );
+  });
+
   it("di oggetti qualsiasi non serializza nulla", () => {
     expect(describe("promise", { paziente: "Rossi" })).toEqual({ kind: "promise/object", message: "", stack: null });
   });
@@ -67,14 +75,15 @@ group("reportError", () => {
   });
 
   it("niente doppioni entro 5 secondi", () => {
-    reportError("window", new Error("uno"));
-    reportError("window", new Error("uno"));
-    reportError("window", new Error("due"));
+    const [one, two] = [new TypeError("uno"), new TypeError("due")];
+    reportError("window", one);
+    reportError("window", one);
+    reportError("window", two);
     expect(logFrontendError).toHaveBeenCalledTimes(2);
   });
 
   it("al più 10 errori per avvio", () => {
-    for (let i = 0; i < 30; i++) reportError("window", new Error(`errore ${String.fromCharCode(97 + i)}`));
+    for (let i = 0; i < 30; i++) reportError("window", new TypeError(`errore ${String.fromCharCode(97 + i)}`));
     expect(logFrontendError).toHaveBeenCalledTimes(10);
   });
 

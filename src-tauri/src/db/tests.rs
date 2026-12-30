@@ -2162,3 +2162,12 @@ fn aggiornamento_a_v14_con_via_di_ritorno() {
     assert_eq!((version(&path), version(&copy)), (MIGRATIONS.len(), 13));
     std::fs::remove_dir_all(dir).ok();
 }
+
+#[test]
+fn import_riconosce_i_nomi_accentati_senza_distinguere_maiuscole() {
+    let d = db();
+    let id = patient(&d, "Nicolò", "D'Alò", "1980-05-12");
+    let find = |first: &str, last: &str| d.find_patient_for_import(first, last, "1980-05-12", None).unwrap();
+    assert!(matches!(find("NICOLÒ", "D'ALÒ"), PatientMatch::Active(x) if x == id));
+    assert!(matches!(find("Nicolo", "D'Alò"), PatientMatch::None), "l'accento conta");
+}

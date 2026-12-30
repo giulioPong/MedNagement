@@ -23,7 +23,9 @@ export function PrivacyPanel(props: {
   onOpenDocument: (d: DocumentInfo) => void;
 }) {
   const pr = props.patient.privacy;
-  const [dateOnly, setDateOnly] = useState<string | null | "">(null);
+  const [editingDate, setEditingDate] = useState(false);
+  /** ISO; `""` o `null` mentre la si scrive (vedi `DateField`): il modulo resta aperto. */
+  const [date, setDate] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   /** "Togli" chiede conferma: in un controllo GDPR la firma va dimostrata. */
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -35,7 +37,7 @@ export function PrivacyPanel(props: {
     setError(null);
     try {
       props.onChanged(await api.setPrivacy(props.patient.id, signedOn, documentId));
-      setDateOnly(null);
+      setEditingDate(false);
     } catch (e) {
       setError(errorMessage(e));
     } finally {
@@ -66,7 +68,7 @@ export function PrivacyPanel(props: {
         <p className="callout warning">Non registrata: stampa l'informativa, falla firmare e caricala qui.</p>
       )}
 
-      {!props.readOnly && dateOnly === null && (
+      {!props.readOnly && !editingDate && (
         <>
           <div className="row">
             <button type="button" className={pr.signedOn ? "button" : "button primary"} onClick={props.onUploadSigned} disabled={busy}>
@@ -77,7 +79,15 @@ export function PrivacyPanel(props: {
             </button>
           </div>
           <div className="row privacy-more">
-            <button type="button" className="button quiet small" onClick={() => setDateOnly(pr.signedOn ?? todayIso())} disabled={busy}>
+            <button
+              type="button"
+              className="button quiet small"
+              onClick={() => {
+                setDate(pr.signedOn ?? todayIso());
+                setEditingDate(true);
+              }}
+              disabled={busy}
+            >
               {pr.signedOn ? "Cambia la data" : "Registra solo la data"}
             </button>
             {pr.signedOn && (
@@ -88,19 +98,19 @@ export function PrivacyPanel(props: {
           </div>
         </>
       )}
-      {dateOnly !== null && (
+      {editingDate && (
         <div className="privacy-date">
-          <DateField id="privacy-date" label="Data della firma" value={dateOnly ?? ""} onChange={setDateOnly} />
+          <DateField id="privacy-date" label="Data della firma" value={date ?? ""} onChange={setDate} />
           <div className="row">
             <button
               type="button"
               className="button primary"
-              disabled={busy || !dateOnly}
-              onClick={() => dateOnly && save(dateOnly, pr.documentId)}
+              disabled={busy || !date}
+              onClick={() => date && save(date, pr.documentId)}
             >
               Salva
             </button>
-            <button type="button" className="button quiet" onClick={() => setDateOnly(null)} disabled={busy}>
+            <button type="button" className="button quiet" onClick={() => setEditingDate(false)} disabled={busy}>
               Annulla
             </button>
           </div>

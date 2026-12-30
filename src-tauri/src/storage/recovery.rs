@@ -48,15 +48,34 @@ impl Storage {
     /// nuova password e restituisce le chiavi. Funziona anche se `vault.meta` manca o è
     /// danneggiato. La vecchia password smette di funzionare (anche il suo eventuale `.bak`
     /// viene eliminato); la chiave di recupero resta valida finché non se ne genera una nuova.
+    /// `check` riceve le chiavi PRIMA che cambi qualcosa: se fallisce (il database non si apre)
+    /// la vecchia password resta valida.
+    pub fn recover_checked<T, E: From<StorageError>>(
+        &self, key: &RecoveryKey, new_password: &str, params: KdfParams, check: impl FnOnce(&Keys) -> std::result::Result<T, E>,
+    ) -> std::result::Result<(Keys, T), E> {
+        let (meta, keys) = self.open_recovery(key, new_password, params)?;
+        let checked = check(&keys)?;
+        self.replace_meta(&meta, new_password)?;
+        Ok((keys, checked))
+    }
+
+    #[cfg(test)]
     pub fn recover(&self, key: &RecoveryKey, new_password: &str, params: KdfParams) -> Result<Keys> {
+        self.recover_checked(key, new_password, params, |_| Ok::<_, StorageError>(())).map(|(keys, ())| keys)
+    }
+
+    fn open_recovery(&self, key: &RecoveryKey, new_password: &str, params: KdfParams) -> Result<(Vec<u8>, Keys)> {
         let recovery = match fs::read(self.recovery_path()) {
             Ok(b) => b,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(StorageError::RecoveryMissing),
             Err(e) => return Err(e.into()),
         };
-        let (meta, keys) = crypto::recover_vault_with_params(&recovery, key, new_password, params)?;
+        Ok(crypto::recover_vault_with_params(&recovery, key, new_password, params)?)
+    }
+
+    fn replace_meta(&self, meta: &[u8], new_password: &str) -> Result<()> {
         let previous = fs::read(self.meta_path()).ok();
-        write_new_synced(&self.meta_tmp(), &meta)?;
+        write_new_synced(&self.meta_tmp(), meta)?;
         fs::rename(self.meta_tmp(), self.meta_path())?;
         sync_dir(&self.root)?;
         if let Err(e) = crypto::unlock_vault(&fs::read(self.meta_path())?, new_password) {
@@ -69,6 +88,6 @@ impl Storage {
         }
         remove_if_exists(&self.meta_bak())?; // conterrebbe la vecchia password
         sync_dir(&self.root)?;
-        Ok(keys)
+        Ok(())
     }
 }

@@ -1195,6 +1195,23 @@ fn chiave_di_recupero_dalla_creazione_al_recupero() {
 }
 
 #[test]
+fn recupero_con_database_illeggibile_non_cambia_la_password() {
+    let (dir, c) = core();
+    let key = c.setup_vault(PW).unwrap().recovery_key.unwrap();
+    c.confirm_recovery_key().unwrap();
+    c.lock().unwrap();
+    let meta = fs::read(c.vault_dir.join("vault.meta")).unwrap();
+    let good = fs::read(&c.db_path).unwrap();
+    fs::write(&c.db_path, vec![7u8; good.len()]).unwrap();
+    assert!(c.recover_vault(&key, "nuova password lunga").is_err());
+    assert_eq!(fs::read(c.vault_dir.join("vault.meta")).unwrap(), meta);
+    // rimesso il database, vale ancora la password di prima
+    fs::write(&c.db_path, good).unwrap();
+    c.unlock(PW).unwrap();
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn rigenerare_la_chiave_invalida_la_precedente() {
     let (dir, c) = core();
     let old = c.setup_vault(PW).unwrap().recovery_key.unwrap();
@@ -2595,6 +2612,30 @@ fn audit_details(c: &AppCore, action: &str) -> Vec<String> {
 }
 
 #[test]
+fn scheda_mandata_al_telefono_nel_registro() {
+    let (_dir, c) = core();
+    let c = Arc::new(c.with_phone_ip(std::net::Ipv4Addr::LOCALHOST));
+    c.setup_vault(PW).unwrap();
+    let a = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let b = c.create_patient(&PatientFields::new("Anna", "Bianchi", "1975-01-02", None)).unwrap();
+    let mut phone = PhoneClient::pair(&c.phone_start(|_| {}, || {}).unwrap(), &a);
+    let from_phone = || audit_details(&c, "VIEW_PATIENT").iter().filter(|d| *d == "from_phone=1").count();
+    // nessuna scheda aperta: niente da registrare
+    assert!(phone.sealed("/paziente", b"").1.contains(r#""patient":null"#));
+    assert_eq!(from_phone(), 0);
+    // una riga per ogni cambio di scheda, non a ogni richiesta
+    c.phone_patient(Some(&a)).unwrap();
+    assert_eq!(from_phone(), 0, "il telefono non l'ha ancora ricevuta");
+    for _ in 0..3 {
+        assert!(phone.sealed("/paziente", b"").1.contains("1980-05-12"));
+    }
+    assert_eq!(from_phone(), 1);
+    c.phone_patient(Some(&b)).unwrap();
+    assert!(phone.sealed("/paziente", b"").1.contains("1975-01-02"));
+    assert_eq!(from_phone(), 2);
+}
+
+#[test]
 fn telefono_scrive_nota_dati_e_anamnesi() {
     let (_dir, c) = core();
     let c = Arc::new(c.with_phone_ip(std::net::Ipv4Addr::LOCALHOST));
@@ -3031,7 +3072,7 @@ fn audit_ogni_comando_rifiuta_l_archivio_bloccato() {
     chk!("preview_import", c.preview_import(&out));
     chk!("import_directory", c.import_directory(&out, |_, _| {}));
     chk!("maintenance", c.maintenance());
-    chk!("purge_trash", c.purge_trash(Some(PW), &[doc.clone()], &[]));
+    chk!("purge_trash", c.purge_trash(Some(PW), std::slice::from_ref(&doc), &[]));
     chk!("set_preferences", c.set_preferences(prefs.clone()));
     chk!("backup_status", c.backup_status());
     chk!("audit_status", c.audit_status());
@@ -3196,11 +3237,11 @@ fn audit_cestino_doppie_operazioni_e_definitivo() {
     c.set_privacy(&a, Some("2020-01-01"), Some(&doc)).unwrap();
     assert_eq!(code(c.set_privacy(&b, Some("2020-01-01"), Some(&doc))), ErrorCode::InvalidInput, "documento di un altro");
     c.delete_document(&doc).unwrap();
-    c.purge_trash(None, &[doc.clone()], &[]).unwrap();
+    c.purge_trash(None, std::slice::from_ref(&doc), &[]).unwrap();
     assert_eq!(c.get_patient(&a).unwrap().privacy.document_id, None);
     assert_eq!(code(c.restore_document(&doc)), ErrorCode::NotFound, "dopo l'eliminazione definitiva");
     assert_eq!(code(c.open_document(&doc)), ErrorCode::NotFound);
-    let again = c.purge_trash(None, &[doc.clone()], &[]);
+    let again = c.purge_trash(None, std::slice::from_ref(&doc), &[]);
     eprintln!("eliminazione definitiva ripetuta: {again:?}");
 }
 
@@ -3578,8 +3619,8 @@ fn audit_p3_password_ricontrollata_in_rust() {
     c.delete_patient(&pid).unwrap();
     let out = outdir(&dir);
     let wrong = "non è la password";
-    assert_eq!(code(c.purge_trash(Some(wrong), &[], &[pid.clone()])), ErrorCode::WrongPassword);
-    assert_eq!(code(c.purge_trash(None, &[], &[pid.clone()])), ErrorCode::WrongPassword, "senza password, con l'impostazione di serie");
+    assert_eq!(code(c.purge_trash(Some(wrong), &[], std::slice::from_ref(&pid))), ErrorCode::WrongPassword);
+    assert_eq!(code(c.purge_trash(None, &[], std::slice::from_ref(&pid))), ErrorCode::WrongPassword, "senza password, con l'impostazione di serie");
     assert_eq!(code(c.set_trash_settings(wrong, Some(30), false)), ErrorCode::WrongPassword);
     assert_eq!(code(c.export_archive_zip(wrong, &out.join("a.zip"))), ErrorCode::WrongPassword);
     c.set_trash_settings(PW, None, true).unwrap(); // password giusta: azzera il contatore comune

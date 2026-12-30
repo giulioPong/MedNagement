@@ -53,7 +53,8 @@ export function PurgeDialog(props: {
         <div className="dialog-body">
           {props.children}
           <p className="callout warning">
-            Non si può annullare: i file vengono cancellati dall'archivio e non si recuperano. La documentazione clinica va
+            Non si può annullare: i file vengono cancellati dall'archivio e non si recuperano. Le copie già fatte (backup, archivi messi da
+            parte da un ripristino o da un aggiornamento) non cambiano. La documentazione clinica va
             conservata per almeno 10 anni: elimina solo ciò che è stato caricato per errore o è un doppione.
           </p>
           <label className="confirm-check">

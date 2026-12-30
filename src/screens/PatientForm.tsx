@@ -57,8 +57,12 @@ export function PatientForm(props: {
   // contiene l'ultimo codice calcolato; uno scritto a mano diverso non si tocca.
   const computed = useMemo(() => computedFiscalCode(v), [v]);
   const lastAuto = useRef<string | null>(computedFiscalCode(v) === (props.patient?.fiscalCode ?? null) ? computedFiscalCode(v) : null);
+  // scheda salvata senza codice: può essere stato tolto apposta, quindi non si rimette da solo
+  // (resta "Usa quello calcolato") finché non cambiano i dati da cui si calcola
+  const leftEmpty = useRef(props.patient && !props.patient.fiscalCode ? computed : null);
   useEffect(() => {
-    if (!computed) return;
+    if (!computed || computed === leftEmpty.current) return;
+    leftEmpty.current = null;
     const current = v.fiscalCode.trim();
     if (current === "" || current === lastAuto.current) {
       lastAuto.current = computed;
