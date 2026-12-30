@@ -179,7 +179,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [pushNotice]);
 
   const afterUnlock = useCallback(
-    (info: UnlockInfo) => {
+    (info: UnlockInfo, recovery = hasRecovery) => {
       setAudit(info);
       setSessionKey((k) => k + 1);
       isUnlocked.current = true;
@@ -192,11 +192,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         pushNotice(
           "warning",
           "La chiave di recupero mostrata prima del blocco non era stata confermata e non vale: se l'hai stampata, butta il foglio. " +
-            (hasRecovery
+            (recovery
               ? "Vale ancora quella di prima; per cambiarla generane un'altra in Impostazioni."
               : "L'archivio non ha una chiave di recupero: creala in Impostazioni, così potrai rientrare anche se dimentichi la password."),
         );
-      else if (!info.recoveryKey && !hasRecovery)
+      else if (!info.recoveryKey && !recovery)
         pushNotice("warning", "Questo archivio non ha una chiave di recupero: creala in Impostazioni, così potrai rientrare anche se dimentichi la password.");
       keyDropped.current = false;
     },
@@ -218,9 +218,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   );
   const unlock = useCallback(
     async (password: string) => {
-      afterUnlock(await api.unlock(password));
+      // l'archivio può essere cambiato dopo l'avvio (ripristino da una copia): si rilegge se ha
+      // una chiave di recupero, anche per "Password dimenticata?" se la password è sbagliata
+      const recovery = await api.status().then((s) => s.hasRecovery, () => hasRecovery);
+      setHasRecovery(recovery);
+      afterUnlock(await api.unlock(password), recovery);
     },
-    [afterUnlock],
+    [afterUnlock, hasRecovery],
   );
   const recover = useCallback(
     async (recoveryKey: string, newPassword: string) => {

@@ -14,6 +14,10 @@ documents: number,
  */
 missingFiles: number, 
 /**
+ * Documenti il cui file nella copia non si decifra o non è quello registrato.
+ */
+corruptedFiles: number, 
+/**
  * Il registro degli accessi della copia è integro.
  */
 auditOk: boolean, 

@@ -240,6 +240,7 @@ impl Storage {
             return Err(StorageError::Cancelled);
         }
         let dest = self.enc_path(&id);
+        remove_placeholder(&dest)?; // di un tentativo interrotto da un blackout
         rename_no_clobber(&path, &dest)?;
         sync_dir(&self.root)?;
         sync_dir(&self.quarantine_dir())?;

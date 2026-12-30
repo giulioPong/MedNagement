@@ -590,6 +590,26 @@ fn purge_con_errore_del_database_rimette_il_file_al_suo_posto() {
     fs::remove_dir_all(dir).ok();
 }
 
+/// `rename_no_clobber` crea un segnaposto vuoto e poi ci sposta sopra il file: un blackout nel mezzo.
+#[test]
+fn purge_interrotto_sul_segnaposto_vuoto() {
+    let (dir, st, db, keys) = setup();
+    let pid = db.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    // mentre usciva: l'originale è al suo posto, in purging/ c'è un file vuoto
+    let leaving = up(&st, &db, &keys, &pid, "esce.jpg", "Altro", &data(500));
+    fs::write(st.purging_dir().join(format!("{leaving}.enc")), b"").unwrap();
+    // mentre rientrava: l'originale è in purging/, al suo posto c'è un file vuoto
+    let back = up(&st, &db, &keys, &pid, "rientra.jpg", "Altro", &data(700));
+    fs::rename(st.enc_path(&back), st.purging_dir().join(format!("{back}.enc"))).unwrap();
+    fs::write(st.enc_path(&back), b"").unwrap();
+
+    st.purge_checked(&db, &PurgeScope::default(), &|| true).unwrap();
+    assert!(files_in(&st.purging_dir()).is_empty());
+    assert_eq!(st.open_document(&db, &keys, &leaving, 1 << 20).unwrap().1.len(), 500);
+    assert_eq!(st.open_document(&db, &keys, &back, 1 << 20).unwrap().1.len(), 700);
+    fs::remove_dir_all(dir).ok();
+}
+
 #[test]
 fn purge_interrotto_si_recupera_alla_volta_successiva() {
     let (dir, st, db, keys) = setup();

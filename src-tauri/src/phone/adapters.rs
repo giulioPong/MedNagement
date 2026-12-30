@@ -1,5 +1,6 @@
-//! Indirizzo del PC quando manca un'uscita predefinita: rete dello studio isolata, con indirizzi
-//! messi a mano e nessun router verso l'esterno. Si cercano le schede di rete attive (Wi-Fi o
+//! Indirizzo del PC sulla rete dello studio. Di solito è quello della rotta predefinita, a meno
+//! che non sia una VPN. Se manca (rete isolata, con indirizzi messi a mano e nessun router verso
+//! l'esterno) o è di una VPN, si cercano le schede di rete attive (Wi-Fi o
 //! cavo) con un indirizzo privato, lasciando stare quelle virtuali (Hyper-V/WSL, VirtualBox,
 //! VMware) che hanno anch'esse indirizzi privati ma non sono raggiungibili dal telefono.
 
@@ -15,30 +16,45 @@ pub(super) struct Adapter {
     pub description: String,
 }
 
+/// VPN riconosciute dal nome del driver: alcune si presentano come schede Ethernet. Le altre
+/// (tunnel, PPP) si riconoscono dal tipo.
+const VPN_WORDS: [&str; 16] = [
+    "vpn", "tap-", "tunnel", "wireguard", "wintun", "anyconnect", "cisco secure client", "fortinet", "forticlient", "pangp",
+    "globalprotect", "juniper", "pulse secure", "check point", "tailscale", "zerotier",
+];
+
+fn is_vpn(a: &Adapter) -> bool {
+    let d = a.description.to_lowercase();
+    !a.physical || VPN_WORDS.iter().any(|w| d.contains(w))
+}
+
+/// `default`: indirizzo della rotta predefinita. Vale se la sua scheda non è una VPN (può essere
+/// quella virtuale di Hyper-V, quando il PC esce da lì); altrimenti si sceglie tra le schede
+/// fisiche. Con l'elenco non leggibile resta l'unica indicazione.
+pub(super) fn choose(default: Option<Ipv4Addr>, adapters: Option<&[Adapter]>) -> Option<Ipv4Addr> {
+    let Some(adapters) = adapters else { return default };
+    default.filter(|ip| !adapters.iter().any(|a| a.ip == *ip && is_vpn(a))).or_else(|| pick(adapters))
+}
+
 /// Prima scheda fisica, non virtuale, con indirizzo privato (nell'ordine di Windows).
 pub(super) fn pick(adapters: &[Adapter]) -> Option<Ipv4Addr> {
     adapters
         .iter()
         .find(|a| {
             let d = a.description.to_lowercase();
-            a.physical && a.ip.is_private() && !["virtual", "hyper-v", "vmware", "vpn", "tap-"].iter().any(|w| d.contains(w))
+            !is_vpn(a) && a.ip.is_private() && !["virtual", "hyper-v", "vmware"].iter().any(|w| d.contains(w))
         })
         .map(|a| a.ip)
 }
 
-#[cfg(windows)]
-pub(super) fn private_ipv4() -> Option<Ipv4Addr> {
-    pick(&list().unwrap_or_default())
-}
-
 #[cfg(not(windows))]
-pub(super) fn private_ipv4() -> Option<Ipv4Addr> {
+pub(super) fn list() -> Option<Vec<Adapter>> {
     None
 }
 
 /// Schede attive con i loro indirizzi IPv4, da `GetAdaptersAddresses`.
 #[cfg(windows)]
-fn list() -> Option<Vec<Adapter>> {
+pub(super) fn list() -> Option<Vec<Adapter>> {
     use windows_sys::Win32::Foundation::{ERROR_BUFFER_OVERFLOW, NO_ERROR};
     use windows_sys::Win32::NetworkManagement::IpHelper::{
         GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST, GetAdaptersAddresses, IF_TYPE_ETHERNET_CSMACD,
@@ -136,6 +152,28 @@ mod tests {
         assert_eq!(pick(&list), Some(Ipv4Addr::new(192, 168, 10, 20)));
         assert_eq!(pick(&list[..4]), None);
         assert_eq!(pick(&[a([8, 8, 8, 8], true, "Ethernet")]), None);
+    }
+
+    #[test]
+    fn la_rotta_predefinita_di_una_vpn_non_vale() {
+        let ip = |n| Ipv4Addr::new(10, 8, 0, n);
+        let wifi = a([192, 168, 1, 5], true, "Intel(R) Wi-Fi 6 AX201 160MHz");
+        let lan = Some(wifi.ip);
+        // VPN riconosciuta dal tipo o dal nome: si usa la scheda dello studio, se c'è
+        for vpn in [
+            a([10, 8, 0, 2], false, "WireGuard Tunnel"),
+            a([10, 8, 0, 2], true, "TAP-Windows Adapter V9"),
+            a([10, 8, 0, 2], true, "Fortinet Virtual Ethernet Adapter (NDIS 6.30)"),
+        ] {
+            assert_eq!(choose(Some(ip(2)), Some(&[vpn.clone(), wifi.clone()])), lan);
+            assert_eq!(choose(Some(ip(2)), Some(&[vpn])), None);
+        }
+        // rotta predefinita sulla scheda dello studio, anche attraverso lo switch di Hyper-V
+        assert_eq!(choose(lan, Some(std::slice::from_ref(&wifi))), lan);
+        assert_eq!(choose(Some(ip(3)), Some(&[a([10, 8, 0, 3], true, "Hyper-V Virtual Ethernet Adapter")])), Some(ip(3)));
+        // nessuna rotta predefinita; elenco non leggibile
+        assert_eq!(choose(None, Some(std::slice::from_ref(&wifi))), lan);
+        assert_eq!(choose(Some(ip(2)), None), Some(ip(2)));
     }
 
     /// Sul PC che esegue i test: l'elenco si legge e non va in errore.

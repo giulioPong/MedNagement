@@ -1,4 +1,4 @@
-// "Togli" sull'informativa privacy chiede conferma. Con l'API simulata.
+// Informativa privacy: "Togli" chiede conferma, la data si scrive a mano. Con l'API simulata.
 
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -32,4 +32,22 @@ it("Togli chiede conferma, e Annulla non cambia nulla", async () => {
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(set).toHaveBeenCalledWith(p.id, null, null);
   expect(onChanged).toHaveBeenCalledOnce();
+});
+
+it("la data si scrive a mano: il modulo resta aperto mentre è incompleta", async () => {
+  const user = userEvent.setup();
+  const p = { ...patient, privacy: { signedOn: null, documentId: null } };
+  const set = vi.spyOn(api, "setPrivacy");
+  set.mockClear();
+  render(<PrivacyPanel patient={p} docs={[]} readOnly={false} onChanged={() => {}} onPrint={() => {}} onUploadSigned={() => {}} onOpenDocument={() => {}} />);
+  await user.click(screen.getByRole("button", { name: "Registra solo la data" }));
+  const field = screen.getByLabelText("Data della firma");
+  await user.clear(field);
+  await user.type(field, "0203");
+  const save = screen.getByRole("button", { name: "Salva" }) as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
+  await user.type(field, "2026");
+  await user.click(save);
+  await waitFor(() => expect(screen.queryByLabelText("Data della firma")).toBeNull());
+  expect(set).toHaveBeenCalledWith(p.id, "2026-03-02", null);
 });

@@ -6,7 +6,8 @@ use serde::Deserialize;
 
 /// Testi dei moduli in `modelli.json` nella cartella dei dati: non contengono dati dei
 /// pazienti (quelli si inseriscono al momento della stampa). Assente = modelli di serie.
-pub const TEMPLATES_FILE: &str = "modelli.json";
+/// Entra nel backup, nello ZIP dell'archivio e nel ripristino.
+pub use crate::backup::TEMPLATES_FILE;
 const MAX_TEMPLATE_CHARS: usize = 20_000;
 
 #[derive(ts_rs::TS, Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,6 +59,17 @@ fn clean_template(t: Option<String>) -> Res<Option<String>> {
         }
         None => Ok(None),
     }
+}
+
+/// Testi dei moduli arrivati con una copia: leggibili e non più lunghi di quelli che si salvano.
+pub(super) fn valid_templates(path: &Path) -> bool {
+    let read = || -> Option<PrintTemplates> {
+        if fs::metadata(path).ok()?.len() > 1024 * 1024 {
+            return None;
+        }
+        serde_json::from_slice(&fs::read(path).ok()?).ok()
+    };
+    read().is_some_and(|t| clean_template(t.consent).is_ok() && clean_template(t.privacy).is_ok())
 }
 
 impl AppCore {

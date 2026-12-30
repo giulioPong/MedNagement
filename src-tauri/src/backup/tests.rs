@@ -458,6 +458,80 @@ fn ripristino_da_backup_e_da_zip() {
     }
 }
 
+/// Blackout durante il ripristino: a ogni passo l'avvio rimette tutto com'era, o lascia la copia
+/// se era già tutta al suo posto.
+#[test]
+fn ripristino_interrotto_a_ogni_passo() {
+    use crate::commands::recover_interrupted_restore;
+    const WORK: &str = "ripristino-in-corso";
+    let put = |p: PathBuf, s: &str| {
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, s).unwrap();
+    };
+    let names = [DB_FILE, VAULT_DIR, TEMPLATES_FILE];
+    for steps in 0..=6 {
+        let data = tmpdir();
+        let (work, aside) = (data.join(WORK), data.join("archivio-sostituito-x"));
+        for (root, who) in [(&data, "prima"), (&work, "copia")] {
+            put(root.join(DB_FILE), who);
+            put(root.join(VAULT_DIR).join("vault.meta"), who);
+            put(root.join(TEMPLATES_FILE), who);
+        }
+        let journal = data.join("ripristino-in-corso.json");
+        fs::write(&journal, format!(r#"{{"aside":"archivio-sostituito-x","install":["{DB_FILE}","{VAULT_DIR}","{TEMPLATES_FILE}"]}}"#)).unwrap();
+        fs::create_dir_all(&aside).unwrap();
+        for (i, n) in names.iter().chain(&names).take(steps).enumerate() {
+            let (from, to) = if i < 3 { (&data, &aside) } else { (&work, &data) };
+            fs::rename(from.join(n), to.join(n)).unwrap();
+        }
+        assert_eq!(recover_interrupted_restore(&data).unwrap(), steps < 6, "passo {steps}");
+        let expected = if steps < 6 { "prima" } else { "copia" };
+        for p in [data.join(DB_FILE), data.join(VAULT_DIR).join("vault.meta"), data.join(TEMPLATES_FILE)] {
+            assert_eq!(fs::read_to_string(p).unwrap(), expected, "passo {steps}");
+        }
+        assert!(!journal.exists() && !work.exists());
+        assert_eq!(aside.exists(), steps == 6, "quello di prima resta da parte solo a ripristino finito");
+        assert!(!recover_interrupted_restore(&data).unwrap());
+        fs::remove_dir_all(data).ok();
+    }
+}
+
+#[test]
+fn modelli_di_stampa_nel_backup_nello_zip_e_nel_ripristino() {
+    let data = tmpdir();
+    archive_with_document(&data, b"documento");
+    let mine = r#"{"consent":"Il mio consenso","privacy":null}"#;
+    fs::write(data.join(TEMPLATES_FILE), mine).unwrap();
+    let disk = tmpdir();
+    backup_full(&data, &disk).unwrap();
+    let copy = disk.join(BACKUP_FOLDER).join(TEMPLATES_FILE);
+    assert_eq!(fs::read_to_string(&copy).unwrap(), mine);
+
+    let c = app_core(&data);
+    c.unlock(PW).unwrap();
+    let zip = disk.join("archivio.zip");
+    c.export_archive_zip(PW, &zip).unwrap();
+    c.lock().unwrap();
+
+    let fresh = tmpdir();
+    for source in [&disk, &zip] {
+        fs::write(fresh.join(TEMPLATES_FILE), "{}").unwrap();
+        app_core(&fresh).restore_backup(source, PW).unwrap();
+        assert_eq!(fs::read_to_string(fresh.join(TEMPLATES_FILE)).unwrap(), mine);
+    }
+    // copia con modelli illeggibili: restano quelli del computer
+    fs::write(&copy, "rovinato").unwrap();
+    app_core(&fresh).restore_backup(&disk, PW).unwrap();
+    assert_eq!(fs::read_to_string(fresh.join(TEMPLATES_FILE)).unwrap(), mine);
+    // tornati ai modelli di serie: la copia non tiene quelli vecchi
+    fs::remove_file(data.join(TEMPLATES_FILE)).unwrap();
+    backup_full(&data, &disk).unwrap();
+    assert!(!copy.exists());
+    for d in [data, disk, fresh] {
+        fs::remove_dir_all(d).ok();
+    }
+}
+
 fn code_of<T: std::fmt::Debug>(r: Result<T, crate::commands::CommandError>) -> crate::commands::ErrorCode {
     r.unwrap_err().code
 }
@@ -626,8 +700,13 @@ fn un_documento_alterato_non_cancella_la_copia_buona_del_backup() {
         fs::create_dir_all(b.join(HISTORY_DIR).join(format!("2020-01-0{d}"))).unwrap();
     }
     let o = backup_full(&data, &disk).unwrap();
-    assert!(!o.needs_attention() && o.replaced_files == 0, "nessun nuovo cambio");
+    assert_eq!((o.replaced_files, o.recently_replaced), (0, 1), "nessun nuovo cambio, ma un documento da controllare");
+    assert!(o.needs_attention() && o.summary(1).starts_with("ATTENZIONE: negli ultimi 30 giorni 1 documenti"), "{}", o.summary(1));
     assert!(kept.is_file());
+    // l'avviso scade dopo 30 giorni, la copia messa da parte no
+    let in_days = |n: u64| SystemTime::now() + Duration::from_secs(n * 86_400);
+    assert_eq!(recently_replaced(&b.join(REPLACED_DIR), in_days(29)), 1);
+    assert_eq!(recently_replaced(&b.join(REPLACED_DIR), in_days(32)), 0);
 
     // a riga di comando: backup fatto (codice OK), esito con l'avviso
     fs::write(&src, b"terzo contenuto").unwrap();
@@ -727,4 +806,33 @@ fn con_l_app_aperta_un_documento_eliminato_lascia_il_backup_un_giro_dopo() {
     drop(_app);
     fs::remove_dir_all(data).ok();
     fs::remove_dir_all(disk).ok();
+}
+
+#[test]
+fn la_verifica_trova_i_documenti_danneggiati_nella_copia() {
+    let data = tmpdir();
+    archive_with_document(&data, b"radiografia di prova, contenuto noto");
+    let disk = tmpdir();
+    let fresh = tmpdir();
+    backup_full(&data, &disk).unwrap();
+    let c = app_core(&fresh);
+    let r = c.verify_backup(&disk, PW).unwrap();
+    assert_eq!((r.documents, r.missing_files, r.corrupted_files), (1, 0, 0));
+
+    // stessa lunghezza, un byte diverso: il file c'è ma non si apre
+    let (_, enc) = only_enc(&disk.join(BACKUP_FOLDER).join(VAULT_DIR));
+    let mut bytes = fs::read(&enc).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0xff;
+    fs::write(&enc, bytes).unwrap();
+    let r = c.verify_backup(&disk, PW).unwrap();
+    assert_eq!((r.documents, r.missing_files, r.corrupted_files), (1, 0, 1));
+
+    // senza il file è un documento mancante, non danneggiato
+    fs::remove_file(&enc).unwrap();
+    let r = c.verify_backup(&disk, PW).unwrap();
+    assert_eq!((r.missing_files, r.corrupted_files), (1, 0));
+    for d in [data, disk, fresh] {
+        fs::remove_dir_all(d).ok();
+    }
 }

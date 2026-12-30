@@ -1,7 +1,7 @@
 // Giornata di oggi nell'API simulata: Esposito 09:00 (completato), Rossini 10:00 per un'ora,
 // "Mario" 11:30 (annullato), Romano 15:30 per 45 minuti.
 
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { addDays } from "../agenda";
@@ -13,6 +13,20 @@ beforeAll(async () => {
   await api.unlock("prova prova 123"); // password dell'archivio simulato
 });
 afterEach(() => vi.useRealTimers());
+
+it("aperta a mezzanotte: passa agli impegni del giorno nuovo", async () => {
+  const d = new Date();
+  const list = vi.spyOn(api, "listAppointments");
+  vi.useFakeTimers({ now: new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 30), shouldAdvanceTime: true });
+  const [today, tomorrow] = [todayIso(), addDays(todayIso(), 1)];
+  render(<TodayCard onAgenda={() => {}} />);
+  await screen.findByRole("region", { name: "La giornata" });
+  expect(list.mock.calls.map((c) => c[0])).toEqual([today, tomorrow]);
+  list.mockClear();
+  await act(() => vi.advanceTimersByTimeAsync(61_000));
+  expect(list.mock.calls.map((c) => c[0])).toEqual([tomorrow, addDays(tomorrow, 1)]);
+  list.mockRestore();
+});
 
 async function at(hour: number, minute = 0) {
   const d = new Date();

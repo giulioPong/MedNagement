@@ -6,7 +6,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { api } from "../api/commands";
-import { RestoreDialog } from "./RestoreDialog";
+import { RestoreDialog, RestoreSummary } from "./RestoreDialog";
 
 vi.mock("../api/dialogs", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/dialogs")>()),
@@ -77,4 +77,10 @@ describe("RestoreDialog", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(restore).not.toHaveBeenCalled();
   });
+});
+
+it("una copia con documenti danneggiati non risulta a posto", () => {
+  render(<RestoreSummary r={{ patients: 1, documents: 3, missingFiles: 0, corruptedFiles: 2, auditOk: true, setAside: null }} />);
+  expect(screen.getByText("La copia si apre, ma non è integra.")).toBeTruthy();
+  expect(screen.getByText(/2 documenti della copia sono danneggiati/)).toBeTruthy();
 });

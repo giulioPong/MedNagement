@@ -1195,6 +1195,23 @@ fn chiave_di_recupero_dalla_creazione_al_recupero() {
 }
 
 #[test]
+fn recupero_con_database_illeggibile_non_cambia_la_password() {
+    let (dir, c) = core();
+    let key = c.setup_vault(PW).unwrap().recovery_key.unwrap();
+    c.confirm_recovery_key().unwrap();
+    c.lock().unwrap();
+    let meta = fs::read(c.vault_dir.join("vault.meta")).unwrap();
+    let good = fs::read(&c.db_path).unwrap();
+    fs::write(&c.db_path, vec![7u8; good.len()]).unwrap();
+    assert!(c.recover_vault(&key, "nuova password lunga").is_err());
+    assert_eq!(fs::read(c.vault_dir.join("vault.meta")).unwrap(), meta);
+    // rimesso il database, vale ancora la password di prima
+    fs::write(&c.db_path, good).unwrap();
+    c.unlock(PW).unwrap();
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn rigenerare_la_chiave_invalida_la_precedente() {
     let (dir, c) = core();
     let old = c.setup_vault(PW).unwrap().recovery_key.unwrap();
@@ -2592,6 +2609,30 @@ fn audit_details(c: &AppCore, action: &str) -> Vec<String> {
         Ok(st.query_map([action], |r| r.get(0)).unwrap().map(Result::unwrap).collect())
     })
     .unwrap()
+}
+
+#[test]
+fn scheda_mandata_al_telefono_nel_registro() {
+    let (_dir, c) = core();
+    let c = Arc::new(c.with_phone_ip(std::net::Ipv4Addr::LOCALHOST));
+    c.setup_vault(PW).unwrap();
+    let a = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let b = c.create_patient(&PatientFields::new("Anna", "Bianchi", "1975-01-02", None)).unwrap();
+    let mut phone = PhoneClient::pair(&c.phone_start(|_| {}, || {}).unwrap(), &a);
+    let from_phone = || audit_details(&c, "VIEW_PATIENT").iter().filter(|d| *d == "from_phone=1").count();
+    // nessuna scheda aperta: niente da registrare
+    assert!(phone.sealed("/paziente", b"").1.contains(r#""patient":null"#));
+    assert_eq!(from_phone(), 0);
+    // una riga per ogni cambio di scheda, non a ogni richiesta
+    c.phone_patient(Some(&a)).unwrap();
+    assert_eq!(from_phone(), 0, "il telefono non l'ha ancora ricevuta");
+    for _ in 0..3 {
+        assert!(phone.sealed("/paziente", b"").1.contains("1980-05-12"));
+    }
+    assert_eq!(from_phone(), 1);
+    c.phone_patient(Some(&b)).unwrap();
+    assert!(phone.sealed("/paziente", b"").1.contains("1975-01-02"));
+    assert_eq!(from_phone(), 2);
 }
 
 #[test]
