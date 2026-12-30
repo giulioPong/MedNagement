@@ -25,12 +25,19 @@ struct Release {
     clinical: bool,
     /// odontogramma, denti, informativa, sesso e luogo di nascita (0.3)
     dental: bool,
+    /// genitore, tutore o amministratore di sostegno (0.4)
+    guardian: bool,
+    /// appuntamenti (0.9)
+    agenda: bool,
 }
 
 const RELEASES: &[Release] = &[
-    Release { tag: "v0.1.0", schema: 2, clinical: false, dental: false },
-    Release { tag: "v0.2.0", schema: 7, clinical: true, dental: false },
-    Release { tag: "v0.3.0", schema: 10, clinical: true, dental: true },
+    Release { tag: "v0.1.0", schema: 2, clinical: false, dental: false, guardian: false, agenda: false },
+    Release { tag: "v0.2.0", schema: 7, clinical: true, dental: false, guardian: false, agenda: false },
+    Release { tag: "v0.3.0", schema: 10, clinical: true, dental: true, guardian: false, agenda: false },
+    Release { tag: "v0.4.0", schema: 11, clinical: true, dental: true, guardian: true, agenda: false },
+    Release { tag: "v0.7.0", schema: 12, clinical: true, dental: true, guardian: true, agenda: false },
+    Release { tag: "v0.9.0", schema: 13, clinical: true, dental: true, guardian: true, agenda: true },
 ];
 
 fn fixture_dir(tag: &str) -> PathBuf {
@@ -92,7 +99,18 @@ fn check_release(r: &Release) {
     let p = d.get_patient(&rossi).unwrap();
     assert_eq!(p.birth_date, "1980-05-12");
     assert_eq!(p.fiscal_code.as_deref(), Some(CF));
-    assert_eq!(p.guardian, None, "{tag}: genitore o tutore (V11) vuoto");
+    let guardian = r.guardian.then(|| Guardian {
+        role: "amministratore".into(),
+        name: "Rossi Paola".into(),
+        fiscal_code: Some("RSSPLA55A41A271X".into()),
+        phone: Some("071 123456".into()),
+        email: Some("paola.rossi@example.com".into()),
+    });
+    assert_eq!(p.guardian, guardian, "{tag}: genitore o tutore (V11)");
+    // l'indice di ricerca (ricostruito dalla V12) trova la scheda attiva e non quella nel cestino
+    let found = d.search_patients("rossi", 10).unwrap();
+    assert_eq!(found.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), vec![rossi.as_str()], "{tag}: ricerca");
+    assert!(d.search_patients("bianchi", 10).unwrap().is_empty(), "{tag}: ricerca nel cestino");
     if r.clinical {
         assert_eq!(p.phone.as_deref(), Some("333 1234567"));
         assert_eq!(p.email.as_deref(), Some("mario.rossi@example.com"));
@@ -151,10 +169,26 @@ fn check_release(r: &Release) {
         assert_eq!(state(46), vec!["otturazione".to_string()]);
         assert_eq!(privacy.signed_on.as_deref(), Some("2026-01-10"));
         let signed = docs.iter().find(|x| Some(&x.id) == privacy.document_id.as_ref()).unwrap();
-        assert_eq!(decrypt(&dir, &keys, signed), "informativa firmata, 0.3");
+        assert_eq!(decrypt(&dir, &keys, signed), format!("informativa firmata, {}", &tag[1..4]));
     } else {
         assert!(chart.is_empty());
         assert_eq!((privacy.signed_on, privacy.document_id), (None, None));
+    }
+
+    // ── agenda ──
+    let day = d.list_appointments("2026-03-02").unwrap();
+    let day: Vec<_> = day
+        .iter()
+        .map(|a| (a.patient_id.as_deref(), a.name.as_str(), a.start_min, a.duration_min, a.reason.as_str(), a.status.as_str()))
+        .collect();
+    if r.agenda {
+        assert_eq!(day, vec![
+            (Some(rossi.as_str()), "Rossi Mario", 540, 45, "Otturazione", "completato"),
+            (Some(rossi.as_str()), "Rossi Mario", 900, 30, "Controllo", "annullato"),
+            (None, "Fornitore", 1410, 30, "", "fissato"),
+        ], "{tag}: appuntamenti");
+    } else {
+        assert!(day.is_empty());
     }
 
     // ── riassunto dell'elenco ──
@@ -214,6 +248,15 @@ fn aggiornamento_da_v0_2_0() { check_release(&RELEASES[1]); }
 
 #[test]
 fn aggiornamento_da_v0_3_0() { check_release(&RELEASES[2]); }
+
+#[test]
+fn aggiornamento_da_v0_4_0() { check_release(&RELEASES[3]); }
+
+#[test]
+fn aggiornamento_da_v0_7_0() { check_release(&RELEASES[4]); }
+
+#[test]
+fn aggiornamento_da_v0_9_0() { check_release(&RELEASES[5]); }
 
 /// Ogni release che ha cambiato lo schema ha il suo archivio di prova, e gli schemi crescono.
 #[test]
