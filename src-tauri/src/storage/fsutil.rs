@@ -3,8 +3,6 @@
 
 use super::*;
 
-/// `fsync` della cartella: solo su Unix. Su Windows con la sola std non è possibile
-/// (e `rename` è comunque atomico sullo stesso volume).
 /// Come `fs::remove_file`, ma un file già assente non è un errore.
 pub(super) fn remove_if_exists(path: &Path) -> io::Result<()> {
     match fs::remove_file(path) {
@@ -13,6 +11,8 @@ pub(super) fn remove_if_exists(path: &Path) -> io::Result<()> {
     }
 }
 
+/// `fsync` della cartella: solo su Unix. Su Windows con la sola std non è possibile
+/// (e `rename` è comunque atomico sullo stesso volume).
 pub(super) fn sync_dir(dir: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
@@ -67,6 +67,16 @@ pub(super) fn rename_no_clobber(src: &Path, dest: &Path) -> io::Result<()> {
             let _ = fs::remove_file(dest); // il segnaposto è nostro
             Err(e)
         }
+    }
+}
+
+/// Toglie `path` se è un `.enc` vuoto: il segnaposto di un `rename_no_clobber` interrotto (un
+/// documento cifrato ha sempre almeno l'intestazione). Da usare solo quando l'originale è altrove.
+pub(super) fn remove_placeholder(path: &Path) -> io::Result<()> {
+    match fs::metadata(path) {
+        Ok(m) if m.is_file() && m.len() == 0 => fs::remove_file(path),
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
     }
 }
 

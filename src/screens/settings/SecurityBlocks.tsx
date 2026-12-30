@@ -2,7 +2,7 @@ import { errorMessage } from "../../api/client";
 import { useEffect, useState } from "react";
 import { api } from "../../api/commands";
 import { IDLE_TIMEOUT_CHOICES, type FontScale, type Preferences, type Theme } from "../../api/types";
-import { applyAnimations, applyFontScale, applyTheme, applyTopbar, preferencesChanged } from "../../preferences";
+import { applyAnimations, applyFontScale, applyTheme, applyTopbar, updatePreferences } from "../../preferences";
 import { useUnsavedChanges } from "../../unsaved";
 import { ErrorCallout } from "../../components/ErrorCallout";
 
@@ -50,9 +50,8 @@ export function PreferencesBlock() {
     try {
       // solo quello che è cambiato qui: nome dello studio e orario si salvano in altri riquadri
       const changed = Object.entries(next).filter(([k, v]) => prev?.[k as keyof Preferences] !== v);
-      const savedPrefs = await api.setPreferences({ ...(await api.getPreferences()), ...Object.fromEntries(changed) });
+      const savedPrefs = await updatePreferences(Object.fromEntries(changed));
       setPrefs(savedPrefs);
-      preferencesChanged(savedPrefs);
       setSaved(what);
     } catch (e) {
       setPrefs(prev);
@@ -234,12 +233,9 @@ export function StudioBlock() {
     setError(null);
     setSaved(false);
     try {
-      // le altre preferenze si rileggono: potrebbero essere cambiate nell'altro riquadro
-      const latest = await api.getPreferences();
-      const p = await api.setPreferences({ ...latest, studioName: name });
+      const p = await updatePreferences({ studioName: name });
       setPrefs(p);
       setName(p.studioName);
-      preferencesChanged(p);
       setSaved(true);
     } catch (err) {
       setError(errorMessage(err));

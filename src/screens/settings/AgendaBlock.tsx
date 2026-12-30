@@ -4,7 +4,7 @@ import { api } from "../../api/commands";
 import type { OpeningHours } from "../../api/types";
 import { ErrorCallout } from "../../components/ErrorCallout";
 import { TimeField } from "../../components/TimeField";
-import { preferencesChanged } from "../../preferences";
+import { updatePreferences } from "../../preferences";
 import { useUnsavedChanges } from "../../unsaved";
 
 type Draft = { open: number | null; close: number | null; hasBreak: boolean; breakStart: number | null; breakEnd: number | null };
@@ -57,7 +57,7 @@ export function AgendaBlock() {
     setError(null);
     setOn(agenda);
     try {
-      preferencesChanged(await api.setPreferences({ ...(await api.getPreferences()), agenda }));
+      await updatePreferences({ agenda });
       setDraft(saved); // un orario scritto a metà non resta in sospeso con il modulo nascosto
       setDone(true);
     } catch (err) {
@@ -75,9 +75,7 @@ export function AgendaBlock() {
     setBusy(true);
     setError(null);
     try {
-      // le altre preferenze si rileggono: potrebbero essere cambiate in un altro riquadro
-      const p = await api.setPreferences({ ...(await api.getPreferences()), openingHours });
-      preferencesChanged(p);
+      await updatePreferences({ openingHours });
       setSaved(draft);
       setDone(true);
     } catch (err) {

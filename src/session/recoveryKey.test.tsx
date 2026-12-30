@@ -68,3 +68,15 @@ it("conferma: se non riesce il foglio resta e si riprova, se riesce si chiude", 
   await unlock(user);
   expect(screen.queryByText(DROPPED)).toBeNull();
 });
+
+it("dopo un ripristino si rilegge se l'archivio ha una chiave di recupero", async () => {
+  const user = userEvent.setup();
+  await api.lock();
+  // all'avvio c'è una chiave; poi l'archivio viene sostituito da una copia che non ce l'ha
+  render(<App />);
+  await screen.findByRole("button", { name: /Password dimenticata/ });
+  const status = vi.spyOn(api, "status").mockResolvedValue({ initialized: true, unlocked: false, hasRecovery: false });
+  await user.type(screen.getByLabelText("Password"), "sbagliata sbagliata{Enter}");
+  await waitFor(() => expect(screen.queryByRole("button", { name: /Password dimenticata/ })).toBeNull());
+  status.mockRestore();
+});

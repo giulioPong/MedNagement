@@ -67,7 +67,10 @@ della sua scheda; quelli senza scheda non hanno un identificativo a cui riferirs
 - Menu contestuale della WebView disattivato ("Salva immagine con nome" salverebbe in chiaro).
 - **Aggiornamenti firmati** con minisign: la chiave privata non sta nel repository, e un
   aggiornamento con firma non valida viene scartato.
-- **Log diagnostici** con soli nomi dei comandi, codici d'errore e durate.
+- **Log diagnostici** con nomi dei comandi, codici d'errore e durate. Degli errori dell'interfaccia
+  si registrano il tipo e la posizione nel programma; il testo solo se lo scrive il motore JavaScript,
+  dopo aver tolto codici fiscali, email, telefoni, date e percorsi. Conservati 30 giorni, compreso
+  `crash.log`.
 
 ### Dal telefono: foto, file, note, dati, anamnesi e appuntamenti
 
@@ -77,7 +80,9 @@ foto, inviare file, scrivere una nota di seduta, correggere nome, recapiti e ana
 paziente davanti e fissargli un appuntamento.
 
 - **Acceso solo mentre serve**: il server ascolta sull'indirizzo della rete dello studio (mai su
-  VPN o indirizzi pubblici), su una porta scelta dal sistema, e si spegne con
+  indirizzi pubblici; una VPN si riconosce dal tipo di scheda di rete o dal nome del driver e si evita,
+  ma una che si presenta come una normale scheda di rete può sfuggire: l'indirizzo in uso è scritto
+  sotto il QR), su una porta scelta dal sistema, e si spegne con
   "Disconnetti" (sul computer o sul telefono), al blocco dell'archivio, se nessuno si collega entro
   2 minuti e dopo 5 richieste non valide (anche quelle lasciate a metà da chi non ha la chiave). Chiudere il browser del telefono non lo spegne: il computer
   mostra "Telefono in pausa". Il limite di tempo è quello del blocco dell'archivio: con il blocco
@@ -93,18 +98,19 @@ paziente davanti e fissargli un appuntamento.
   sul telefono (ripulito con la stessa regola dei nomi nell'esportazione). Le foto devono essere
   JPEG (controllato dal contenuto); gli altri file entrano come sono, fino a 50 MB, come quelli
   importati dal computer: il programma li mostra o li esporta, non li apre mai con altri programmi.
-- **Cosa vede il telefono**: il nome del paziente della scheda aperta e, solo aprendo la sezione
-  "Scheda", nome, recapiti e anamnesi di quel paziente, per correggerli. Nella sezione
+- **Cosa vede il telefono**: nome, data di nascita e allergie del paziente della scheda aperta, sempre
+  in vista per non sbagliare persona e non dimenticare un'allergia; solo aprendo la sezione "Scheda",
+  anche recapiti e anamnesi di quel paziente, per correggerli. Nella sezione
   "Agenda", gli orari occupati del giorno scelto: solo inizio e fine, mai di chi sono né il motivo. Mai elenchi, documenti,
   diario, odontogramma o schede non aperte sul computer. Data di nascita, codice fiscale e tutore si cambiano solo dal
-  computer. Codice fiscale e tutore il telefono non li riceve; la data di nascita la vede, per distinguere
-  gli omonimi, ma non la può cambiare.
+  computer; codice fiscale e tutore il telefono non li riceve nemmeno.
 - **Cosa scrive il telefono**: una nota nel diario clinico (data, motivo, testo, richiamo), nome e
   recapiti, l'anamnesi, un appuntamento nuovo per quel paziente (non può spostare né eliminare quelli che
   ci sono). Con l'agenda disattivata nelle Impostazioni il computer rifiuta queste richieste. Con gli stessi controlli dei moduli del computer; le richieste con campi in
   più o tipi sconosciuti vengono rifiutate.
-- **Registro degli accessi**: ogni scrittura dal telefono e l'apertura della sezione "Scheda" sono
-  registrate come quelle fatte al computer, con in più `from_phone=1`.
+- **Registro degli accessi**: ogni scheda mandata al telefono (una riga a ogni cambio di scheda), ogni
+  scrittura dal telefono e l'apertura della sezione "Scheda" sono registrate come quelle fatte al
+  computer, con in più `from_phone=1`. Se la riga non si può scrivere, il telefono non riceve la scheda.
 - **Blocco dal telefono**: "Disconnetti e blocca l'archivio" sul telefono chiude il collegamento e
   blocca l'archivio sul computer (serve di nuovo la password). Richiede accesso e chiave come un
   invio; può solo chiudere, non aprire nulla.
@@ -135,8 +141,8 @@ paziente davanti e fissargli un appuntamento.
 **Limite dichiarato**: senza TLS (un certificato valido per un indirizzo di rete locale non si può
 avere senza installazioni sul telefono), chi si mette **attivamente** in mezzo sulla rete dello
 studio può alterare la pagina servita in HTTP e leggere la chiave. Con la chiave, finché il
-collegamento è aperto, legge quello che passa (foto e file inviati, recapiti e anamnesi delle
-schede aperte) e può scrivere come il telefono: note nel diario, nome, recapiti e anamnesi delle schede
+collegamento è aperto, legge quello che passa (foto e file inviati, nome, data di nascita,
+recapiti e anamnesi delle schede aperte) e può scrivere come il telefono: note nel diario, nome, recapiti e anamnesi delle schede
 aperte sul computer durante il collegamento, segnati nel registro con `from_phone=1`. La protezione vale contro chi
 ascolta, non contro chi controlla la rete. Per questo la rete del telefono dev'essere quella dello
 studio, non quella data ai pazienti.
@@ -151,7 +157,7 @@ studio, non quella data ai pazienti.
 | Registro degli accessi manomesso | Catena HMAC con checkpoint esterno, verificata all'apertura. |
 | Esfiltrazione dalla WebView | CSP restrittiva, nessuna risorsa remota, permessi Tauri minimi. |
 | Aggiornamento contraffatto | Firma minisign verificata prima dell'installazione. |
-| Postazione lasciata aperta | Blocco dopo 5–30 minuti di inattività e subito con Win+L, cambio utente o sospensione. |
+| Postazione lasciata aperta | Blocco dopo 5–30 minuti di inattività (di serie 15) e subito con Win+L, cambio utente o sospensione. Le Impostazioni permettono di disattivarlo, salvo che al cambio utente. |
 | Foto, file e dati dal telefono intercettati sul Wi-Fi | Cifrati con la chiave del QR, che non passa dalla rete, in entrambe le direzioni; collegamento legato a un telefono e alle schede aperte sul computer, spento al blocco. |
 
 ### Fuori dal perimetro

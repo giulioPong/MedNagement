@@ -1,5 +1,5 @@
-// Schermate del sito (site/img/) prese dalla demo pubblica (dist-demo/): dati inventati, nessun
-// dato reale, e chi apre la demo ritrova quello che ha visto nel sito. Da rifare quando l'interfaccia cambia.
+// Schermate del README (site/img/) prese dalla demo pubblica (dist-demo/): dati inventati, nessun
+// dato reale. Da rifare quando l'interfaccia cambia. I video del sito li fa record-demos.mjs.
 //
 //   npx playwright install chromium   (una volta)
 //   npm run screenshots
@@ -37,12 +37,11 @@ try {
   when.setHours(11, 5, 0, 0);
   await page.clock.setFixedTime(when);
   page.on("dialog", (d) => d.dismiss());
-  const shot = async (name, { height, jpeg } = {}) => {
+  const shot = async (name, { jpeg } = {}) => {
     await page.waitForTimeout(400);
     const file = `${name}.${jpeg ? "jpg" : "png"}`;
     await page.screenshot({
       path: join(out, file),
-      ...(height ? { clip: { x: 0, y: 0, width: 1140, height } } : {}),
       ...(jpeg ? { type: "jpeg", quality: 82 } : {}),
     });
     console.log(`  ${file}`);
@@ -57,32 +56,12 @@ try {
 
   await page.getByRole("button", { name: "Pazienti", exact: true }).click();
   await page.keyboard.press("Control+f");
-  await page.keyboard.type("ros");
-  await page.getByText("Rossini Luca").waitFor();
-  await shot("ricerca", { height: 600 });
-
-  await page.keyboard.press("Control+a");
-  await page.keyboard.press("Delete");
-  await page.getByRole("button", { name: /^Filtri/ }).click();
-  await page.getByRole("tab", { name: /^Denti e cure/ }).click();
-  await page.getByRole("button", { name: "Denti da curare" }).click();
-  await page.getByRole("tab", { name: /^Visite e richiami/ }).click();
-  await page.getByRole("button", { name: "6 mesi" }).click();
-  await page.getByText("Pellegrini Marta").waitFor();
-  // filtri ed elenco insieme: i richiami restano sopra
-  await page.getByText("pazienti trovati").first().evaluate((e) => window.scrollTo({ top: e.getBoundingClientRect().top + scrollY - 48, behavior: "instant" }));
-  await shot("filtri");
-
-  await page.getByRole("button", { name: "Togli tutti" }).click();
-  await page.getByRole("button", { name: /^Filtri/ }).click();
-  await page.keyboard.press("Control+f");
   await page.keyboard.type("rossi m");
   await page.getByText("Rossi Mario").waitFor();
 
   await page.keyboard.press("Enter");
   await page.getByRole("tab", { name: "Panoramica" }).waitFor();
   await shot("scheda");
-  await shot("menu", { height: 70.5 }); // solo la barra in alto: le voci di menu
 
   await page.getByRole("tab", { name: "Odontogramma" }).click();
   await shot("odontogramma");
@@ -98,15 +77,6 @@ try {
   await page.getByText("Panoramica 2024.jpg").click();
   await page.waitForTimeout(800);
   await shot("anteprima", { jpeg: true });
-
-  await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Agenda", exact: true }).click();
-  await page.getByRole("region", { name: "Pomeriggio" }).waitFor();
-  await shot("agenda");
-
-  await page.getByRole("button", { name: "Collega telefono" }).click();
-  await page.getByRole("heading", { name: "Collega telefono" }).waitFor();
-  await shot("telefono");
 
   await browser.close();
 } finally {

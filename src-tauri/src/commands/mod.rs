@@ -3,7 +3,6 @@
 //! Tutta la logica sta qui ed è indipendente da Tauri, quindi si prova con `cargo test`.
 //! `tauri_api.rs` contiene solo gli involucri `#[tauri::command]`.
 //!
-//! Cargo.toml: vedi `Cargo.dependencies.toml` (serde, serde_json per i test).
 //!
 //! # Sessione e blocco
 //! - Finché l'archivio è bloccato NON esiste nessuna connessione al database.
@@ -19,7 +18,7 @@
 //!
 //! # Backup: il DB viene copiato dall'app, non dallo scheduler
 //! Una copia cifrata del DB richiede la chiave, e la chiave nasce dalla password: uno
-//! scheduler non presidiato (le 20:00) non può ottenerla. Quindi l'app, mentre è sbloccata,
+//! scheduler non presidiato (di notte) non può ottenerla. Quindi l'app, mentre è sbloccata,
 //! scrive uno snapshot consistente e cifrato in `snapshot_dir` (alla chiusura della sessione
 //! e periodicamente). Il backup interno dell'app (`backup::backup_full`, dall'attività
 //! pianificata di Windows o da "Esegui adesso", vedi `backup_config`) copia quella cartella e
@@ -305,15 +304,18 @@ impl AppCore {
         }
         self.lock_throttle().check()?;
         let key = crate::crypto::RecoveryKey::parse(recovery_key)?; // errori di battitura: non contano come tentativi
-        let keys = match self.storage.recover(&key, new_password, self.kdf) {
-            Ok(k) => k,
+        // la password cambia solo dopo che il database si è aperto con le chiavi ritrovate
+        let opened = self.storage.recover_checked(&key, new_password, self.kdf, |keys| {
+            Db::open(&self.db_path, keys, ACTOR).map_err(StorageError::Db)
+        });
+        let (keys, db) = match opened {
+            Ok(r) => r,
             Err(StorageError::Crypto(CryptoError::WrongPasswordOrCorrupted)) => {
                 self.lock_throttle().fail();
                 return Err(CommandError::new(ErrorCode::WrongPassword, "Chiave di recupero errata."));
             }
             Err(e) => return Err(e.into()),
         };
-        let db = Db::open(&self.db_path, &keys, ACTOR)?;
         self.lock_throttle().reset();
         let info = self.audit_info(&db);
         self.start_session(keys, db);

@@ -29,6 +29,8 @@ export function Calendar(props: { value: string; allowFuture?: boolean; focusDay
 
   useEffect(() => {
     if (props.value) setCursor(clamp(props.value));
+    // solo quando cambia la data: i limiti dipendono da oggi
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.value]);
   useEffect(() => {
     if (props.focusDay) grid.current?.querySelector<HTMLButtonElement>('[tabindex="0"]')?.focus();

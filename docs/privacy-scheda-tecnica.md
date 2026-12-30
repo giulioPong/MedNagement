@@ -42,7 +42,8 @@ Informazioni**.
   derivata per ciascun file e autenticazione del contenuto. Integrità e dimensione si verificano a
   ogni apertura.
 - **Backup**: le copie (backup notturno, ZIP dell'archivio) contengono gli stessi file, **già
-  cifrati**. Il backup avviene senza password e senza decifrare nulla.
+  cifrati**. In chiaro ci sono solo le preferenze del programma e i testi dei moduli da stampare,
+  senza dati dei pazienti. Il backup avviene senza password e senza decifrare nulla.
 - I documenti si decifrano **solo in memoria** per mostrarli, mai su disco.
 
 ### Controllo dell'accesso
@@ -54,8 +55,10 @@ Informazioni**.
   riavviando il programma.
 - Una **chiave di recupero** casuale (160 bit), stampata una sola volta su carta, permette di
   rientrare se si dimentica la password. Non viene mai copiata negli appunti.
-- **Blocco automatico** dopo un periodo di inattività configurabile (5–30 minuti, di serie 15) e
-  subito con il blocco di Windows (Win+L), il cambio utente o la sospensione del computer.
+- **Blocco automatico** dopo un periodo di inattività (di serie 15 minuti, regolabile da 5 a 30) e
+  subito con il blocco di Windows (Win+L) o la sospensione del computer. Dalle Impostazioni **si può
+  disattivare**: con il tempo su "Mai" non c'è blocco per inattività, e in quel caso si può togliere
+  anche quello con Win+L e sospensione. Con il cambio utente e la disconnessione l'archivio si blocca sempre. `[Indicare le impostazioni adottate.]`
 
 ### Registro degli accessi (accountability)
 
@@ -76,12 +79,13 @@ Informazioni**.
 - Esito dell'ultimo backup visibile nelle Impostazioni, con **allarme** se è fallito o ha più di
   48 ore.
 - **Verifica del backup**: "Verifica che si riapra" apre la copia in prova senza toccare
-  l'archivio in uso.
+  l'archivio in uso e controlla che ogni documento si decifri e sia quello registrato.
 - **Ripristino** guidato dalla schermata della password. L'archivio sostituito non viene
-  cancellato, ma messo da parte.
+  cancellato, ma messo da parte, cifrato, finché lo studio non lo elimina.
 - **Copia di sicurezza** cifrata prima di ogni aggiornamento della struttura dell'archivio.
 - **Cestino**: schede e documenti eliminati restano ripristinabili. L'eliminazione definitiva
-  chiede conferma esplicita e password.
+  chiede conferma esplicita e, di serie, la password (la richiesta della password si può disattivare
+  nelle Impostazioni).
 
 > Di serie il backup va nella cartella dell'utente, **sullo stesso disco** dei dati. Per
 > proteggersi da guasti, furti o ransomware, lo studio dovrebbe scegliere un disco esterno o di
@@ -102,14 +106,17 @@ Informazioni**.
   anamnesi e appuntamenti nuovi. Tutto viaggia cifrato, va solo nelle schede aperte sul computer durante il collegamento
   ed è annotato nel registro degli accessi come arrivato dal telefono. Il collegamento resta attivo
   finché non lo si chiude dal computer o dal telefono, o finché l'archivio non si blocca. Il telefono
-  riceve il nome del paziente della scheda aperta in quel momento e, solo se si apre la sezione per
-  correggerli, i suoi recapiti e la sua anamnesi; per fissare un appuntamento, gli orari occupati del giorno
+  riceve nome, data di nascita e allergie del paziente della scheda aperta in quel momento (anche
+  questo è annotato nel registro) e, solo se si apre la sezione per correggerli, i suoi recapiti e
+  la sua anamnesi; per fissare un appuntamento, gli orari occupati del giorno
   scelto, senza nomi; non vede altri dati né elenchi. Le copie rimaste sul
   telefono (galleria, scansioni, file scaricati, cronologia del browser) vanno cancellate. La
   **dettatura vocale** delle tastiere spesso passa da servizi di Apple o Google: per i dati
   sanitari è meglio scrivere, o usare la dettatura solo dove avviene sul telefono.
-- **Log diagnostici** (per l'assistenza): contengono solo nomi delle operazioni, codici d'errore e
-  durate. Niente dati dei pazienti, niente percorsi di file. Sono conservati 30 giorni.
+- **Log diagnostici** (per l'assistenza): contengono nomi delle operazioni, codici d'errore e
+  durate; degli errori dell'interfaccia il tipo, il punto del programma e, solo se scritto dal
+  sistema e non dal programma, il testo ripulito. Niente dati dei pazienti, niente percorsi di file.
+  Sono conservati 30 giorni.
 - Interfaccia isolata: politica di sicurezza dei contenuti restrittiva, nessuna risorsa caricata da
   internet, permessi ridotti al minimo.
 
@@ -119,8 +126,21 @@ Informazioni**.
 |---|---|
 | **Accesso** (art. 15) e **portabilità** (art. 20) | Esportazione **ZIP** dalla scheda: anagrafica, anamnesi, diario clinico e appuntamenti (in testo e in formato JSON leggibile da altri programmi) e tutti i documenti. Il programma avvisa se la cartella scelta è sincronizzata con un servizio cloud. |
 | **Rettifica** (art. 16) | Modifica della scheda; ogni modifica è registrata nel registro degli accessi. |
-| **Cancellazione** (art. 17) | Scheda nel cestino, poi eliminazione definitiva con password, appuntamenti compresi. Gli appuntamenti senza scheda si eliminano dall'agenda, subito e senza cestino (nei backup già fatti restano finché quelle copie esistono). `[Valutare a cura dello studio gli obblighi di conservazione della documentazione clinica prima di cancellare.]` |
+| **Cancellazione** (art. 17) | Scheda nel cestino, poi eliminazione definitiva (di serie con password), appuntamenti compresi. **Restano le copie già fatte**, cifrate: vedi sotto. Gli appuntamenti senza scheda si eliminano dall'agenda, subito e senza cestino (nei backup già fatti restano finché quelle copie esistono). `[Valutare a cura dello studio gli obblighi di conservazione della documentazione clinica prima di cancellare.]` |
 | **Limitazione** (art. 18) | `[Misura organizzativa a cura dello studio.]` |
+
+> **Copie che possono contenere ancora un paziente eliminato.** L'eliminazione definitiva riguarda
+> l'archivio in uso. Il programma non tocca queste copie, tutte cifrate, che servono a tornare indietro:
+>
+> - il **backup**: il database e i documenti eliminati restano nello storico per circa 7 giorni di
+>   backup; gli ZIP dell'archivio finché esistono;
+> - `gestionale.db.pre-v…`, nella cartella dei dati (`%APPDATA%\com.p0ng.mednagement`): il database
+>   com'era prima di un aggiornamento del programma;
+> - `archivio-sostituito-…`, nella stessa cartella: l'archivio intero messo da parte da un ripristino.
+>
+> Le ultime due **non scadono da sole**. Se la cancellazione deve valere anche lì, si eliminano a mano
+> da Esplora file, con il programma chiuso, dopo aver controllato che l'archivio in uso sia completo e
+> che ci sia un backup recente. `[Indicare chi lo fa e quando.]`
 
 > Lo ZIP esportato contiene i dati **in chiaro**, perché è destinato al paziente. Va consegnato in
 > modo sicuro e poi cancellato dal computer.
