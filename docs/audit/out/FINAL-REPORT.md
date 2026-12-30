@@ -1,7 +1,7 @@
 # MedNagement — final audit report
 
 - **Audited commit:** `main` `00f2b10` (v0.9.0 + PR #59), branch `audit`.
-- **Changes on the branch:** the audit tests plus the fixes below. **Nothing committed.**
+- **Changes on the branch:** the audit tests plus the fixes below. Committed locally on `audit`, `fix/telefono-richieste-lente` and `fix/telefono-vpn`; nothing pushed.
 - **Environment:** Windows 10 Pro, Rust 1.100.0 (pinned), Node 24, Strawberry Perl for SQLCipher, `APPDATA=C:\mn-audit\appdata`. The real app was never started, and no real archive or scheduled task was touched.
 - **Pass reports:** [pass1-inventory.md](pass1-inventory.md), [pass2-functional.md](pass2-functional.md), [pass3-security.md](pass3-security.md), [pass4-data-reliability.md](pass4-data-reliability.md).
 
@@ -27,10 +27,10 @@ Deductions follow rubric §5 and count the findings **still open after the fixes
 | Area | Before fixes | After fixes (arithmetic) |
 |---|---|---|
 | Functional | 10 − 1.5 (P2-1 M) − 0.5 (P2-2 L) − 0.5 (P1-3 L) = **7.5** | **10.0** |
-| Security | 10 − 1.5 (P3-1 M) − 1.5 (P3-2 M) − 0.5 (P3-3 L) − 0.75 (P3-4 M, static ½) = **5.75** | 10 − 0.75 (P3-4 M, static ½) = **9.25** |
+| Security | 10 − 1.5 (P3-1 M) − 1.5 (P3-2 M) − 0.5 (P3-3 L) − 0.75 (P3-4 M, static ½) = **5.75** | **10.0** |
 | Data and reliability | 10 − 1.5 (P4-1 M) = **8.5** | **10.0** |
 | Test baseline | 10 − 0.5 (P1-1 = P4-2 L) = **9.5** | 10 − 0.5 (P1-1 L) = **9.5** |
-| **Overall (minimum)** | **5.75** | **9.25** |
+| **Overall (minimum)** | **5.75** | **9.5** |
 
 - No High is left as Static Risk or *Needs human check*, so no area is capped at 6.0.
 - P1-1 is counted once, under Test baseline.
@@ -45,6 +45,7 @@ Deductions follow rubric §5 and count the findings **still open after the fixes
 | P4-1 (Medium) | "Verifica copia" and restore only checked that each `.enc` **existed**, so a damaged document in the backup passed as OK | `commands/restore.rs`: `inspect_copy` decrypts every document with `verify_all_checked`. The new DTO field `damaged_files` is shown in `RestoreDialog.tsx` (types regenerated, mock updated) | `backup::tests::audit_p4_verifica_della_copia_non_controlla_i_documenti`, `backup::tests::audit_p4_copie_rovinate_e_ripristino_completo` |
 | P3-2 (Medium) | A device on the Wi-Fi with no key could stall the paired phone: a half-sent `/abbina` held the single-threaded server for up to 90 s and was never counted | `phone/mod.rs`: connections that have sent nothing wait aside (max 16, 10 s) without blocking others; headers must arrive within 3 s in total; the `/abbina` body within 1 s. A stalled head or `/abbina` counts towards the 5 invalid requests. Branch `fix/telefono-richieste-lente` | `phone::tests::audit_p3_richiesta_lasciata_a_meta_non_ferma_il_server`, `phone::tests::audit_p3_connessioni_mute_non_fanno_aspettare`, `phone::tests::audit_p3_richieste_lente_ripetute_spengono_il_server` |
 | P2-2 (Low) | An oversized body got a 413 without the rest being read, so the phone could see a network reset instead of the message | `phone/mod.rs` `linger`: after the 413 (paired phone only) the server stops writing and discards incoming data for at most 2 s | `phone::tests::audit_dimensioni_dei_file_ai_limiti` now requires the 413 |
+| P3-4 (Medium, static) | With a full-tunnel VPN holding the default route with a private IP, the phone server bound to the VPN address | `phone/adapters.rs`: the default-route address is used only if it belongs to an Ethernet/Wi-Fi adapter that is not a VPN by its description; otherwise a physical adapter is chosen, or none. Hyper-V external switches stay allowed. Branch `fix/telefono-vpn`. Tested with a fake adapter list, not with a real VPN | `phone::adapters::tests::audit_p3_la_rotta_predefinita_di_una_vpn_non_si_usa`, `phone::adapters::tests::audit_p3_la_rotta_predefinita_dello_studio_resta_la_prima_scelta` |
 | P1-3 (Low) | No tests for print templates | covered by pass 2 | `commands::tests::audit_denti_e_modelli_di_stampa` |
 
 Public DTO change: `RestoreReport.damagedFiles: number`. Ran `npm run gen:types`. Updated `mock.ts`. `commandMap.ts` is unchanged (same command).
@@ -55,7 +56,6 @@ Behaviour change to note: verifying or restoring a copy now reads and decrypts e
 
 | ID | Sev. / label | What | Suggested owner action |
 |---|---|---|---|
-| P3-4 | Medium · Static Risk | With a full-tunnel VPN holding the default route with a private IP, the server binds to the VPN address | Check the default-route address against the physical-adapter filter in `adapters.rs`. Unit test with a fake adapter list |
 | P1-1 | Low · Verified | No upgrade fixtures for v0.4.0, v0.7.0 and v0.9.0 (schemas 11–13) | Generate them following `fixtures/archivi/LEGGIMI.md`. The audit may not write in `fixtures/` |
 | P1-2 | Needs human check | The mock/demo check runs only in `sito.yml` after merge | Confirm that `scripts/release.ps1` repeats it, or add it to the PR workflow |
 | — | Needs human check | A corrupted or deleted `vault/unlock.throttle` resets the throttle | Within the threat model (offline brute force is possible anyway). Decide whether a corrupted file should count as "locked" |
@@ -78,9 +78,9 @@ npm run build          ✓ built
 npm test               Test Files 46 passed (46) · Tests 260 passed (260)
 npm run check:types    Tipi allineati alle DTO di Rust (73 file).
 npm run e2e            6 passed (38.4s)
-cargo test --locked    378 passed; 0 failed; 2 ignored
+cargo test --locked    380 passed; 0 failed; 2 ignored
                        (ignored: scale measurement, pre-existing misura_registro_grande)
-                       (after P3-2 / P2-2 on fix/telefono-richieste-lente; phone module run 3 times, all green)
+                       (after P3-2 / P2-2 on fix/telefono-richieste-lente and P3-4 on fix/telefono-vpn)
 cargo audit            2 allowed warnings (chrono RUSTSEC-2026-0543, encoding RUSTSEC-2021-0153)
 ```
 
