@@ -50,13 +50,13 @@ Deductions follow rubric §5 and count the findings **still open after the fixes
 
 Public DTO change: `RestoreReport.damagedFiles: number`. Ran `npm run gen:types`. Updated `mock.ts`. `commandMap.ts` is unchanged (same command).
 
-Behaviour change to note: verifying or restoring a copy now reads and decrypts every document, so it takes longer on a large archive. There is no progress bar for this step yet.
+Behaviour change to note: verifying or restoring a copy now reads and decrypts every document, so it takes longer on a large archive. Measured on this PC with optimised code and local disks: 1 GB (25 documents) in 7 s; a USB backup disk will be slower. The restore dialog already shows a spinner and "può volerci qualche minuto", so no progress bar was added.
 
 ## 4. Open
 
 | ID | Sev. / label | What | Suggested owner action |
 |---|---|---|---|
-| P1-1 | Low · Verified | No upgrade fixtures for v0.4.0, v0.7.0 and v0.9.0 (schemas 11–13) | Generate them following `fixtures/archivi/LEGGIMI.md`. The audit may not write in `fixtures/` |
+| P1-1 | Low · Verified | No upgrade fixtures for v0.4.0, v0.7.0 and v0.9.0 (schemas 11–13) | Prepared, **not yet in the repo**: the archives were generated with each release's own code and pass the extended `db/upgrade_tests.rs` in a temporary copy of the repo (383 passed, 0 failed). The owner still has to copy them into `fixtures/archivi/`, which the audit may not write |
 | P1-2 | Needs human check | The mock/demo check runs only in `sito.yml` after merge | Confirm that `scripts/release.ps1` repeats it, or add it to the PR workflow |
 | — | Needs human check | A corrupted or deleted `vault/unlock.throttle` resets the throttle | Within the threat model (offline brute force is possible anyway). Decide whether a corrupted file should count as "locked" |
 | — | Needs human check | `set_trash_settings` (it can switch on automatic purge) writes no audit row | Decide whether settings changes belong in the access log |
