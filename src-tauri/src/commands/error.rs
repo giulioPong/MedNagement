@@ -71,6 +71,9 @@ impl From<CryptoError> for CommandError {
         match e {
             Locked => Self::locked(),
             PasswordTooShort => Self::invalid("Password troppo corta (minimo 10 caratteri)."),
+            PasswordTooCommon => Self::invalid(
+                "Password troppo facile da indovinare. Scegli una frase di più parole che non c'entrano con lo studio, senza sequenze come 12345.",
+            ),
             WrongPasswordOrCorrupted => Self::new(ErrorCode::WrongPassword, "Password errata."),
             InvalidRecoveryKey => Self::invalid(
                 "Chiave di recupero non valida: controlla di averla copiata tutta (32 lettere e cifre, a gruppi di 4).",

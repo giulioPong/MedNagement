@@ -201,6 +201,7 @@ export function AppointmentDialog(props: { initial: AppointmentDraft; onSaved: (
           <input
             id="appointment-reason"
             type="text"
+            autoComplete="off"
             value={reason}
             maxLength={200}
             placeholder="Igiene, controllo, urgenza…"

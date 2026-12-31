@@ -755,6 +755,7 @@ const handlers: MockHandlers = {
     listeners.get("vault-locked")?.forEach((h) => h(null));
     return;
   },
+  copy_private: async (a) => navigator.clipboard.writeText(a.text),
   log_frontend_error: async (a) => {
     console.info("[simulazione] log_frontend_error", a);
     return undefined;

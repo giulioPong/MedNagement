@@ -48,7 +48,8 @@ Informazioni**.
 
 ### Controllo dell'accesso
 
-- L'archivio si apre con una **password** (minimo 10 caratteri). Dalla password si deriva la
+- L'archivio si apre con una **password** (minimo 10 caratteri; quelle
+  troppo facili da indovinare vengono rifiutate). Dalla password si deriva la
   chiave con Argon2id (64 MiB di memoria, 3 iterazioni): indovinarla per tentativi è molto
   costoso.
 - Dopo 5 tentativi sbagliati, l'attesa tra un tentativo e l'altro cresce fino a 5 minuti, anche

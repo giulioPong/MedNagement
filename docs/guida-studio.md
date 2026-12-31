@@ -13,7 +13,8 @@ dei pazienti va su internet.
 
 1. Installa MedNagement e aprilo.
 2. Scegli la **password dell'archivio**: almeno 10 caratteri. Meglio una frase facile da ricordare
-   e difficile da indovinare, per esempio tre o quattro parole a caso.
+   e difficile da indovinare, per esempio tre o quattro parole a caso. Quelle troppo facili
+   (`1234567890`, "Studio2026") non vengono accettate.
 3. Subito dopo compare la **chiave di recupero**: 32 lettere e cifre a gruppi di quattro.
    **Stampala** con "Stampa il foglio" (o trascrivila a mano) e conserva il foglio in un posto
    sicuro, per esempio in cassaforte, lontano dal computer. Poi spunta la casella e premi
@@ -144,7 +145,8 @@ Serve una copia: il disco del backup, oppure uno ZIP dell'archivio (vedi sotto).
    trova da sola) oppure il file ZIP.
 4. Scrivi la password che l'archivio aveva quando è stata fatta la copia e premi
    **"Controlla la copia"**: vedrai quante schede e documenti contiene.
-5. Conferma. Fatto: si apre l'archivio ripristinato.
+5. Conferma: se su quel computer c'è già un archivio, spunta la casella che dice di sostituirlo.
+   Fatto: si apre l'archivio ripristinato.
 6. Sul computer nuovo, in **Impostazioni → Backup**, scegli di nuovo il disco esterno.
 
 Se il computer vecchio funziona ancora, puoi anche usare **Impostazioni → Disinstalla

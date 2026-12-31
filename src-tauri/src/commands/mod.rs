@@ -40,7 +40,7 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
@@ -146,6 +146,10 @@ pub struct AppCore {
     view_audit_interval: Duration,
     /// Esito dell'ultima verifica della catena dell'audit (sblocco o "Verifica ora").
     audit_check: Mutex<Option<AuditStatusDto>>,
+    /// Blocco automatico in vigore (vedi `preferences`): minuti di inattività, `0` = mai.
+    idle_minutes: AtomicU32,
+    /// `with_saved_preferences`: archivio in uso, non una copia aperta per controllo.
+    adopt_lock_preferences: bool,
     /// Preferenza `lock_on_session_events`, letta dal watcher di Win+L e sospensione.
     lock_on_session: AtomicBool,
     /// "Collega telefono": il collegamento si chiude con la sessione (`close_session`).
@@ -195,6 +199,8 @@ impl AppCore {
             viewer_limit: MAX_VIEWER_BYTES,
             view_audit_interval: VIEW_AUDIT_INTERVAL,
             audit_check: Mutex::new(None),
+            idle_minutes: AtomicU32::new(DEFAULT_IDLE_MINUTES),
+            adopt_lock_preferences: false,
             lock_on_session: AtomicBool::new(true),
             phone: crate::phone::PhoneBridge::default(),
             phone_ip: None,
@@ -404,6 +410,9 @@ impl AppCore {
 
     fn start_session(&self, keys: Keys, db: Db) {
         self.write_archive_id(&keys);
+        if self.adopt_lock_preferences {
+            self.load_lock_preferences(&db);
+        }
         *self.pending_recovery() = None; // di una sessione finita
         self.epoch.fetch_add(1, Ordering::SeqCst);
         self.keystore.unlock(keys.clone());

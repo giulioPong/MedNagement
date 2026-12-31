@@ -144,6 +144,7 @@ function NoteEditor(props: {
           <input
             id={`${p}-reason`}
             type="text"
+            autoComplete="off"
             value={d.reason}
             readOnly={props.busy}
             maxLength={MAX_REASON}

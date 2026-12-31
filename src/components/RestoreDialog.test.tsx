@@ -59,6 +59,10 @@ describe("RestoreDialog", () => {
     await user.click(submit());
     await within(dialog).findByText(/verrà sostituito/, {}, { timeout: 3000 });
 
+    // senza la conferma non si sostituisce
+    expect((submit() as HTMLButtonElement).disabled).toBe(true);
+    await user.click(within(dialog).getByRole("checkbox", { name: /sostituisci l'archivio attuale/ }));
+
     // sostituzione: il vecchio archivio resta da parte, poi si apre quello ripristinato
     await user.click(submit());
     expect(await within(dialog).findByText(/Archivio ripristinato/, {}, { timeout: 3000 })).toBeTruthy();

@@ -8,5 +8,9 @@ fn main() {
     if let Some(code) = mednagement_lib::backup::cli_main(&args) {
         std::process::exit(code);
     }
+    // `--decode-preview <tipo>`: il processo che converte una radiografia (vedi `preview`)
+    if let Some(code) = mednagement_lib::preview::cli_main(&args) {
+        std::process::exit(code);
+    }
     mednagement_lib::run()
 }

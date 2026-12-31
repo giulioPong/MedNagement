@@ -45,6 +45,9 @@ export function RestoreDialog(props: {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState<"verify" | "restore" | "open" | null>(null);
   const [checked, setChecked] = useState<RestoreReport | null>(null);
+  /** Confermato che l'archivio attuale va sostituito; ricontrollare la copia lo richiede di nuovo. */
+  const [confirmed, setConfirmed] = useState(false);
+  const replacing = checked !== null && props.hasArchive;
   const [done, setDone] = useState<RestoreReport | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -68,7 +71,10 @@ export function RestoreDialog(props: {
     setBusy(action);
     setError(null);
     try {
-      if (action === "verify") setChecked(await api.verifyBackup(source, password));
+      if (action === "verify") {
+        setConfirmed(false);
+        setChecked(await api.verifyBackup(source, password));
+      }
       else setDone(await api.restoreBackup(source, password));
     } catch (e) {
       setError(errorMessage(e));
@@ -163,12 +169,18 @@ export function RestoreDialog(props: {
             <p className="hint">Quella che l'archivio aveva quando è stata fatta la copia.</p>
           </div>
           {checked && <RestoreSummary r={checked} />}
-          {checked && (
-            <p className={props.hasArchive ? "callout warning" : "hint"}>
-              {props.hasArchive
-                ? "L'archivio attuale di questo computer verrà sostituito dalla copia. Non viene cancellato: resta da parte nella cartella dei dati."
-                : "La copia diventerà l'archivio di questo computer."}
-            </p>
+          {checked && !props.hasArchive && <p className="hint">La copia diventerà l'archivio di questo computer.</p>}
+          {replacing && (
+            <>
+              <p className="callout warning">
+                L'archivio attuale di questo computer verrà sostituito dalla copia: quello che è stato scritto dopo la copia non si
+                vedrà più. Non viene cancellato: resta da parte nella cartella dei dati.
+              </p>
+              <label className="confirm-check">
+                <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} disabled={busy !== null} />
+                <span>Ho capito: sostituisci l'archivio attuale</span>
+              </label>
+            </>
           )}
           {error && (
             <p className="callout danger" role="alert">
@@ -185,7 +197,7 @@ export function RestoreDialog(props: {
             <button type="button" className="button" onClick={props.onClose} disabled={busy !== null}>
               Annulla
             </button>
-            <button type="submit" className={checked && props.hasArchive ? "button danger" : "button primary"} disabled={!source || !password || busy !== null}>
+            <button type="submit" className={checked && props.hasArchive ? "button danger" : "button primary"} disabled={!source || !password || busy !== null || (replacing && !confirmed)}>
               {checked ? (props.hasArchive ? "Sostituisci l'archivio con la copia" : "Ripristina la copia") : "Controlla la copia"}
             </button>
           </div>

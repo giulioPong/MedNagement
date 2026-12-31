@@ -8,3 +8,4 @@ src-tauri/fixtures/archivi/**/vault.meta binary
 # Generato da scripts/third-party-notices.mjs con a capo LF: così su Windows non risulta
 # modificato a ogni generazione e lo script di rilascio trova l'albero pulito.
 THIRD-PARTY-NOTICES.txt text eol=lf
+src-tauri/fixtures/anteprima/*.dcm binary

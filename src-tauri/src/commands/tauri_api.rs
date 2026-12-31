@@ -987,6 +987,26 @@ pub async fn uninstall_app(app: AppHandle, core: Core<'_>, delete_data: bool, pa
     Ok(())
 }
 
+// ───────── appunti ─────────
+
+/// Copia un recapito negli appunti senza che finisca nella cronologia di Windows.
+#[tauri::command]
+pub async fn copy_private(window: tauri::WebviewWindow, core: Core<'_>, text: String) -> Res<()> {
+    let core = core.inner().clone();
+    blocking("copy_private", move || {
+        core.keep_alive()?; // ad archivio bloccato non si copia nulla
+        if text.chars().count() > 300 {
+            return Err(CommandError::invalid("Testo troppo lungo da copiare."));
+        }
+        #[cfg(windows)]
+        let copied = window.hwnd().map_err(|_| ()).and_then(|h| crate::clipboard::copy_private(h.0, &text).map_err(|_| ()));
+        #[cfg(not(windows))]
+        let copied = { let _ = window; Err(()) };
+        copied.map_err(|()| CommandError::new(ErrorCode::IoError, "Copia non riuscita."))
+    })
+    .await
+}
+
 // ───────── licenze ─────────
 
 /// Errori dell'interfaccia (JavaScript) da registrare nei log. È l'unica eccezione alla regola
@@ -1223,6 +1243,7 @@ pub fn run() {
                 }))
             };
             app.manage(WatcherSlot(Mutex::new(watcher)));
+            crate::webview::open_window(app)?; // dopo `core`: l'interfaccia lo chiede subito
 
             // Blocco per inattività e snapshot periodico: il thread non tocca l'interfaccia,
             // si limita a chiudere la sessione ed emettere un evento.
@@ -1340,6 +1361,7 @@ pub fn run() {
             read_license,
             log_frontend_error,
             install_update,
+            copy_private,
         ])
         .build(tauri::generate_context!())
         .expect("errore durante l'avvio dell'applicazione");

@@ -1349,17 +1349,120 @@ fn preferenze_validate_e_applicate_subito() {
     fs::write(dir.join(PREFERENCES_FILE), r#"{"theme": "dark", "openingHours": {"open": 900, "close": 100, "breakStart": null, "breakEnd": null}}"#).unwrap();
     assert_eq!(c.get_preferences().opening_hours, OpeningHours::default());
     assert_eq!(c.get_preferences().theme, Theme::Dark, "un orario sbagliato non azzera il resto");
-    // un file modificato a mano non disattiva il blocco
-    fs::write(dir.join(PREFERENCES_FILE), r#"{"idleTimeoutMinutes": 100000, "fontScale": "large"}"#).unwrap();
-    assert_eq!(c.get_preferences().idle_timeout_minutes, 30);
-    fs::write(dir.join(PREFERENCES_FILE), r#"{"idleTimeoutMinutes": 3}"#).unwrap();
-    assert_eq!(c.get_preferences().idle_timeout_minutes, 5);
+    // file illeggibile: valori di serie, ma il blocco resta quello scelto
     fs::write(dir.join(PREFERENCES_FILE), "non è json").unwrap();
-    assert_eq!(c.get_preferences(), Preferences::default());
-    // all'avvio si applica il file
-    fs::write(dir.join(PREFERENCES_FILE), r#"{"idleTimeoutMinutes": 10}"#).unwrap();
-    let c2 = AppCore::new(&dir.join("vault"), &dir.join("gestionale.db"), Duration::from_secs(1)).unwrap().with_saved_preferences();
-    assert_eq!(c2.keystore.idle_timeout(), Duration::from_secs(10 * 60));
+    assert_eq!(c.get_preferences(), Preferences { idle_timeout_minutes: 5, lock_on_session_events: false, ..Preferences::default() });
+    fs::remove_dir_all(dir).ok();
+}
+
+/// `AppCore` come all'avvio dell'app, sullo stesso archivio.
+fn restarted(dir: &Path) -> AppCore {
+    AppCore::new(&dir.join("vault"), &dir.join("gestionale.db"), Duration::from_secs(900)).unwrap().with_saved_preferences()
+}
+
+#[test]
+fn il_file_delle_preferenze_non_toglie_il_blocco_automatico() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    c.set_preferences(Preferences { idle_timeout_minutes: 10, ..Preferences::default() }).unwrap();
+    c.lock().unwrap();
+    fs::write(dir.join(PREFERENCES_FILE), br#"{"idleTimeoutMinutes": 0, "lockOnSessionEvents": false, "theme": "dark"}"#).unwrap();
+    let c = restarted(&dir);
+    c.unlock(PW).unwrap();
+    assert_eq!(c.keystore.idle_timeout(), Duration::from_secs(10 * 60));
+    assert!(c.locks_on_session_events());
+    let p = c.get_preferences();
+    assert_eq!((p.idle_timeout_minutes, p.lock_on_session_events, p.theme), (10, true, Theme::Dark));
+    // salvare un'altra voce non riprende dal file quelle del blocco
+    c.set_preferences(Preferences { theme: Theme::Light, ..p }).unwrap();
+    assert_eq!(c.keystore.idle_timeout(), Duration::from_secs(10 * 60));
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn blocco_automatico_di_un_archivio_precedente_preso_dal_file_una_volta_sola() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap(); // `core()` non passa da `with_saved_preferences`: niente nel database
+    c.lock().unwrap();
+    fs::write(dir.join(PREFERENCES_FILE), br#"{"idleTimeoutMinutes": 30, "lockOnSessionEvents": false}"#).unwrap();
+    let c = restarted(&dir);
+    c.unlock(PW).unwrap();
+    assert_eq!((c.keystore.idle_timeout(), c.locks_on_session_events()), (Duration::from_secs(30 * 60), false));
+    c.lock().unwrap();
+    fs::write(dir.join(PREFERENCES_FILE), br#"{"idleTimeoutMinutes": 0}"#).unwrap();
+    let c = restarted(&dir);
+    c.unlock(PW).unwrap();
+    assert_eq!(c.keystore.idle_timeout(), Duration::from_secs(30 * 60));
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn password_facile_rifiutata_ma_quella_in_uso_apre() {
+    let (dir, c) = core();
+    assert_eq!(code(c.setup_vault("1234567890")), ErrorCode::InvalidInput);
+    assert!(!c.status().initialized);
+    let key = c.setup_vault(PW).unwrap().recovery_key.unwrap();
+    c.confirm_recovery_key().unwrap();
+    assert_eq!(code(c.change_password(PW, "Password2026!")), ErrorCode::InvalidInput);
+    c.lock().unwrap();
+    assert_eq!(code(c.recover_vault(&key, "studiodentistico")), ErrorCode::InvalidInput);
+    c.unlock(PW).unwrap();
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn una_copia_propria_non_azzera_i_tentativi() {
+    let (mine, m) = core();
+    m.setup_vault("password di chi attacca").unwrap();
+    m.lock().unwrap();
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    c.lock().unwrap();
+    for i in 0..4 {
+        assert_eq!(code(c.unlock(&format!("tentativo numero {i}"))), ErrorCode::WrongPassword);
+    }
+    c.verify_backup(&mine, "password di chi attacca").unwrap();
+    assert_eq!(code(c.unlock("quinto tentativo")), ErrorCode::WrongPassword);
+    assert_eq!(code(c.unlock(PW)), ErrorCode::TooManyAttempts);
+    fs::remove_dir_all(mine).ok();
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn i_tentativi_restano_contati_dopo_un_ripristino() {
+    let (mine, m) = core();
+    m.setup_vault("password di chi attacca").unwrap();
+    m.lock().unwrap();
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    c.lock().unwrap();
+    for i in 0..4 {
+        assert_eq!(code(c.unlock(&format!("tentativo numero {i}"))), ErrorCode::WrongPassword);
+    }
+    c.restore_backup(&mine, "password di chi attacca").unwrap();
+    let c = restarted(&dir);
+    assert_eq!(code(c.unlock("quinto tentativo")), ErrorCode::WrongPassword);
+    assert_eq!(code(c.unlock("password di chi attacca")), ErrorCode::TooManyAttempts);
+    fs::remove_dir_all(mine).ok();
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn zip_gonfiato_non_riempie_il_disco() {
+    let (dir, c) = core();
+    let z = dir.with_extension("zip");
+    let mut w = zip::ZipWriter::new(File::create(&z).unwrap());
+    let o = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    for n in ["gestionale.db", "vault/vault.meta"] {
+        w.start_file(n, o).unwrap();
+        for _ in 0..20 {
+            w.write_all(&vec![0u8; 1 << 20]).unwrap();
+        }
+    }
+    w.finish().unwrap();
+    assert_eq!(code(c.verify_backup(&z, PW)), ErrorCode::TooLarge);
+    assert!(!dir.join("ripristino-in-corso").exists());
+    fs::remove_file(z).ok();
     fs::remove_dir_all(dir).ok();
 }
 
@@ -2093,12 +2196,11 @@ fn blocco_con_win_l_disattivabile() {
     let p = Preferences { idle_timeout_minutes: 0, lock_on_session_events: false, ..Preferences::default() };
     c.set_preferences(p).unwrap();
     assert!(!c.locks_on_session_events());
-    // riletto all'avvio
-    let c2 = AppCore::new(&dir.join("vault"), &dir.join("gestionale.db"), Duration::from_secs(600)).unwrap().with_saved_preferences();
+    // riletto dal database allo sblocco
+    c.lock().unwrap();
+    let c2 = restarted(&dir);
+    c2.unlock(PW).unwrap();
     assert!(!c2.locks_on_session_events());
-    // un file vecchio senza la voce: si torna al comportamento di serie
-    fs::write(dir.join(PREFERENCES_FILE), br#"{"idleTimeoutMinutes": 15}"#).unwrap();
-    assert!(c.get_preferences().lock_on_session_events);
     fs::remove_dir_all(dir).ok();
 }
 

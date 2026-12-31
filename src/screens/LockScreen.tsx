@@ -140,7 +140,7 @@ export function LockScreen({ mode: initialMode }: { mode: "setup" | "unlock" }) 
             <h1>Crea l'archivio dello studio</h1>
             <p className="lead">
               Scegli la password che proteggerà schede, radiografie e documenti. Conviene una frase facile da
-              ricordare, di almeno {MIN_CHARS} caratteri.
+              ricordare, di almeno {MIN_CHARS} caratteri: niente sequenze come 12345 né parole comuni con un numero.
             </p>
             <p className="callout warning" id="pw-warning">
               Subito dopo riceverai una chiave di recupero da stampare: è l'unico modo per rientrare se dimentichi la

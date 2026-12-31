@@ -65,7 +65,7 @@ impl Throttle {
     }
 
     /// Best effort: se il disco non è scrivibile il limite resta comunque in memoria.
-    fn save(&self) {
+    pub(super) fn save(&self) {
         let line = format!("{}:{}", self.failures, self.blocked_until.map(unix).unwrap_or(0));
         if let Err(e) = write_replace_synced(&self.path, line.as_bytes()) {
             tracing::warn!(kind = ?e.kind(), "impossibile salvare lo stato dei tentativi di sblocco");

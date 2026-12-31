@@ -64,12 +64,14 @@ use zeroize::Zeroizing;
 mod error;
 mod keystore;
 mod file_enc;
+mod password;
 mod recovery;
 
 pub use error::*;
 pub use keystore::*;
 pub use file_enc::*;
 pub use recovery::*;
+use password::check_password;
 
 // ───────── Costanti ─────────
 
@@ -197,10 +199,6 @@ pub struct NewVault {
     /// Contenuto da scrivere in `vault.meta` (e duplicare nel backup).
     pub meta_bytes: Vec<u8>,
     pub keys: Keys,
-}
-
-fn check_password(password: &str) -> Result<()> {
-    if password.chars().count() < MIN_PASSWORD_CHARS { Err(CryptoError::PasswordTooShort) } else { Ok(()) }
 }
 
 #[cfg(test)]

@@ -201,12 +201,12 @@ export function PatientForm(props: {
       <form onSubmit={submit} className="form-grid" noValidate>
         <div className="field">
           <label htmlFor="pf-last">Cognome</label>
-          <input id="pf-last" type="text" value={v.lastName} onChange={(e) => set("lastName")(e.target.value)} autoFocus maxLength={100} {...invalid("lastName", "pf-last")} />
+          <input id="pf-last" type="text" autoComplete="off" value={v.lastName} onChange={(e) => set("lastName")(e.target.value)} autoFocus maxLength={100} {...invalid("lastName", "pf-last")} />
           {fieldError("lastName", "pf-last")}
         </div>
         <div className="field">
           <label htmlFor="pf-first">Nome</label>
-          <input id="pf-first" type="text" value={v.firstName} onChange={(e) => set("firstName")(e.target.value)} maxLength={100} {...invalid("firstName", "pf-first")} />
+          <input id="pf-first" type="text" autoComplete="off" value={v.firstName} onChange={(e) => set("firstName")(e.target.value)} maxLength={100} {...invalid("firstName", "pf-first")} />
           {fieldError("firstName", "pf-first")}
         </div>
         <DateField

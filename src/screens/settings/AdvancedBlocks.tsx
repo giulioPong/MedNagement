@@ -225,7 +225,7 @@ function AssignForm({
       <PatientPicker id="assign-patient" chosen={patient && patientIdentity(patient)} onChoose={setPatient} />
       <div className="field">
         <label htmlFor="assign-name">Nome del documento</label>
-        <input id="assign-name" type="text" value={name} onChange={(e) => setName(e.target.value)} />
+        <input id="assign-name" type="text" autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
         {file.kind && <p className="hint">L'estensione .{file.kind} si aggiunge da sola.</p>}
       </div>
       <div className="field">

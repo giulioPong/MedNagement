@@ -1,6 +1,10 @@
-//! Preferenze dell'interfaccia in `preferences.json`, in chiaro nella cartella dati: solo
-//! cose innocue (timeout di inattività, dimensione del testo). Tutto si valida anche qui:
-//! modificare il file a mano non può disattivare il blocco.
+//! Preferenze dell'interfaccia in `preferences.json`, in chiaro nella cartella dati: solo cose
+//! innocue (testo, sfondo, orario dello studio), leggibili anche ad archivio bloccato.
+//!
+//! Il blocco automatico (`idle_timeout_minutes`, `lock_on_session_events`) invece vale solo se
+//! scritto nel database cifrato: modificare il file a mano non lo disattiva. Il file ne tiene una
+//! copia, che si legge una volta sola, al primo sblocco di un archivio che non lo ha ancora nel
+//! database (creato prima di questa regola).
 
 use super::*;
 use serde::Deserialize;
@@ -126,13 +130,13 @@ impl Preferences {
         }
         p
     }
+}
 
-    /// `0` (mai) diventa un tempo che non scade.
-    pub fn idle_timeout(&self) -> Duration {
-        match self.idle_timeout_minutes {
-            0 => Duration::from_millis(u64::MAX),
-            m => Duration::from_secs(u64::from(m) * 60),
-        }
+/// `0` (mai) diventa un tempo che non scade.
+fn idle_timeout(minutes: u32) -> Duration {
+    match minutes {
+        0 => Duration::from_millis(u64::MAX),
+        m => Duration::from_secs(u64::from(m) * 60),
     }
 }
 
@@ -141,12 +145,33 @@ impl AppCore {
         self.db_path.parent().unwrap_or(Path::new(".")).join(PREFERENCES_FILE)
     }
 
-    /// Applica le preferenze salvate (il timeout di inattività). Da chiamare all'avvio.
-    pub fn with_saved_preferences(self) -> Self {
-        let p = Preferences::load(&self.preferences_path());
-        self.keystore.set_idle_timeout(p.idle_timeout());
-        self.lock_on_session.store(p.lock_on_session_events, Ordering::SeqCst);
+    /// L'archivio in uso, non una copia aperta per controllo: al primo sblocco può prendere il
+    /// blocco automatico da `preferences.json`. Da chiamare all'avvio.
+    pub fn with_saved_preferences(mut self) -> Self {
+        self.adopt_lock_preferences = true;
         self
+    }
+
+    /// A ogni sblocco: il blocco automatico scritto nel database. Se non si legge, quello di serie.
+    pub(super) fn load_lock_preferences(&self, db: &Db) {
+        let (minutes, on_session) = match db.lock_settings() {
+            Ok(Some((m, s))) if IDLE_TIMEOUT_CHOICES.contains(&m) => (m, s),
+            Ok(None) => {
+                let p = Preferences::load(&self.preferences_path());
+                if let Err(e) = db.set_lock_settings(p.idle_timeout_minutes, p.lock_on_session_events) {
+                    tracing::warn!(code = ?CommandError::from(e).code, "blocco automatico non salvato nel database");
+                }
+                (p.idle_timeout_minutes, p.lock_on_session_events)
+            }
+            _ => (DEFAULT_IDLE_MINUTES, true),
+        };
+        self.apply_lock_preferences(minutes, on_session);
+    }
+
+    fn apply_lock_preferences(&self, minutes: u32, on_session: bool) {
+        self.idle_minutes.store(minutes, Ordering::SeqCst);
+        self.keystore.set_idle_timeout(idle_timeout(minutes));
+        self.lock_on_session.store(on_session, Ordering::SeqCst);
     }
 
     /// Win+L, blocco dello schermo e sospensione chiudono l'archivio? (preferenza)
@@ -155,9 +180,13 @@ impl AppCore {
     }
 
     /// Leggibili anche ad archivio bloccato: la dimensione del testo vale anche per la
-    /// schermata della password.
+    /// schermata della password. Il blocco automatico è quello in vigore, non quello del file.
     pub fn get_preferences(&self) -> Preferences {
-        Preferences::load(&self.preferences_path())
+        Preferences {
+            idle_timeout_minutes: self.idle_minutes.load(Ordering::SeqCst),
+            lock_on_session_events: self.locks_on_session_events(),
+            ..Preferences::load(&self.preferences_path())
+        }
     }
 
     /// Salva e applica subito. Solo ad archivio aperto.
@@ -174,10 +203,10 @@ impl AppCore {
         }
         let p = Preferences { studio_name: clean_studio_name(&p.studio_name), ..p };
         let json = serde_json::to_vec_pretty(&p).map_err(|_| CommandError::new(ErrorCode::Internal, "Preferenze non salvate."))?;
+        self.with_db(|db| db.set_lock_settings(p.idle_timeout_minutes, p.lock_on_session_events))?;
+        self.apply_lock_preferences(p.idle_timeout_minutes, p.lock_on_session_events);
         write_replace_synced(&self.preferences_path(), &json)
             .map_err(|_| CommandError::new(ErrorCode::IoError, "Non è stato possibile salvare le preferenze."))?;
-        self.keystore.set_idle_timeout(p.idle_timeout());
-        self.lock_on_session.store(p.lock_on_session_events, Ordering::SeqCst);
         self.phone.set_agenda(p.agenda); // un telefono già collegato la mostra o la nasconde subito
         Ok(p)
     }

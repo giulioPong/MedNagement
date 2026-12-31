@@ -88,7 +88,7 @@ MedNagement tratta dati sanitari: la sicurezza non è un'aggiunta, è il modo in
 
 | Livello | Come |
 |---|---|
-| **Password** | Argon2id (64 MiB, 3 iterazioni) deriva la chiave che apre la chiave principale. Dopo 5 tentativi sbagliati l'attesa cresce fino a 5 minuti, anche riavviando l'app. |
+| **Password** | Almeno 10 caratteri, rifiutate quelle facili da indovinare. Argon2id (64 MiB, 3 iterazioni) deriva la chiave che apre la chiave principale. Dopo 5 tentativi sbagliati l'attesa cresce fino a 5 minuti, anche riavviando l'app. |
 | **Chiave di recupero** | 160 bit casuali, stampati una volta su un foglio di emergenza (32 caratteri a gruppi di 4). Nessuna copia negli appunti. |
 | **Database** | SQLCipher: anagrafiche e metadati cifrati con AES-256. |
 | **Documenti** | AES-256-GCM a blocchi, una chiave derivata per file; l'identificativo del documento è autenticato insieme al contenuto, quindi i file non si possono scambiare tra loro. Dimensione e SHA-256 verificati a ogni apertura. |
@@ -147,7 +147,7 @@ archivio-sostituito-…\    archivio messo da parte da un ripristino (mai cancel
 modelli.json              testi dei moduli da stampare, se personalizzati (in chiaro, senza dati dei pazienti)
 backup-staging\           snapshot cifrato del database, al blocco e ogni 30 minuti
 backup-last.json          esito dell'ultimo backup notturno, mostrato in Impostazioni
-preferences.json          preferenze dell'interfaccia (blocco automatico, testo, orario dello studio)
+preferences.json          preferenze dell'interfaccia (testo, sfondo, orario dello studio); il blocco automatico vale solo dal database
 logs\                     log diagnostici, un file al giorno, 30 giorni
 ```
 

@@ -161,16 +161,29 @@ afterEach(() => {
 });
 
 describe("pagina del telefono", () => {
-  it("browser chiuso e riaperto: rientra dalla stessa pagina, dal link del QR o dall'indirizzo nudo", async () => {
-    const restored = location.hash;
-    for (const hash of [restored, LINK, ""]) {
+  it("browser chiuso e riaperto: rientra dal link del QR o dall'indirizzo nudo, senza chiave nell'indirizzo", async () => {
+    expect(location.hash).toBe("");
+    for (const hash of [LINK, ""]) {
       await openPage(hash);
       expect($("who").textContent).toBe("Rossi Mario");
+      expect(location.hash).toBe("");
     }
-    // memoria del browser svuotata: basta l'indirizzo della pagina
+  });
+
+  it("senza memoria del browser la chiave resta nell'indirizzo, fino alla fine del collegamento", async () => {
     localStorage.clear();
+    phone = null;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("navigazione privata");
+    });
+    await openPage(LINK);
+    const restored = location.hash;
+    expect(restored).toContain(LINK);
     await openPage(restored);
     expect($("who").textContent).toBe("Rossi Mario");
+    end(423, "Il computer ha bloccato l'archivio.");
+    await tick(10);
+    expect(location.hash).toBe("");
   });
 
   it("un altro telefono con lo stesso codice resta fuori", async () => {
