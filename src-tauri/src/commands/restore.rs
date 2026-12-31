@@ -153,8 +153,15 @@ fn copy_folder(src: &Path, work: &Path) -> Res<()> {
     Ok(())
 }
 
+/// Byte che si accettano da uno ZIP lungo `zip_len`. Database e documenti sono cifrati e quindi non
+/// si comprimono: una copia vera estratta è grande quanto lo ZIP. Il margine è per i file piccoli.
+fn max_extracted(zip_len: u64) -> u64 {
+    zip_len.saturating_mul(2).saturating_add(16 * 1024 * 1024)
+}
+
 fn extract_zip(src: &Path, work: &Path) -> Res<()> {
     let file = File::open(src).map_err(|_| io("File ZIP non leggibile."))?;
+    let mut left = max_extracted(file.metadata().map_err(|_| io("File ZIP non leggibile."))?.len());
     let mut zip = zip::ZipArchive::new(BufReader::new(file)).map_err(|_| CommandError::invalid("Il file non è uno ZIP valido."))?;
     for i in 0..zip.len() {
         let mut e = zip.by_index(i).map_err(|_| CommandError::new(ErrorCode::Corrupted, "Lo ZIP è danneggiato."))?;
@@ -174,6 +181,10 @@ fn extract_zip(src: &Path, work: &Path) -> Res<()> {
             if n == 0 {
                 break;
             }
+            // contati mentre si estrae: la dimensione dichiarata nello ZIP può essere falsa
+            left = left.checked_sub(n as u64).ok_or_else(|| {
+                CommandError::new(ErrorCode::TooLarge, "Lo ZIP contiene molti più dati di una copia di MedNagement: non è stato estratto.")
+            })?;
             out.write_all(&buf[..n]).map_err(|_| io("Spazio su disco insufficiente per il ripristino?"))?;
         }
         out.sync_all().map_err(|_| io("Cartella di lavoro non scrivibile."))?;
@@ -245,10 +256,9 @@ impl AppCore {
         let _ = fs::remove_file(work.join(VAULT_DIR).join(THROTTLE_FILE));
         let c = AppCore::new(&work.join(VAULT_DIR), &work.join(DB_FILE), Duration::from_secs(600))?;
         let info = match c.unlock(password) {
-            Ok(info) => {
-                self.lock_throttle().reset();
-                info
-            }
+            // il conteggio degli errori resta: chi prova la password dell'archivio in uso non deve
+            // azzerarlo aprendo una copia sua. Lo azzera lo sblocco dell'archivio
+            Ok(info) => info,
             Err(e) if e.code == ErrorCode::WrongPassword => {
                 self.lock_throttle().fail();
                 return Err(CommandError::new(
@@ -379,6 +389,7 @@ impl AppCore {
         let _ = fs::remove_dir_all(&work);
         // cartelle di lavoro del vault (tmp, quarantena, purging)
         let _ = Storage::open(&self.vault_dir);
+        self.lock_throttle().save(); // il file è rimasto da parte con l'archivio di prima
         if had_archive {
             report.set_aside = aside.file_name().map(|n| n.to_string_lossy().into_owned());
         } else {

@@ -51,6 +51,7 @@
     if (ended) return;
     ended = true;
     remember(null);
+    history.replaceState(null, "", "/");
     if (patient) lost = draftsLeft();
     wipe();
     Array.prototype.forEach.call(document.querySelectorAll("button, input, textarea, select"), function (el) {
@@ -178,8 +179,10 @@
   // ───── accesso ─────
   //
   // `{ t: token del QR, k: chiave, a: codice di accesso di questo telefono }`, in esadecimale.
-  // Sta nell'indirizzo, dopo `#`, e nella memoria del browser per questo indirizzo: riaprendo il
-  // browser, o di nuovo il link del QR, basta una delle due.
+  // Arriva nell'indirizzo, dopo `#`, e passa subito nella memoria del browser per questa pagina:
+  // così non resta in vista né nelle schede riaperte, e a collegamento finito si cancella (la
+  // cronologia può comunque ricordare il link del QR). Riaprendo il browser, o di nuovo quel link,
+  // lo stesso telefono rientra.
 
   var STORE = "collegamento";
 
@@ -275,7 +278,8 @@
   // prima di usarlo si conserva: se la risposta si perde o il browser si chiude, vale ancora
   if (!fromHex(link.a || "", 16)) link.a = toHex(nacl.randomBytes(16));
   remember(link);
-  history.replaceState(null, "", "/#t=" + link.t + "&k=" + link.k + "&a=" + link.a);
+  // senza memoria (navigazione privata) l'indirizzo è l'unico posto: ci resta fino alla fine
+  history.replaceState(null, "", remembered().k === link.k ? "/" : "/#t=" + link.t + "&k=" + link.k + "&a=" + link.a);
 
   // ───── sezioni ─────
 

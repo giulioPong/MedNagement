@@ -14,6 +14,8 @@
     "windows": [
       {
         "title": "MedNagement",
+        "create": false,
+        "generalAutofillEnabled": false,
         "width": 1280,
         "height": 860,
         "minWidth": 900,

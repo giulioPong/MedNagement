@@ -55,6 +55,8 @@ test("ripristino da una copia dalla schermata della password", async ({ page }) 
     await dialog.getByRole("button", { name: "Controlla la copia" }).click();
     await expect(dialog.getByText("La copia si apre correttamente.")).toBeVisible();
     await expect(dialog.getByText(/verrà sostituito dalla copia/)).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Sostituisci l'archivio con la copia" })).toBeDisabled();
+    await dialog.getByRole("checkbox", { name: /sostituisci l'archivio attuale/ }).check();
     await dialog.getByRole("button", { name: "Sostituisci l'archivio con la copia" }).click();
     await expect(dialog.getByText(/Archivio ripristinato\./)).toBeVisible();
     await expect(dialog.getByText(/archivio-sostituito-/)).toBeVisible();

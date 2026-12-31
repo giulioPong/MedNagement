@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { api } from "../api/commands";
 
 /**
  * Valore che si copia negli appunti con un clic (cellulare, email). Dopo la copia l'icona
@@ -16,7 +17,7 @@ export function CopyValue({ value, label }: { value: string; label: string }) {
 
   async function copy() {
     try {
-      await navigator.clipboard.writeText(value);
+      await api.copyPrivate(value);
       setState("copied");
     } catch {
       setState("failed");

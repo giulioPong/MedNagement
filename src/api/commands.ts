@@ -156,6 +156,8 @@ export const api = {
   installUpdate: () => call("install_update"),
   /** Licenza di MedNagement o avvisi di terze parti (testo). */
   readLicense: (which: "license" | "notices") => call("read_license", { which }),
+  /** Copia un recapito negli appunti, fuori dalla cronologia di Windows (Win+V). */
+  copyPrivate: (text: string) => call("copy_private", { text }),
   /** Errore dell'interfaccia nei log, GIÀ ripulito da `errorReporting.ts` (niente dati personali). */
   logFrontendError: (kind: string, message: string, stack: string | null) =>
     call("log_frontend_error", { kind, message, stack }),

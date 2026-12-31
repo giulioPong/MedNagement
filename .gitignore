@@ -40,6 +40,7 @@ backups/
 # Local test and temporary data
 test/
 tests/
+!src-tauri/tests/
 __test__/
 __tests__/
 test-results/

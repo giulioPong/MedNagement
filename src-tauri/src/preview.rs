@@ -9,13 +9,21 @@
 //!   Width) scritta nel file o, se manca, una normalizzazione min-max, e inverte MONOCHROME1.
 //!   Dei file multi-frame (es. volumi CBCT) si mostra il primo frame.
 //!
-//! Limiti contro i file malformati o "bombe": dimensioni massime e tetto di memoria per la
-//! decodifica. I buffer intermedi delle librerie non vengono azzerati (come le copie nella
+//! La conversione gira in un processo a parte: lo stesso eseguibile con `--decode-preview`, che
+//! riceve il file dallo standard input e risponde il PNG sullo standard output, senza passare dal
+//! disco. Le librerie di decodifica leggono file che arrivano da fuori, e uno malformato può farle
+//! cadere: cade quel processo, non il programma con l'archivio aperto.
+//!
+//! Limiti contro i file malformati o "bombe": dimensioni massime, tetto di memoria per la
+//! decodifica e tempo massimo. I buffer intermedi delle librerie non vengono azzerati (come le copie nella
 //! WebView): il PNG risultante sì, perché lo tiene chi chiama in `Zeroizing`.
 
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{DynamicImage, ImageEncoder, ImageReader, Limits};
-use std::io::Cursor;
+use std::io::{Cursor, Read, Write};
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::Duration;
 
 /// Lato massimo accettato (una panoramica sta sotto i 4000 pixel, una teleradiografia sotto i 6000).
 const MAX_SIDE: u32 = 12_000;
@@ -82,8 +90,112 @@ fn is_tiff(bytes: &[u8]) -> bool {
     matches!(bytes.get(..4), Some(b"II*\0") | Some(b"MM\0*"))
 }
 
-/// Converte in PNG (8 bit, compressione veloce: serve solo a mostrarlo).
+const DECODE_ARG: &str = "--decode-preview";
+/// Oltre, il processo di conversione si chiude: un file malformato può farlo girare a vuoto.
+const DECODE_TIMEOUT: Duration = Duration::from_secs(60);
+const EXIT_UNSUPPORTED: i32 = 10;
+const EXIT_TOO_LARGE: i32 = 11;
+const EXIT_PANIC: i32 = 12;
+
+impl Convert {
+    fn as_arg(self) -> &'static str {
+        match self {
+            Convert::Tiff => "tiff",
+            Convert::Dicom => "dicom",
+        }
+    }
+}
+
+/// Converte in PNG, in un processo a parte.
 pub fn to_png(kind: Convert, bytes: &[u8]) -> Result<Vec<u8>, PreviewError> {
+    // nei test della libreria l'eseguibile è quello dei test: lì il processo a parte non c'è (lo
+    // prova tests/anteprima.rs) e un panic si ferma qui
+    if cfg!(test) {
+        return std::panic::catch_unwind(|| decode(kind, bytes)).unwrap_or(Err(PreviewError::Unsupported));
+    }
+    let exe = std::env::current_exe().map_err(|_| PreviewError::Unsupported)?;
+    to_png_with(&exe, kind, bytes)
+}
+
+/// Come `to_png`, con l'eseguibile indicato.
+pub fn to_png_with(exe: &Path, kind: Convert, bytes: &[u8]) -> Result<Vec<u8>, PreviewError> {
+    let mut cmd = Command::new(exe);
+    cmd.args([DECODE_ARG, kind.as_arg()]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = cmd.spawn().map_err(|e| {
+        tracing::warn!(kind = ?e.kind(), "conversione per l'anteprima non avviata");
+        PreviewError::Unsupported
+    })?;
+    let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(PreviewError::Unsupported);
+    };
+    std::thread::scope(|s| {
+        s.spawn(move || {
+            let _ = stdin.write_all(bytes); // fallisce se il processo è caduto: lo dice il suo esito
+        });
+        let (done, result) = std::sync::mpsc::channel();
+        s.spawn(move || {
+            let mut png = Vec::new();
+            let read = stdout.take(MAX_DECODE_BYTES).read_to_end(&mut png);
+            let _ = done.send(read.map(|_| png));
+        });
+        let png = result.recv_timeout(DECODE_TIMEOUT);
+        if !matches!(png, Ok(Ok(_))) {
+            let _ = child.kill(); // chiude i canali: i due thread finiscono
+        }
+        let code = child.wait().ok().and_then(|st| st.code());
+        match (code, png) {
+            (Some(0), Ok(Ok(png))) if !png.is_empty() => Ok(png),
+            (Some(EXIT_TOO_LARGE), _) => Err(PreviewError::TooLarge),
+            (Some(EXIT_UNSUPPORTED), _) => Err(PreviewError::Unsupported),
+            _ => {
+                tracing::warn!(code, "conversione per l'anteprima interrotta: file malformato?");
+                Err(PreviewError::Unsupported)
+            }
+        }
+    })
+}
+
+/// Il processo di conversione. `None` se gli argomenti non lo chiedono.
+pub fn cli_main(args: &[String]) -> Option<i32> {
+    if args.get(1).map(String::as_str) != Some(DECODE_ARG) {
+        return None;
+    }
+    let kind = match args.get(2).map(String::as_str) {
+        Some("tiff") => Convert::Tiff,
+        Some("dicom") => Convert::Dicom,
+        _ => return Some(EXIT_UNSUPPORTED),
+    };
+    // una caduta non deve aprire finestre né lasciare un dump, che conterrebbe la radiografia
+    #[cfg(windows)]
+    // SAFETY: imposta solo un flag di questo processo
+    unsafe {
+        use windows_sys::Win32::System::Diagnostics::Debug::{SetErrorMode, SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX};
+        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    }
+    std::panic::set_hook(Box::new(|_| std::process::exit(EXIT_PANIC)));
+    let mut bytes = Vec::new();
+    if std::io::stdin().lock().read_to_end(&mut bytes).is_err() {
+        return Some(EXIT_UNSUPPORTED);
+    }
+    Some(match decode(kind, &bytes) {
+        Ok(png) => {
+            let mut out = std::io::stdout().lock();
+            if out.write_all(&png).and_then(|()| out.flush()).is_ok() { 0 } else { EXIT_UNSUPPORTED }
+        }
+        Err(PreviewError::TooLarge) => EXIT_TOO_LARGE,
+        Err(PreviewError::Unsupported) => EXIT_UNSUPPORTED,
+    })
+}
+
+/// La conversione vera (8 bit, compressione veloce: serve solo a mostrarlo).
+fn decode(kind: Convert, bytes: &[u8]) -> Result<Vec<u8>, PreviewError> {
     let img = match kind {
         Convert::Tiff => decode_tiff(bytes)?,
         Convert::Dicom => decode_dicom(bytes)?,

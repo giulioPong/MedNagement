@@ -1,0 +1,35 @@
+# Aggiornamenti delle dipendenze: una pull request a settimana per gruppo, provata dalla CI.
+# Quelle delle azioni aggiornano lo SHA e il commento con la versione.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown: # una versione appena uscita può essere compromessa: si aspetta che se ne accorgano
+      default-days: 7
+    groups:
+      azioni:
+        patterns: ["*"]
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown: # una versione appena uscita può essere compromessa: si aspetta che se ne accorgano
+      default-days: 7
+    groups:
+      npm:
+        patterns: ["*"]
+        update-types: [minor, patch]
+  - package-ecosystem: cargo
+    directories:
+      - /src-tauri
+      - /src-tauri/fuzz
+    schedule:
+      interval: weekly
+    cooldown: # una versione appena uscita può essere compromessa: si aspetta che se ne accorgano
+      default-days: 7
+    groups:
+      cargo:
+        patterns: ["*"]
+        update-types: [minor, patch]

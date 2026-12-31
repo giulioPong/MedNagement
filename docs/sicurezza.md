@@ -30,6 +30,14 @@ flowchart LR
 - **Parametri difesi.** I parametri di Argon2id letti da `vault.meta` sono limitati a un
   intervallo sicuro (niente downgrade, niente richieste di memoria assurde) e l'header è
   autenticato come AAD: alterarlo fa fallire l'apertura.
+- **Password nuove controllate** ([`password.rs`](../src-tauri/src/crypto/password.rs)): almeno 10
+  caratteri, niente sequenze, ripetizioni, sole cifre o parole comuni e dello studio con un numero in
+  fondo. È un filtro sui casi evidenti, non una misura della robustezza: chi ruba il disco può provare
+  password senza limiti, quindi serve comunque una frase difficile. Una password già in uso continua ad
+  aprire anche se oggi verrebbe rifiutata.
+- **Tentativi limitati nel programma**: dopo 5 errori l'attesa cresce, anche riavviando, aprendo
+  un'altra copia o ripristinandola. Il limite non riguarda chi prova la password su una copia dei file
+  con un programma suo: lì conta solo la password.
 - **Chiavi solo in RAM**, azzerate quando non servono più (`zeroize`).
 
 ## Documenti cifrati (`.enc`)
@@ -47,7 +55,8 @@ blocco_0 | blocco_1 | ... | blocco_ultimo     (ognuno: ciphertext + tag GCM da 1
 - Dimensione e SHA-256 si verificano a ogni apertura.
 - I documenti si decifrano in streaming in Rust e si mostrano **solo in memoria**: anche file da
   gigabyte non passano dalla WebView, e nessuna copia in chiaro finisce su disco. TIFF e DICOM
-  si convertono in PNG in memoria ([`preview.rs`](../src-tauri/src/preview.rs)).
+  si convertono in PNG in memoria ([`preview.rs`](../src-tauri/src/preview.rs)), in un processo a
+  parte: un file malformato può far cadere quello, non il programma con l'archivio aperto.
 
 ## Registro degli accessi
 
@@ -64,7 +73,19 @@ della sua scheda; quelli senza scheda non hanno un identificativo a cui riferirs
 - **IPC stretto**: l'interfaccia passa a Rust solo percorsi e identificativi; è Rust ad aprire,
   cifrare e decifrare i file.
 - **Permessi Tauri minimi**: solo le finestre native di apertura e salvataggio.
-- Menu contestuale della WebView disattivato ("Salva immagine con nome" salverebbe in chiaro).
+- Menu contestuale della WebView disattivato ("Salva immagine con nome" salverebbe in chiaro) e
+  nella barra dei PDF niente Salva né Stampa: i documenti in chiaro escono dai comandi del programma,
+  che li annotano nel registro. Le scorciatoie da tastiera del visualizzatore dipendono da WebView2.
+- **La finestra resta sulle sue pagine** ([`webview.rs`](../src-tauri/src/webview.rs)): nessun sito
+  esterno, nemmeno da un link dentro un PDF, nessuna finestra nuova, nessun download.
+- **Niente completamento automatico**: WebView2 terrebbe in chiaro nel suo profilo i nomi scritti nei
+  moduli. È spento, e a ogni avvio si sovrascrive e cancella ciò che le versioni precedenti possono
+  aver salvato. Su un disco SSD una sovrascrittura non garantisce che i dati vecchi spariscano: per
+  questo serve BitLocker.
+- **Recapiti copiati** con un clic: fuori dalla cronologia degli appunti di Windows e dalla
+  sincronizzazione con altri dispositivi. Restano negli appunti finché non si copia altro.
+- **Il blocco automatico sta nel database cifrato**: modificare `preferences.json` non lo spegne.
+- **Ripristino da ZIP**: percorsi controllati e dimensione estratta limitata, contro gli ZIP gonfiati.
 - **Aggiornamenti firmati** con minisign: la chiave privata non sta nel repository, e un
   aggiornamento con firma non valida viene scartato.
 - **Log diagnostici** con nomi dei comandi, codici d'errore e durate. Degli errori dell'interfaccia
@@ -116,9 +137,10 @@ paziente davanti e fissargli un appuntamento.
   invio; può solo chiudere, non aprire nulla.
 - **Abbinamento**: il QR contiene un token di 128 bit, valido una volta sola; il primo telefono che
   lo usa registra un suo codice di accesso (128 bit), chi fotografa il QR dopo non entra. Token,
-  chiave e codice di accesso restano sul telefono, nell'indirizzo della pagina e nella memoria del
-  browser, così riaprendolo lo stesso telefono rientra; non valgono più nulla quando il collegamento
-  si chiude. La pagina in sé è uguale per tutti e non contiene dati.
+  chiave e codice di accesso restano nella memoria del browser del telefono, così riaprendolo lo stesso
+  telefono rientra; la pagina li toglie subito dall'indirizzo e li cancella quando il collegamento si
+  chiude (in navigazione privata, dove quella memoria può mancare, restano nell'indirizzo fino alla
+  fine). La pagina in sé è uguale per tutti e non contiene dati.
 - **Cifratura applicativa**: la chiave (256 bit) sta nel QR dopo `#`, parte che il browser non
   manda mai al server. Il telefono ridimensiona foto e documenti fotografati in JPEG (perdendo anche
   i dati nascosti, come la posizione; gli altri file partono come sono) e li cifra, nome compreso,
@@ -128,8 +150,10 @@ paziente davanti e fissargli un appuntamento.
   risposta del computer (i dati attuali della scheda) torna cifrata con la stessa chiave.
 - **Sulla rete passano solo dati cifrati**: chi ascolta il Wi-Fi non vede file né dati, non può inviarne
   (senza chiave non si decifrano: contano come tentativi falliti) né rimandare quelle viste (nonce
-  già usato). Nella cronologia del browser del telefono restano l'indirizzo, la chiave e l'accesso, non il
-  nome del paziente; dopo la chiusura del collegamento non servono più a nulla.
+  già usato). La cronologia del browser del telefono può conservare l'indirizzo del QR con token e
+  chiave (non il nome del paziente), anche se la pagina li toglie dalla barra. Dopo la chiusura del
+  collegamento non danno più accesso a nulla, ma chi avesse anche registrato il traffico Wi-Fi di quel
+  collegamento potrebbe decifrarlo: per questo conviene cancellare la cronologia.
 - **Intestazioni**: Host verificato (contro il DNS rebinding), CSP che permette solo risorse dello
   stesso server, niente cache, niente referrer.
 - **Blocco per inattività**: un salvataggio riuscito dal telefono conta come attività, perché qualcuno

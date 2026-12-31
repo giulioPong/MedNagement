@@ -1,13 +1,16 @@
 pub mod backup;
+mod clipboard;
 mod commands;
 mod crypto;
 mod db;
 mod logging;
 mod phone;
-mod preview;
+#[doc(hidden)] // pubblico solo per `main` e per tests/anteprima.rs
+pub mod preview;
 mod scheduled_task;
 mod session_watcher;
 mod storage;
+mod webview;
 
 /// Programma di Windows dal percorso di sistema (`%SystemRoot%\\System32\\…`): mai cercato per
 /// nome, che lo farebbe trovare prima nella cartella dell'app.

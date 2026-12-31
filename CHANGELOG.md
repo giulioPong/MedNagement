@@ -4,6 +4,26 @@ Le stesse note, più brevi, accompagnano ogni release su GitHub e l'avviso di ag
 nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 [release su GitHub](https://github.com/giulioPong/MedNagement/releases).
 
+## Prossima versione
+
+**Password e blocco**
+- Una password nuova troppo facile da indovinare, come `1234567890` o "Studio2026", non viene accettata.
+  Quella che usi già continua ad aprire: se è di questo tipo, cambiala dalle Impostazioni.
+- L'attesa dopo le password sbagliate resta anche se nel frattempo si apre o si ripristina un'altra copia.
+- Il blocco automatico non si può più spegnere modificando un file nella cartella dei dati.
+
+**Dati dei pazienti**
+- Il browser integrato non conserva più i nomi scritti nei moduli, e quelli già salvati si cancellano
+  all'avvio.
+- Telefono ed email copiati con un clic non finiscono nella cronologia degli appunti di Windows.
+- I PDF si salvano e si stampano solo con i pulsanti del programma, e un link dentro un PDF non apre siti.
+- La pagina del telefono toglie la chiave dall'indirizzo appena si collega e la dimentica alla fine.
+
+**Più solido**
+- Una radiografia DICOM o TIFF danneggiata non fa più chiudere il programma.
+- Per sostituire l'archivio con una copia serve una conferma in più, e uno ZIP gonfiato ad arte non
+  riempie il disco.
+
 ## 0.9.1
 
 **Da fare dopo l'aggiornamento**

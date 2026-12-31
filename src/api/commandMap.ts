@@ -156,6 +156,7 @@ export interface CommandMap {
   check_update: Cmd<NoArgs, UpdateInfo | null>;
   install_update: Cmd<NoArgs, void>;
   read_license: Cmd<{ which: "license" | "notices" }, string>;
+  copy_private: Cmd<{ text: string }, void>;
   log_frontend_error: Cmd<{ kind: string; message: string; stack: string | null }, void>;
 }
 
