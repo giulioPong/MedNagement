@@ -5,7 +5,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'" />
   <meta name="referrer" content="no-referrer" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Domande frequenti su MedNagement</title>
+  <title>Domande frequenti sul gestionale dentistico MedNagement</title>
   <meta name="description" content="Cosa serve per installare MedNagement, cosa fa e cosa non fa, come importare il vecchio archivio e cosa succede se dimentichi la password." />
   <meta name="color-scheme" content="light" />
   <link rel="icon" type="image/png" href="icon.png" />
@@ -22,20 +22,23 @@
         <span>MedNagement</span>
       </a>
       <nav aria-label="Sezioni">
-        <a href="./#richiami">Funzioni</a>
-        <a href="./#privacy">Privacy</a>
-        <a href="./#chi">Chi lo fa</a>
-        <a href="./#limiti">Cosa non fa</a>
-        <a href="guida.html">Guida</a>
-        <a href="domande.html" aria-current="page">Domande</a>
+        <button class="menu-button" type="button" popovertarget="menu" aria-controls="menu">Menu</button>
+        <div class="menu" id="menu" popover>
+          <a href="./#richiami">Funzioni</a>
+          <a href="./#privacy">Privacy</a>
+          <a href="./#chi">Chi lo fa</a>
+          <a href="./#limiti">Cosa non fa</a>
+          <a href="guida.html">Guida</a>
+          <a href="domande.html" aria-current="page">Domande</a>
+        </div>
       </nav>
-      <a class="btn btn-small" href="demo/">Prova la demo</a>
+      <a class="btn btn-small" href="demo/" aria-label="Prova la demo">Prova<span>&nbsp;la demo</span></a>
     </div>
   </header>
 
   <main id="contenuto" class="faq">
     <div class="narrow">
-      <h1>Tutte le domande</h1>
+      <h1>Domande frequenti su MedNagement</h1>
 
       <section id="installare">
         <h2>Cosa serve per installarlo?</h2>

@@ -48,11 +48,25 @@ a:hover { color: var(--ink); }
 .top .row { display: flex; align-items: center; gap: 28px; height: var(--bar); }
 .brand { display: inline-flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; font-weight: 700; font-size: 1.2rem; letter-spacing: -0.02em; }
 .brand:hover { color: inherit; }
-.top nav { display: flex; gap: 28px; margin-left: auto; }
+.top nav { margin-left: auto; }
+/* Le voci sono in fila; sotto i 1020 px stanno in un pannello (popover) che si apre con "Menu". */
+.menu { position: static; display: flex; gap: 28px; width: auto; height: auto; margin: 0; padding: 0; border: 0; overflow: visible; background: none; color: inherit; }
+.menu-button { display: none; padding: 12px 4px; border: 0; background: none; color: #fff; font: 700 1rem/1.1 var(--text); cursor: pointer; }
+.menu-button:hover { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 8px; }
 .top nav a { color: #fff; white-space: nowrap; text-decoration: none; }
 .top nav a:hover, .top nav a[aria-current] { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 8px; }
 .top :focus-visible, .hero :focus-visible, .ink :focus-visible { outline-color: #fff; }
-@media (max-width: 1020px) { .top nav { display: none; } .top .row { justify-content: space-between; } }
+@media (max-width: 1020px) {
+  .top .row { gap: 16px; }
+  .menu-button { display: block; }
+  .menu { position: fixed; inset: calc(var(--bar) + 8px) var(--side) auto auto; display: none; width: min(300px, 100vw - 2 * var(--side)); max-height: calc(100dvh - var(--bar) - 24px); padding: 8px 0; overflow: auto; border-radius: 8px; background: #fff; box-shadow: 0 0 0 1px rgba(34, 19, 79, 0.22), 0 24px 44px -16px rgba(34, 19, 79, 0.6); }
+  .menu:popover-open { display: grid; gap: 0; }
+  .top .menu a { padding: 12px 20px; color: var(--ink); }
+  .top .menu a:hover { background: var(--lilla); }
+  .top .menu a:focus-visible { outline-color: var(--violet); outline-offset: -3px; }
+  /* Browser senza popover: niente pulsante che non fa nulla, i collegamenti sono anche nel piede */
+  @supports not selector(:popover-open) { .menu-button { display: none; } }
+}
 
 /* Pulsanti */
 .cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
@@ -68,7 +82,8 @@ a:hover { color: var(--ink); }
 .hero .btn-primary { background: var(--gesso); border-color: var(--gesso); color: var(--ink); }
 .top .btn:hover, .hero .btn:hover { background: #fff; border-color: #fff; color: var(--ink); }
 .btn-small { padding: 10px 16px; font-size: 1rem; }
-@media (max-width: 380px) { .top .row { gap: 12px; } .top .btn { padding-inline: 11px; } }
+@media (max-width: 460px) { .top .row { gap: 10px; } .top .btn { padding-inline: 11px; } .top .brand { gap: 7px; font-size: 1.1rem; } .top .btn span { display: none; } }
+@media (max-width: 350px) { .top .brand { gap: 5px; font-size: 1rem; } .top .row { gap: 6px; } }
 
 /* Apertura: testo e video affiancati, il video si vede intero senza scorrere */
 .hero { padding: clamp(36px, 5vw, 80px) 0 clamp(48px, 6vw, 88px); color: #fff; background: var(--violet-deep); }
@@ -228,6 +243,7 @@ code { padding: 1px 6px; border-radius: 6px; background: var(--lilla); font: 0.8
 .folders { margin: 18px 0 0; padding: 24px; overflow-x: auto; border-radius: 8px; background: #FBF0CC; font: 0.95rem/1.75 var(--mono); }
 
 /* Guida e scheda privacy, generate da docs/ (build-site.mjs) */
+.doc { overflow-wrap: break-word; }
 .doc h1 { font-size: clamp(2.1rem, 4.6vw, 3.4rem); line-height: 1.05; }
 .doc h2 { margin-top: 56px; }
 .doc h3 { margin: 32px 0 0; font-size: 1.25rem; line-height: 1.3; }
