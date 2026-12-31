@@ -129,6 +129,26 @@ for (const w of ["400", "700"]) {
 }
 cpSync(join(root, "src-tauri", "icons", "icon.png"), join(out, "icon.png"));
 cpSync(demo, join(out, "demo"), { recursive: true });
+
+// Anteprima del link condiviso (WhatsApp, email, social): titolo e descrizione della pagina, più
+// l'immagine di scripts/share-image.mjs. Gli indirizzi devono essere assoluti.
+const [owner, project] = repo.split("/");
+const site = `https://${owner.toLowerCase()}.github.io/${project}/`;
+for (const [file, path, fixed] of [
+  ...readdirSync(out).filter((f) => f.endsWith(".html")).map((f) => [f, f === "index.html" ? "" : f]),
+  ["demo/index.html", "demo/", { title: "Prova la demo di MedNagement", description: "Il gestionale per lo studio dentistico, da provare nel browser con pazienti inventati. Non installi niente e nulla viene salvato." }],
+]) {
+  const html = readFileSync(join(out, file), "utf8");
+  const title = fixed?.title ?? /<title>(.*?)<\/title>/.exec(html)[1];
+  const description = fixed?.description ?? /<meta name="description" content="([^"]*)"/.exec(html)[1];
+  const tags = [
+    ["og:type", "website"], ["og:site_name", "MedNagement"], ["og:locale", "it_IT"],
+    ["og:url", site + path], ["og:title", title], ["og:description", description],
+    ["og:image", `${site}img/condivisione.jpg`], ["og:image:width", "1200"], ["og:image:height", "630"],
+    ["og:image:alt", "MedNagement: il gestionale che resta nel tuo studio dentistico"],
+  ].map(([k, v]) => `  <meta property="${k}" content="${v}" />\n`).join("");
+  writeFileSync(join(out, file), html.replace("</head>", () => `${tags}  <meta name="twitter:card" content="summary_large_image" />\n</head>`));
+}
 // GitHub Pages: file serviti così come sono, senza elaborazione Jekyll
 writeFileSync(join(out, ".nojekyll"), "");
 

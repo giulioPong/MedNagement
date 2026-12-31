@@ -13,6 +13,10 @@ if (navigator.share) {
   }
 }
 
+// Menu sul telefono: una voce porta a un punto della stessa pagina, quindi il pannello va chiuso.
+const menu = document.getElementById("menu");
+menu.addEventListener("click", (e) => { if (e.target.closest("a") && menu.hidePopover) menu.hidePopover(); });
+
 const close = matchMedia("(max-width: 720px)").matches; // come nei <source> della pagina
 
 const demos = [...document.querySelectorAll(".demo")].map((demo) => {

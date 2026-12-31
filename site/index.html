@@ -24,14 +24,17 @@
         <span>MedNagement</span>
       </a>
       <nav aria-label="Sezioni">
-        <a href="#richiami">Funzioni</a>
-        <a href="#privacy">Privacy</a>
-        <a href="#chi">Chi lo fa</a>
-        <a href="#limiti">Cosa non fa</a>
-        <a href="guida.html">Guida</a>
-        <a href="#domande">Domande</a>
+        <button class="menu-button" type="button" popovertarget="menu" aria-controls="menu">Menu</button>
+        <div class="menu" id="menu" popover>
+          <a href="#richiami">Funzioni</a>
+          <a href="#privacy">Privacy</a>
+          <a href="#chi">Chi lo fa</a>
+          <a href="#limiti">Cosa non fa</a>
+          <a href="guida.html">Guida</a>
+          <a href="#domande">Domande</a>
+        </div>
       </nav>
-      <a class="btn btn-small" href="demo/">Prova la demo</a>
+      <a class="btn btn-small" href="demo/" aria-label="Prova la demo">Prova<span>&nbsp;la demo</span></a>
     </div>
   </header>
 
