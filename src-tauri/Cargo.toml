@@ -71,7 +71,7 @@ windows-sys = { version = "0.61", features = [
 ] }
 # barra dei PDF (webview.rs): le stesse versioni già usate da Tauri
 webview2-com = "0.39"
-windows-core = "0.62"
+windows-core = "0.101"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
