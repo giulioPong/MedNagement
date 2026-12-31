@@ -89,7 +89,7 @@ function markdown(text) {
 
 const shell = readFileSync(join(root, "site", "domande.html"), "utf8").replace(' aria-current="page"', "");
 for (const [page, source, title, description] of [
-  ["guida.html", "guida-studio.md", "Guida per lo studio", "Primo avvio, uso quotidiano, backup e cosa fare se qualcosa va storto. Non serve nessuna conoscenza di informatica."],
+  ["guida.html", "guida-studio.md", "Guida al gestionale dentistico", "Primo avvio, uso quotidiano, backup e cosa fare se qualcosa va storto. Non serve nessuna conoscenza di informatica."],
   ["scheda-privacy.html", "privacy-scheda-tecnica.md", "Scheda tecnica per il GDPR", "Come MedNagement tratta e protegge i dati dei pazienti: per il registro dei trattamenti e il consulente privacy."],
 ]) {
   const body = markdown(readFileSync(join(root, "docs", source), "utf8"))
@@ -130,10 +130,30 @@ for (const w of ["400", "700"]) {
 cpSync(join(root, "src-tauri", "icons", "icon.png"), join(out, "icon.png"));
 cpSync(demo, join(out, "demo"), { recursive: true });
 
-// Anteprima del link condiviso (WhatsApp, email, social): titolo e descrizione della pagina, più
-// l'immagine di scripts/share-image.mjs. Gli indirizzi devono essere assoluti.
+// Per i motori di ricerca: indirizzo canonico di ogni pagina, sitemap.xml e, nella pagina iniziale,
+// i dati strutturati del programma. Per il link condiviso (WhatsApp, email, social): titolo e
+// descrizione della pagina, più l'immagine di scripts/share-image.mjs. Gli indirizzi sono assoluti.
+// Un robots.txt qui non servirebbe: vale solo alla radice del dominio.
 const [owner, project] = repo.split("/");
 const site = `https://${owner.toLowerCase()}.github.io/${project}/`;
+const software = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: "MedNagement",
+  description: "Gestionale dentistico gratuito e open source: cartella clinica, agenda, odontogramma e radiografie sul computer dello studio, senza cloud.",
+  url: site,
+  image: `${site}img/condivisione.jpg`,
+  applicationCategory: "BusinessApplication",
+  operatingSystem: "Windows 10, Windows 11",
+  inLanguage: "it",
+  isAccessibleForFree: true,
+  offers: { "@type": "Offer", price: "0", priceCurrency: "EUR" },
+  license: "https://www.apache.org/licenses/LICENSE-2.0",
+  author: { "@type": "Person", name: "Giulio Pongetti", url: `https://github.com/${owner}` },
+  sameAs: `https://github.com/${repo}`,
+  ...(installer && { softwareVersion: installer.version, downloadUrl: installer.url }),
+};
+const pages = [];
 for (const [file, path, fixed] of [
   ...readdirSync(out).filter((f) => f.endsWith(".html")).map((f) => [f, f === "index.html" ? "" : f]),
   ["demo/index.html", "demo/", { title: "Prova la demo di MedNagement", description: "Il gestionale per lo studio dentistico, da provare nel browser con pazienti inventati. Non installi niente e nulla viene salvato." }],
@@ -141,14 +161,26 @@ for (const [file, path, fixed] of [
   const html = readFileSync(join(out, file), "utf8");
   const title = fixed?.title ?? /<title>(.*?)<\/title>/.exec(html)[1];
   const description = fixed?.description ?? /<meta name="description" content="([^"]*)"/.exec(html)[1];
+  pages.push(site + path);
+  const search = [
+    `  <link rel="canonical" href="${site + path}" />\n`,
+    fixed ? `  <meta name="description" content="${description}" />\n` : "",
+    // blocco di dati, non codice: la CSP della pagina non lo riguarda
+    path === "" ? `  <script type="application/ld+json">${JSON.stringify(software).replace(/</g, "\\u003c")}</script>\n` : "",
+  ].join("");
   const tags = [
     ["og:type", "website"], ["og:site_name", "MedNagement"], ["og:locale", "it_IT"],
     ["og:url", site + path], ["og:title", title], ["og:description", description],
     ["og:image", `${site}img/condivisione.jpg`], ["og:image:width", "1200"], ["og:image:height", "630"],
     ["og:image:alt", "MedNagement: il gestionale che resta nel tuo studio dentistico"],
   ].map(([k, v]) => `  <meta property="${k}" content="${v}" />\n`).join("");
-  writeFileSync(join(out, file), html.replace("</head>", () => `${tags}  <meta name="twitter:card" content="summary_large_image" />\n</head>`));
+  writeFileSync(join(out, file), html.replace("</head>", () => `${search}${tags}  <meta name="twitter:card" content="summary_large_image" />\n</head>`));
 }
+writeFileSync(join(out, "sitemap.xml"), `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${pages.map((url) => `  <url><loc>${url}</loc></url>`).join("\n")}
+</urlset>
+`);
 // GitHub Pages: file serviti così come sono, senza elaborazione Jekyll
 writeFileSync(join(out, ".nojekyll"), "");
 
