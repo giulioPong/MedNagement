@@ -440,6 +440,104 @@ label {
   letter-spacing: 0.04em;
 }
 
+/* sicurezza di una password nuova: barra a quattro tacche e "?" con i criteri */
+.pw-strength {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.5rem;
+}
+
+.pw-strength-bar {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.pw-strength-bar > span {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--linea);
+}
+.pw-strength-bar[data-level="1"] > .on { background: #d64545; }
+.pw-strength-bar[data-level="2"] > .on { background: #d98a1f; }
+.pw-strength-bar[data-level="3"] > .on { background: #5b9a3c; }
+.pw-strength-bar[data-level="4"] > .on { background: #2e8b57; }
+
+.pw-strength-label {
+  min-width: 5.5rem;
+  color: var(--inchiostro-tenue);
+  font-weight: 700;
+}
+
+.pw-strength-help {
+  position: relative;
+}
+
+.pw-strength-help > button {
+  width: 32px;
+  height: 32px;
+  border: 2px solid var(--border-control);
+  border-radius: 50%;
+  background: var(--superficie);
+  color: var(--inchiostro);
+  font: inherit;
+  font-weight: 700;
+  cursor: help;
+}
+
+.pw-strength-tip {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: 5;
+  display: none;
+  width: min(24rem, 80vw);
+  padding: 0.8rem 1rem;
+  border: 1px solid var(--linea);
+  border-radius: var(--raggio);
+  background: var(--superficie);
+  color: var(--inchiostro);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25);
+  font-size: 0.95rem;
+}
+/* ponte verso il "?": il riquadro non sparisce passandoci sopra con il mouse */
+.pw-strength-tip::after {
+  content: "";
+  position: absolute;
+  inset: 100% 0 auto;
+  height: 10px;
+}
+.pw-strength-help:hover .pw-strength-tip,
+.pw-strength-help:focus-within .pw-strength-tip {
+  display: block;
+}
+
+.pw-strength-tip ul {
+  margin: 0.4rem 0;
+  padding: 0;
+  list-style: none;
+}
+.pw-strength-tip li {
+  display: flex;
+  gap: 0.5rem;
+  color: var(--inchiostro-tenue);
+}
+.pw-strength-tip li.ok {
+  color: var(--inchiostro);
+}
+
+.external-url {
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--linea);
+  border-radius: var(--raggio);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  max-height: 9rem;
+  overflow-y: auto;
+}
+
 .splash {
   min-height: 100vh;
   display: grid;
@@ -4543,13 +4641,54 @@ input.recovery-input {
 
 /* ───── foglio stampato ───── */
 
-#print-root {
+#print-root,
+.print-document {
   display: none;
 }
 
 @media print {
   @page {
     margin: 18mm 16mm;
+  }
+
+  /* un'immagine dal visualizzatore (`printPage("document")`): un foglio solo, orientato come lei */
+  @page document-landscape {
+    size: landscape;
+    margin: 10mm;
+  }
+  @page document-portrait {
+    size: portrait;
+    margin: 10mm;
+  }
+
+  body[data-print="document"] > *:not(.print-document) {
+    display: none !important;
+  }
+
+  body[data-print="document"] > .print-document {
+    page: document-portrait;
+    display: flex;
+    flex-direction: column;
+    height: 99vh;
+    margin: 0;
+    color: #000;
+  }
+
+  body[data-print="document"] > .print-document.landscape {
+    page: document-landscape;
+  }
+
+  .print-document figcaption {
+    margin-bottom: 4mm;
+    font-size: 10pt;
+  }
+
+  .print-document img {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    object-fit: contain;
+    print-color-adjust: exact;
   }
 
   /* il tema scuro (color-scheme: dark) colorerebbe i margini della pagina */

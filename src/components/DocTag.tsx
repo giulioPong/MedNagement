@@ -147,3 +147,27 @@ export function ToothIcon() {
     </svg>
   );
 }
+
+export function PrintIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false">
+      <path
+        d="M7 8V3h10v5M7 17H4V8h16v9h-3M7 14h10v7H7z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+/** Freccia circolare, nel verso della rotazione. */
+export function RotateIcon({ dir }: { dir: "left" | "right" }) {
+  return (
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" focusable="false" style={dir === "left" ? { transform: "scaleX(-1)" } : undefined}>
+      <path d="M20 4v6h-6M19.5 10A8 8 0 1 0 20 14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}

@@ -65,6 +65,10 @@ export const api = {
   /** Condizioni di un dente (vuoto = sano). */
   setTooth: (patientId: string, tooth: number, conditions: ToothCondition[]) =>
     call("set_tooth", { patientId, tooth, conditions }),
+  /** Orientamento di un'immagine: 0, 90, 180 o 270 gradi in senso orario. */
+  setDocumentRotation: (docId: string, rotation: number) => call("set_document_rotation", { docId, rotation }),
+  /** Da chiamare PRIMA di stampare un documento: lo scrive nel registro degli accessi. */
+  recordDocumentPrint: (docId: string) => call("record_document_print", { docId }),
   setDocumentTeeth: (docId: string, teeth: number[]) => call("set_document_teeth", { docId, teeth }),
   /** Firma dell'informativa privacy: data e documento firmato (entrambi `null` per toglierla). */
   setPrivacy: (patientId: string, signedOn: string | null, documentId: string | null) =>
@@ -158,6 +162,8 @@ export const api = {
   readLicense: (which: "license" | "notices") => call("read_license", { which }),
   /** Copia un recapito negli appunti, fuori dalla cronologia di Windows (Win+V). */
   copyPrivate: (text: string) => call("copy_private", { text }),
+  /** "Prosegui" nell'avviso di `EVENTS.externalLink`: apre nel browser quel link, e solo quello. */
+  openExternalLink: (url: string) => call("open_external_link", { url }),
   /** Errore dell'interfaccia nei log, GIÀ ripulito da `errorReporting.ts` (niente dati personali). */
   logFrontendError: (kind: string, message: string, stack: string | null) =>
     call("log_frontend_error", { kind, message, stack }),
@@ -175,4 +181,5 @@ export const EVENTS = {
   verifyProgress: "verify-progress",
   updateProgress: "update-progress",
   phoneStatus: "phone-status",
+  externalLink: "external-link",
 } as const;

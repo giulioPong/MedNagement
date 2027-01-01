@@ -221,7 +221,7 @@ fn cambio_password_dalla_sessione() {
     let (dir, c) = core();
     c.setup_vault(PW).unwrap();
     assert_eq!(code(c.change_password("sbagliata sbagliata", "nuova password lunga")), ErrorCode::WrongPassword);
-    assert_eq!(code(c.change_password(PW, "corta")), ErrorCode::InvalidInput);
+    assert_eq!(code(c.change_password(PW, "")), ErrorCode::InvalidInput);
     c.change_password(PW, "nuova password lunga").unwrap();
     assert_eq!(count(&audit_actions(&c), "CHANGE_PASSWORD"), 1); // i tentativi falliti non contano
     assert!(c.search_patients("abc", 5).is_ok()); // la sessione resta valida
@@ -1171,7 +1171,7 @@ fn chiave_di_recupero_dalla_creazione_al_recupero() {
     // chiave plausibile ma errata: conta
     let wrong = "0000-0000-0000-0000-0000-0000-0000-0000";
     assert_eq!(code(c.recover_vault(wrong, "nuova password lunga")), ErrorCode::WrongPassword);
-    assert_eq!(code(c.recover_vault(&key, "corta")), ErrorCode::InvalidInput);
+    assert_eq!(code(c.recover_vault(&key, "")), ErrorCode::InvalidInput);
 
     // la chiave scritta a mano, in minuscolo e senza trattini, funziona
     let typed = key.to_lowercase().replace('-', " ");
@@ -1397,16 +1397,49 @@ fn blocco_automatico_di_un_archivio_precedente_preso_dal_file_una_volta_sola() {
 }
 
 #[test]
-fn password_facile_rifiutata_ma_quella_in_uso_apre() {
+fn qualunque_password_purche_non_vuota() {
     let (dir, c) = core();
-    assert_eq!(code(c.setup_vault("1234567890")), ErrorCode::InvalidInput);
+    assert_eq!(code(c.setup_vault("")), ErrorCode::InvalidInput);
     assert!(!c.status().initialized);
-    let key = c.setup_vault(PW).unwrap().recovery_key.unwrap();
+    let key = c.setup_vault("1234").unwrap().recovery_key.unwrap();
     c.confirm_recovery_key().unwrap();
-    assert_eq!(code(c.change_password(PW, "Password2026!")), ErrorCode::InvalidInput);
+    assert_eq!(code(c.change_password("1234", "")), ErrorCode::InvalidInput);
+    c.change_password("1234", "a").unwrap();
     c.lock().unwrap();
-    assert_eq!(code(c.recover_vault(&key, "studiodentistico")), ErrorCode::InvalidInput);
+    assert_eq!(code(c.recover_vault(&key, "")), ErrorCode::InvalidInput);
+    c.unlock("a").unwrap();
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn orientamento_e_stampa_di_un_documento() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    let f = dir.join("rx.jpg");
+    fs::write(&f, data(100)).unwrap();
+    c.upload_documents(&pid, &items(&[s(&f)], "Panoramica"), |_, _| {}).unwrap();
+    let doc = c.list_documents(&pid, None).unwrap().remove(0);
+    assert_eq!(doc.rotation, 0);
+    let rows = || c.with_db(|d| d.verify_audit_chain(None)).unwrap();
+    let before = rows();
+    c.set_document_rotation(&doc.id, 90).unwrap();
+    c.set_document_rotation(&doc.id, 90).unwrap();
+    assert_eq!(rows(), before + 1, "lo stesso orientamento non è una modifica");
+    assert_eq!(code(c.set_document_rotation(&doc.id, 45)), ErrorCode::InvalidInput);
+    assert_eq!(code(c.set_document_rotation("nessuno", 90)), ErrorCode::NotFound);
+    c.lock().unwrap();
+    assert_eq!(code(c.record_document_print(&doc.id)), ErrorCode::Locked);
     c.unlock(PW).unwrap();
+    assert_eq!(c.list_documents(&pid, None).unwrap()[0].rotation, 90, "resta dopo il blocco");
+    // la stampa lascia la sua riga
+    let before = rows();
+    c.record_document_print(&doc.id).unwrap();
+    assert_eq!(rows(), before + 1);
+    // nel cestino: né l'una né l'altra
+    c.delete_document(&doc.id).unwrap();
+    assert_eq!(code(c.set_document_rotation(&doc.id, 0)), ErrorCode::InvalidState);
+    assert_eq!(code(c.record_document_print(&doc.id)), ErrorCode::InvalidState);
     fs::remove_dir_all(dir).ok();
 }
 
@@ -1494,7 +1527,7 @@ fn stato_di_backup_registro_e_sistema() {
     assert!(again.checked_at_ms >= a.checked_at_ms);
 
     let info = c.system_info().unwrap();
-    assert_eq!(info.schema_version, 14);
+    assert_eq!(info.schema_version, 15);
     assert_eq!(info.app_version, env!("CARGO_PKG_VERSION"));
     fs::remove_dir_all(dir).ok();
 }
@@ -3165,6 +3198,8 @@ fn audit_ogni_comando_rifiuta_l_archivio_bloccato() {
     chk!("backup_config", c.backup_config());
     chk!("set_tooth", c.set_tooth(&pid, 36, &["carie".to_string()]));
     chk!("set_document_teeth", c.set_document_teeth(&doc, &[36]));
+    chk!("set_document_rotation", c.set_document_rotation(&doc, 90));
+    chk!("record_document_print", c.record_document_print(&doc));
     chk!("set_privacy", c.set_privacy(&pid, Some("2020-01-01"), None));
     chk!("print_templates", c.print_templates());
     chk!("set_print_templates", c.set_print_templates(PrintTemplates::default()));

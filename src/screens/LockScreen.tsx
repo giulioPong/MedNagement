@@ -4,10 +4,9 @@ import { RestoreDialog } from "../components/RestoreDialog";
 import { useSession } from "../session/SessionContext";
 import { Notices } from "../components/Notices";
 import { formatRecoveryInput, recoveryInputLength, RECOVERY_KEY_CHARS } from "../recovery";
+import { PasswordStrength } from "../components/PasswordStrength";
 import { useStudioName } from "../preferences";
 import { DEMO_PASSWORD } from "../demo";
-
-const MIN_CHARS = 10;
 
 function PasswordField(props: {
   id: string;
@@ -79,7 +78,7 @@ export function LockScreen({ mode: initialMode }: { mode: "setup" | "unlock" }) 
       return setError(`La chiave di recupero ha ${RECOVERY_KEY_CHARS} lettere e cifre: controlla di averla scritta tutta.`);
     }
     if (mode === "setup" || mode === "recover") {
-      if ([...password].length < MIN_CHARS) return setError(`La password deve avere almeno ${MIN_CHARS} caratteri.`);
+      if (!password) return setError("Scrivi una password.");
       if (password !== repeat) return setError("Le due password non coincidono.");
     } else if (password.length === 0) {
       return;
@@ -140,7 +139,7 @@ export function LockScreen({ mode: initialMode }: { mode: "setup" | "unlock" }) 
             <h1>Crea l'archivio dello studio</h1>
             <p className="lead">
               Scegli la password che proteggerà schede, radiografie e documenti. Conviene una frase facile da
-              ricordare, di almeno {MIN_CHARS} caratteri: niente sequenze come 12345 né parole comuni con un numero.
+              ricordare e difficile da indovinare: la barra sotto il campo dice quanto è sicura.
             </p>
             <p className="callout warning" id="pw-warning">
               Subito dopo riceverai una chiave di recupero da stampare: è l'unico modo per rientrare se dimentichi la
@@ -177,6 +176,7 @@ export function LockScreen({ mode: initialMode }: { mode: "setup" | "unlock" }) 
             describedBy={mode === "setup" ? "pw-warning" : __DEMO__ && mode === "unlock" ? "demo-password" : undefined}
             readOnly={busy}
           />
+          {mode !== "unlock" && <PasswordStrength password={password} />}
           {mode !== "unlock" && (
             <PasswordField
               id="repeat"

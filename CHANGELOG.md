@@ -6,9 +6,13 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 
 ## Prossima versione
 
+**Documenti**
+- Un pulsante per stampare immagini e PDF mentre li guardi.
+- Le immagini si girano a destra e a sinistra, e restano come le lasci. Il file originale non cambia.
+
 **Password e blocco**
-- Una password nuova troppo facile da indovinare, come `1234567890` o "Studio2026", non viene accettata.
-  Quella che usi già continua ad aprire: se è di questo tipo, cambiala dalle Impostazioni.
+- Mentre scegli una password, una barra dice quanto è sicura e il "?" accanto mostra i criteri
+  rispettati e quelli no. Non c'è più una lunghezza minima: anche una password semplice è ammessa.
 - L'attesa dopo le password sbagliate resta anche se nel frattempo si apre o si ripristina un'altra copia.
 - Il blocco automatico non si può più spegnere modificando un file nella cartella dei dati.
 
@@ -16,7 +20,8 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 - Il browser integrato non conserva più i nomi scritti nei moduli, e quelli già salvati si cancellano
   all'avvio.
 - Telefono ed email copiati con un clic non finiscono nella cronologia degli appunti di Windows.
-- I PDF si salvano e si stampano solo con i pulsanti del programma, e un link dentro un PDF non apre siti.
+- I PDF si salvano e si stampano solo con i pulsanti del programma.
+- Un link dentro un documento chiede prima di aprire il sito, mostrando l'indirizzo.
 - La pagina del telefono toglie la chiave dall'indirizzo appena si collega e la dimentica alla fine.
 
 **Più solido**

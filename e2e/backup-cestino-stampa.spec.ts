@@ -185,3 +185,39 @@ test("il foglio della chiave di recupero stampa la chiave, su una pagina sola", 
   const pdf = (await page.pdf({ format: "A4" })).toString("latin1");
   expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(1);
 });
+
+test("un'immagine girata resta girata e si stampa così, su un foglio solo", async ({ page }) => {
+  await page.addInitScript(() => {
+    window.print = () => void (document.body.dataset.printed = "1");
+  });
+  await unlock(page);
+  await page.getByRole("combobox", { name: "Cerca un paziente" }).fill("Rossi Mario");
+  await page.getByRole("option", { name: /Rossi Mario/ }).first().click();
+  await page.getByRole("tab", { name: /Documenti/ }).click();
+  const open = () => page.getByRole("button", { name: "Apri Panoramica 2024.jpg" }).click();
+  const viewer = page.getByRole("dialog", { name: /^Documento / });
+  const image = viewer.locator(".image-stage img");
+
+  await open();
+  await expect(image).toBeVisible();
+  await viewer.getByRole("button", { name: "Ruota a destra" }).click();
+  await expect(image).toHaveCSS("transform", "matrix(0, 1, -1, 0, 0, 0)");
+  await viewer.getByRole("button", { name: "Chiudi" }).click();
+  await open();
+  await expect(image).toHaveCSS("transform", "matrix(0, 1, -1, 0, 0, 0)");
+
+  await viewer.getByRole("button", { name: "Stampa" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-printed", "1");
+  const sheet = page.locator(".print-document");
+  await expect(sheet).toContainText("Rossi Mario");
+  const { original, printed } = await page.evaluate(() => {
+    const size = (q: string) => {
+      const i = document.querySelector<HTMLImageElement>(q)!;
+      return [i.naturalWidth, i.naturalHeight];
+    };
+    return { original: size(".image-stage img"), printed: size(".print-document img") };
+  });
+  expect(printed).toEqual([original[1], original[0]]);
+  const pdf = (await page.pdf({ preferCSSPageSize: true })).toString("latin1");
+  expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(1);
+});

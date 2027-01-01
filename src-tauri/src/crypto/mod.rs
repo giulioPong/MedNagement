@@ -64,14 +64,18 @@ use zeroize::Zeroizing;
 mod error;
 mod keystore;
 mod file_enc;
-mod password;
 mod recovery;
 
 pub use error::*;
 pub use keystore::*;
 pub use file_enc::*;
 pub use recovery::*;
-use password::check_password;
+
+/// Una password nuova basta che ci sia: quanto sia robusta lo dice l'interfaccia mentre la si scrive
+/// (`src/passwordStrength.ts`), e la scelta è dello studio.
+fn check_password(password: &str) -> Result<()> {
+    if password.is_empty() { Err(CryptoError::EmptyPassword) } else { Ok(()) }
+}
 
 // ───────── Costanti ─────────
 
@@ -84,8 +88,6 @@ const SALT_LEN: usize = 16;
 const NONCE_LEN: usize = 12;
 const TAG_LEN: usize = 16;
 const STREAM_PREFIX_LEN: usize = 7;
-
-pub const MIN_PASSWORD_CHARS: usize = 10;
 
 const VM_HEADER_LEN: usize = 4 + 1 + 4 + 4 + 4 + SALT_LEN; // 33
 pub const VAULT_META_LEN: usize = VM_HEADER_LEN + NONCE_LEN + KEY_LEN + TAG_LEN; // 93

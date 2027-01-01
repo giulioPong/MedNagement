@@ -297,6 +297,12 @@ export function usePatientActions(id: string, opts: { studio: string; onDeleted:
       return true;
     })) ?? false;
 
+  /** Orientamento di un'immagine; come per i denti, l'errore lo mostra il visualizzatore. */
+  const saveDocumentRotation = async (d: DocumentInfo, rotation: number): Promise<void> => {
+    await api.setDocumentRotation(d.id, rotation);
+    setDocs((list) => list.map((x) => (x.id === d.id ? { ...x, rotation } : x)));
+  };
+
   const restoreDocument = (d: DocumentInfo) =>
     once(pendingKey.restoreDoc(d.id), async () => {
       try {
@@ -377,6 +383,7 @@ export function usePatientActions(id: string, opts: { studio: string; onDeleted:
     downloadDocument,
     changeCategory,
     saveDocumentTeeth,
+    saveDocumentRotation,
     trashDocument,
     afterUpload,
     reloadDocs,

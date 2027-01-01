@@ -10,7 +10,7 @@ Lo schema di [`src-tauri/src/crypto/mod.rs`](../src-tauri/src/crypto/mod.rs).
 
 ```mermaid
 flowchart LR
-    PW["Password<br/>min. 10 caratteri"] --> A["Argon2id<br/>64 MiB · 3 passate"]
+    PW["Password"] --> A["Argon2id<br/>64 MiB · 3 passate"]
     RK["Chiave di recupero<br/>160 bit, solo su carta"] --> A
     A -- KEK --> W["AES-256-GCM<br/>unwrap, header in AAD"]
     W --> MK[["Master key<br/>32 B casuali<br/>vault.meta e vault.recovery"]]
@@ -30,11 +30,11 @@ flowchart LR
 - **Parametri difesi.** I parametri di Argon2id letti da `vault.meta` sono limitati a un
   intervallo sicuro (niente downgrade, niente richieste di memoria assurde) e l'header è
   autenticato come AAD: alterarlo fa fallire l'apertura.
-- **Password nuove controllate** ([`password.rs`](../src-tauri/src/crypto/password.rs)): almeno 10
-  caratteri, niente sequenze, ripetizioni, sole cifre o parole comuni e dello studio con un numero in
-  fondo. È un filtro sui casi evidenti, non una misura della robustezza: chi ruba il disco può provare
-  password senza limiti, quindi serve comunque una frase difficile. Una password già in uso continua ad
-  aprire anche se oggi verrebbe rifiutata.
+- **Password nuove consigliate, non imposte**
+  ([`passwordStrength.ts`](../src/passwordStrength.ts)): mentre si scrive, una barra dice quanto è
+  robusta e un "?" quali criteri mancano (lunghezza, sequenze, parole comuni, solo cifre). Si rifiuta
+  solo una password vuota. Chi ha una copia dei file può provare password senza limiti: con una
+  semplice la cifratura protegge poco, e la scelta è dello studio.
 - **Tentativi limitati nel programma**: dopo 5 errori l'attesa cresce, anche riavviando, aprendo
   un'altra copia o ripristinandola. Il limite non riguarda chi prova la password su una copia dei file
   con un programma suo: lì conta solo la password.
@@ -74,10 +74,12 @@ della sua scheda; quelli senza scheda non hanno un identificativo a cui riferirs
   cifrare e decifrare i file.
 - **Permessi Tauri minimi**: solo le finestre native di apertura e salvataggio.
 - Menu contestuale della WebView disattivato ("Salva immagine con nome" salverebbe in chiaro) e
-  nella barra dei PDF niente Salva né Stampa: i documenti in chiaro escono dai comandi del programma,
+  nella barra dei PDF niente Salva né Stampa: i documenti in chiaro escono dai pulsanti del programma,
   che li annotano nel registro. Le scorciatoie da tastiera del visualizzatore dipendono da WebView2.
-- **La finestra resta sulle sue pagine** ([`webview.rs`](../src-tauri/src/webview.rs)): nessun sito
-  esterno, nemmeno da un link dentro un PDF, nessuna finestra nuova, nessun download.
+- **La finestra resta sulle sue pagine** ([`webview.rs`](../src-tauri/src/webview.rs)): un link verso
+  l'esterno, anche dentro un PDF, si ferma e l'interfaccia mostra l'indirizzo. Solo con "Prosegui" si
+  apre, nel browser del computer e mai dentro il programma. Passano soltanto siti e indirizzi email,
+  non file o altri programmi. Nessun download.
 - **Niente completamento automatico**: WebView2 terrebbe in chiaro nel suo profilo i nomi scritti nei
   moduli. È spento, e a ogni avvio si sovrascrive e cancella ciò che le versioni precedenti possono
   aver salvato. Su un disco SSD una sovrascrittura non garantisce che i dati vecchi spariscano: per

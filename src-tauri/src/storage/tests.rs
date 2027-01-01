@@ -92,7 +92,7 @@ fn cambio_password_atomico_senza_residui_e_file_ancora_leggibili() {
     assert_eq!(&plain[..], &data(5000)[..]);
 
     assert!(matches!(st.change_password("sbagliata sbagliata", PW2, tp()), Err(StorageError::Crypto(_))));
-    assert!(matches!(st.change_password(PW2, "corta", tp()), Err(StorageError::Crypto(CryptoError::PasswordTooShort))));
+    assert!(matches!(st.change_password(PW2, "", tp()), Err(StorageError::Crypto(CryptoError::EmptyPassword))));
     assert!(st.unlock(PW2).is_ok()); // i tentativi falliti non hanno toccato il file
     fs::remove_dir_all(dir).ok();
 }

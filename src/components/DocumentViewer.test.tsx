@@ -25,7 +25,7 @@ const doc = (id: string): DocumentInfo => ({
   sizeBytes: 1000,
   createdAt: "2026-01-01T10:00:00Z",
   deletedAt: null,
-  teeth: [],
+  teeth: [], rotation: 0,
 });
 const DOCS = [doc("a"), doc("b"), doc("c")];
 
@@ -121,5 +121,58 @@ describe("DocumentViewer", () => {
     expect(onDownload).toHaveBeenCalledWith(zip);
     rerender(<DocumentViewer patient={who} docs={[zip]} index={0} onIndex={() => {}} onClose={() => {}} />);
     expect(screen.getByText(/Anteprima non disponibile/).textContent).toMatch(/Esporta in ZIP/);
+  });
+
+  it("ruotare salva l'orientamento, una volta sola con più clic di fila", async () => {
+    const user = userEvent.setup();
+    let release = () => {};
+    const onRotate = vi.fn(() => new Promise<void>((r) => (release = r)));
+    render(<DocumentViewer patient={{ name: "Rossi Mario", birthDate: "1958-03-14", allergies: "" }} docs={[{ ...doc("a"), rotation: 270 }]} index={0} onIndex={() => {}} onClose={() => {}} onRotate={onRotate} />);
+    await act(async () => pending.get("a")!.resolve(new ArrayBuffer(4)));
+    const style = () => screen.getByRole("img", { name: "a.png" }).style.transform;
+    expect(style()).toContain("rotate(270deg)");
+    const right = screen.getByRole("button", { name: "Ruota a destra" });
+    await user.click(right);
+    expect(style()).not.toContain("rotate");
+    await user.click(right);
+    await user.click(right);
+    await act(async () => release());
+    await act(async () => release());
+    expect(onRotate.mock.calls.map((c) => (c as unknown[])[1])).toEqual([0, 180]);
+    await user.click(screen.getByRole("button", { name: "Ruota a sinistra" }));
+    expect(style()).toContain("rotate(90deg)");
+  });
+
+  it("un orientamento non salvato si dice", async () => {
+    const user = userEvent.setup();
+    render(<DocumentViewer patient={{ name: "Rossi Mario", birthDate: "1958-03-14", allergies: "" }} docs={DOCS} index={0} onIndex={() => {}} onClose={() => {}} onRotate={async () => { throw { code: "IO_ERROR", message: "Disco pieno." }; }} />);
+    await act(async () => pending.get("a")!.resolve(new ArrayBuffer(4)));
+    await user.click(screen.getByRole("button", { name: "Ruota a destra" }));
+    expect(await screen.findByText("Orientamento non salvato: Disco pieno.")).toBeTruthy();
+  });
+
+  it("stampa un PDF solo dopo averlo scritto nel registro", async () => {
+    const user = userEvent.setup();
+    const pdf = { ...doc("a"), originalFilename: "referto.pdf", mimeType: "application/pdf" };
+    let allowed = false;
+    const onBeforePrint = vi.fn(async () => {
+      if (!allowed) throw { code: "IO_ERROR", message: "Registro non scritto." };
+    });
+    render(<DocumentViewer patient={{ name: "Rossi Mario", birthDate: "1958-03-14", allergies: "" }} docs={[pdf]} index={0} onIndex={() => {}} onClose={() => {}} onBeforePrint={onBeforePrint} />);
+    await act(async () => pending.get("a")!.resolve(new ArrayBuffer(4)));
+    const print = vi.fn();
+    (screen.getByTitle("referto.pdf") as HTMLIFrameElement).contentWindow!.print = print;
+    await user.click(screen.getByRole("button", { name: "Stampa" }));
+    expect(await screen.findByText("Registro non scritto.")).toBeTruthy();
+    expect(print).not.toHaveBeenCalled();
+    allowed = true;
+    await user.click(screen.getByRole("button", { name: "Stampa" }));
+    expect(print).toHaveBeenCalledTimes(1);
+  });
+
+  it("nel cestino non si stampa", async () => {
+    render(<Viewer index={0} onIndex={() => {}} />);
+    await act(async () => pending.get("a")!.resolve(new ArrayBuffer(4)));
+    expect(screen.queryByRole("button", { name: "Stampa" })).toBeNull();
   });
 });

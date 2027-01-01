@@ -12,9 +12,10 @@ dei pazienti va su internet.
 ## 1. Primo avvio
 
 1. Installa MedNagement e aprilo.
-2. Scegli la **password dell'archivio**: almeno 10 caratteri. Meglio una frase facile da ricordare
-   e difficile da indovinare, per esempio tre o quattro parole a caso. Quelle troppo facili
-   (`1234567890`, "Studio2026") non vengono accettate.
+2. Scegli la **password dell'archivio**: meglio una frase facile da ricordare e difficile
+   da indovinare, per esempio tre o quattro parole a caso. La barra sotto il campo dice quanto è
+   sicura, e il "?" accanto mostra che cosa manca. Una password semplice viene accettata, ma chi
+   ruba il computer la può indovinare: la scelta è dello studio.
 3. Subito dopo compare la **chiave di recupero**: 32 lettere e cifre a gruppi di quattro.
    **Stampala** con "Stampa il foglio" (o trascrivila a mano) e conserva il foglio in un posto
    sicuro, per esempio in cassaforte, lontano dal computer. Poi spunta la casella e premi
@@ -83,6 +84,12 @@ dei pazienti va su internet.
   - L'agenda sta solo su questo computer: se in studio ne usate un'altra, tenetene una sola.
 - **Stampa**: nella scheda, "Stampa", per la scheda del paziente, il consenso informato o
   l'informativa privacy già compilati. Per un PDF scegli la stampante "Microsoft Print to PDF".
+
+- **Immagini e PDF**: aprendo un documento, la stampante in alto lo stampa (un'immagine esce come la
+  vedi, con il nome del paziente). Le due frecce circolari girano l'immagine: resta come la lasci
+  anche la prossima volta, e il file originale non cambia.
+- **Link dentro un documento**: prima di aprire un sito il programma mostra l'indirizzo. Con
+  "Prosegui" si apre nel browser; nel dubbio scegli "Annulla".
 
 ### Il blocco automatico
 

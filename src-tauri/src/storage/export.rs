@@ -315,6 +315,7 @@ fn patient_record_json(r: &Record) -> String {
             "sizeBytes": d.size_bytes,
             "sha256": d.sha256,
             "teeth": d.teeth,
+            "rotation": d.rotation,
         })).collect::<Vec<_>>(),
     });
     serde_json::to_string_pretty(&value).unwrap_or_default()

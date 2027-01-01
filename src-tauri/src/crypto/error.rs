@@ -4,9 +4,7 @@ use super::*;
 
 #[derive(Debug)]
 pub enum CryptoError {
-    PasswordTooShort,
-    /// Lunga abbastanza, ma tra le prime che si provano (vedi `password`).
-    PasswordTooCommon,
+    EmptyPassword,
     /// Password errata OPPURE vault.meta alterato: con GCM non si distinguono.
     WrongPasswordOrCorrupted,
     /// Chiave di recupero scritta male (lunghezza o caratteri): non è una chiave errata.
@@ -27,8 +25,7 @@ pub enum CryptoError {
 impl std::fmt::Display for CryptoError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::PasswordTooShort => write!(f, "password troppo corta (minimo {MIN_PASSWORD_CHARS} caratteri)"),
-            Self::PasswordTooCommon => write!(f, "password troppo facile da indovinare"),
+            Self::EmptyPassword => write!(f, "password vuota"),
             Self::WrongPasswordOrCorrupted => write!(f, "password errata oppure vault.meta danneggiato"),
             Self::InvalidRecoveryKey => write!(f, "chiave di recupero non valida"),
             Self::InvalidMeta(m) => write!(f, "vault.meta non valido: {m}"),

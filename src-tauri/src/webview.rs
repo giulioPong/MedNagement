@@ -1,15 +1,19 @@
 //! La finestra: ciò che il browser integrato (WebView2) può fare oltre a mostrare l'interfaccia.
 //! - Niente completamento automatico (`generalAutofillEnabled` in `tauri.conf.json`): salverebbe
 //!   in chiaro nel suo profilo cognomi, nomi e motivi delle visite scritti nei moduli.
-//! - Nessuna pagina esterna, nemmeno da un link dentro un PDF, e nessun download.
-//! - Niente Salva e Stampa nella barra dei PDF: un documento in chiaro esce solo dai comandi del
+//! - La finestra resta sulle pagine dell'app, e nessun download. Un link verso un sito (per esempio
+//!   dentro un PDF) si ferma e l'interfaccia chiede: con "Prosegui" si apre nel browser del computer.
+//! - Niente Salva e Stampa nella barra dei PDF: un documento in chiaro esce solo dai pulsanti del
 //!   programma, che lo scrivono nel registro degli accessi.
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 use tauri::webview::NewWindowResponse;
-use tauri::{App, Manager, Url, WebviewWindowBuilder};
+use tauri::{App, AppHandle, Emitter, Manager, Url, WebviewWindowBuilder};
+
+const EXTERNAL_LINK_EVENT: &str = "external-link";
 
 /// Crea la finestra di `tauri.conf.json` (che ha `create: false`), dopo aver tolto ciò che le
 /// versioni precedenti hanno lasciato salvare al completamento automatico.
@@ -22,13 +26,29 @@ pub fn open_window(app: &App) -> tauri::Result<()> {
         }
     }
     let config = app.config().app.windows.first().ok_or(tauri::Error::WindowNotFound)?;
+    app.manage(PendingLink::default());
+    let (navigation, new_window) = (app.handle().clone(), app.handle().clone());
     let window = WebviewWindowBuilder::from_config(app, config)?
-        .on_navigation(is_own_page)
-        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .on_navigation(move |url| {
+            let own = is_own_page(url);
+            if !own {
+                ask_before_leaving(&navigation, url);
+            }
+            own
+        })
+        .on_new_window(move |url, _| {
+            ask_before_leaving(&new_window, &url);
+            NewWindowResponse::Deny
+        })
         .on_download(|_, _| false)
         .build()?;
     #[cfg(windows)]
-    window.with_webview(|w| {
+    let frames = app.handle().clone();
+    #[cfg(windows)]
+    window.with_webview(move |w| {
+        if watch_frames(&w.controller(), frames).is_err() {
+            tracing::warn!("link dentro i riquadri non controllati");
+        }
         if hide_pdf_export(&w.controller()).is_err() {
             tracing::warn!("Salva e Stampa restano nella barra dei PDF: WebView2 troppo vecchio?");
         }
@@ -46,6 +66,56 @@ fn is_own_page(url: &Url) -> bool {
         ("http", Some("localhost")) => cfg!(debug_assertions) && url.port() == Some(1420),
         _ => url.as_str() == "about:blank",
     }
+}
+
+/// Il link fermato per ultimo, in attesa della risposta. Il comando che lo apre accetta solo questo:
+/// l'interfaccia non può far aprire al computer un indirizzo qualsiasi.
+#[derive(Default)]
+pub struct PendingLink(Mutex<Option<String>>);
+
+impl PendingLink {
+    fn set(&self, url: &Url) -> bool {
+        let ok = is_web_link(url);
+        if ok {
+            *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(url.to_string());
+        }
+        ok
+    }
+
+    pub fn take(&self, url: &str) -> Option<String> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).take_if(|u| u == url)
+    }
+}
+
+/// Solo siti e indirizzi email: un file o il protocollo di un altro programma non si aprono mai.
+fn is_web_link(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https" | "mailto") && !is_own_page(url)
+}
+
+/// Il link non va nei log: dentro un documento può dire qualcosa del paziente.
+fn ask_before_leaving(app: &AppHandle, url: &Url) {
+    if app.state::<PendingLink>().set(url) {
+        let _ = app.emit(EXTERNAL_LINK_EVENT, url.as_str());
+    }
+}
+
+/// Apre il link con il programma predefinito di Windows. `false` se non ce n'è uno.
+#[cfg(windows)]
+pub fn open_in_browser(url: &str) -> bool {
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (verb, file) = (wide("open"), wide(url));
+    // SAFETY: stringhe terminate da zero, valide per tutta la chiamata; gli altri puntatori nulli
+    let r = unsafe {
+        ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL)
+    };
+    r as isize > 32 // fino a 32 sono codici d'errore
+}
+
+#[cfg(not(windows))]
+pub fn open_in_browser(_url: &str) -> bool {
+    false
 }
 
 /// Cancella il completamento automatico già salvato (`EBWebView\<profilo>\Web Data`): contiene
@@ -76,6 +146,30 @@ fn overwrite(file: &Path) -> std::io::Result<()> {
         left -= n;
     }
     f.sync_all()
+}
+
+/// I PDF stanno in un riquadro della pagina: se un link prova a cambiare solo quello, `on_navigation`
+/// non lo vede.
+#[cfg(windows)]
+fn watch_frames(controller: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller, app: AppHandle) -> windows_core::Result<()> {
+    use webview2_com::NavigationStartingEventHandler;
+    let handler = NavigationStartingEventHandler::create(Box::new(move |_, args| {
+        let Some(args) = args else { return Ok(()) };
+        let mut uri = windows_core::PWSTR::null();
+        // SAFETY: chiamate COM dentro l'evento; `take_pwstr` libera la stringa ricevuta
+        unsafe { args.Uri(&mut uri)? };
+        if let Ok(url) = Url::parse(&webview2_com::take_pwstr(uri))
+            && is_web_link(&url)
+        {
+            // SAFETY: come sopra
+            unsafe { args.SetCancel(true)? };
+            ask_before_leaving(&app, &url);
+        }
+        Ok(())
+    }));
+    let mut token = 0;
+    // SAFETY: chiamata COM sul thread della finestra (`with_webview`), con il controller vivo
+    unsafe { controller.CoreWebView2()?.add_FrameNavigationStarting(&handler, &mut token) }
 }
 
 #[cfg(windows)]
@@ -112,6 +206,21 @@ mod tests {
         ] {
             assert!(!ok(u), "{u}");
         }
+    }
+
+    #[test]
+    fn si_apre_solo_il_link_fermato() {
+        let link = PendingLink::default();
+        let set = |u: &str| link.set(&Url::parse(u).unwrap());
+        for u in ["file:///C:/Windows/System32/calc.exe", "ms-settings:privacy", "javascript:alert(1)", "http://tauri.localhost/"] {
+            assert!(!set(u), "{u}");
+        }
+        assert_eq!(link.take("https://example.com/"), None, "nessun link fermato");
+        assert!(set("https://example.com/a?b=1"));
+        assert_eq!(link.take("https://altro.example/"), None, "un altro indirizzo non passa");
+        assert_eq!(link.take("https://example.com/a?b=1").as_deref(), Some("https://example.com/a?b=1"));
+        assert_eq!(link.take("https://example.com/a?b=1"), None, "una volta sola");
+        assert!(set("mailto:studio@example.com"));
     }
 
     #[test]

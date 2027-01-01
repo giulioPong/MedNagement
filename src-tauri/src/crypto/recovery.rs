@@ -163,7 +163,7 @@ mod tests {
 
         // chiave sbagliata, password nuova troppo corta
         assert!(matches!(recover_vault(&rec, &RecoveryKey::generate(), "nuova password lunga"), Err(CryptoError::WrongPasswordOrCorrupted)));
-        assert!(matches!(recover_vault(&rec, &key, "corta"), Err(CryptoError::PasswordTooShort)));
+        assert!(matches!(recover_vault(&rec, &key, ""), Err(CryptoError::EmptyPassword)));
         // il cambio password non tocca il file di recupero: la chiave resta valida
         let changed = change_password(&nv.meta_bytes, "password originale", "altra password lunga").unwrap();
         assert!(unlock_vault(&changed, "altra password lunga").is_ok());

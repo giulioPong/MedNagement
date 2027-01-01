@@ -102,6 +102,8 @@ export interface CommandMap {
   save_anamnesis: Cmd<{ patientId: string; base: string | null; anamnesis: AnamnesisInput }, Anamnesis>;
   set_tooth: Cmd<{ patientId: string; tooth: number; conditions: ToothCondition[] }, ToothCondition[]>;
   set_document_teeth: Cmd<{ docId: string; teeth: number[] }, number[]>;
+  set_document_rotation: Cmd<{ docId: string; rotation: number }, void>;
+  record_document_print: Cmd<{ docId: string }, void>;
   set_privacy: Cmd<{ patientId: string; signedOn: string | null; documentId: string | null }, Privacy>;
   get_print_templates: Cmd<NoArgs, PrintTemplates>;
   set_print_templates: Cmd<{ templates: PrintTemplates }, PrintTemplates>;
@@ -157,6 +159,7 @@ export interface CommandMap {
   install_update: Cmd<NoArgs, void>;
   read_license: Cmd<{ which: "license" | "notices" }, string>;
   copy_private: Cmd<{ text: string }, void>;
+  open_external_link: Cmd<{ url: string }, void>;
   log_frontend_error: Cmd<{ kind: string; message: string; stack: string | null }, void>;
 }
 
