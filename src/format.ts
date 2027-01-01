@@ -65,6 +65,17 @@ export function formatRelative(ms: number, now = Date.now()): string {
   return d === 1 ? "ieri" : `${d} giorni fa`;
 }
 
+/** Durata arrotondata per una stima: "40 secondi", "12 minuti", "2 ore e 10 minuti". */
+export function formatDuration(seconds: number): string {
+  if (seconds < 60) return plural(Math.max(5, Math.ceil(seconds / 5) * 5), "secondo", "secondi");
+  const min = Math.ceil(seconds / 60);
+  if (min < 60) return plural(min, "minuto", "minuti");
+  const total = Math.ceil(min / 10) * 10;
+  const h = Math.floor(total / 60);
+  const rest = total % 60;
+  return rest === 0 ? plural(h, "ora", "ore") : `${plural(h, "ora", "ore")} e ${rest} minuti`;
+}
+
 const sizeFmt = new Intl.NumberFormat("it-IT", { maximumFractionDigits: 1 });
 
 const countFmt = new Intl.NumberFormat("it-IT");

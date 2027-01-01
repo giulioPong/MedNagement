@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) const MIGRATIONS: &[&str] =
-    &[MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4, MIGRATION_V5, MIGRATION_V6, MIGRATION_V7, MIGRATION_V8, MIGRATION_V9, MIGRATION_V10, MIGRATION_V11, MIGRATION_V12, MIGRATION_V13, MIGRATION_V14, MIGRATION_V15, MIGRATION_V16];
+    &[MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4, MIGRATION_V5, MIGRATION_V6, MIGRATION_V7, MIGRATION_V8, MIGRATION_V9, MIGRATION_V10, MIGRATION_V11, MIGRATION_V12, MIGRATION_V13, MIGRATION_V14, MIGRATION_V15, MIGRATION_V16, MIGRATION_V17];
 
 /// MIGRATION_V1 è congelata: il test `migration_v1_congelata` fallisce se cambia. Un DB già
 /// creato non la rieseguirebbe, quindi ogni modifica allo schema va in una MIGRATION_V2.
@@ -464,4 +464,29 @@ CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit_log
 BEGIN SELECT RAISE(ABORT, 'audit_log è append-only'); END;
 CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_log
 BEGIN SELECT RAISE(ABORT, 'audit_log è append-only'); END;
+"#;
+
+/// V17: nuova chiave principale. `key_ring` ha le chiavi dell'archivio di prima che servono ancora
+/// (vedi `crypto::KeyRing`), in esadecimale: la tabella è cifrata con la chiave nuova come tutto il
+/// database. `rekey_job` e `rekey_pending` sono il punto a cui è arrivata la ricifratura dei documenti,
+/// che si può fermare e riprendere. Solo tabelle nuove.
+pub(super) const MIGRATION_V17: &str = r#"
+CREATE TABLE key_ring (
+    id    INTEGER PRIMARY KEY,
+    kind  TEXT NOT NULL CHECK (kind IN ('audit','archive_id','files')),
+    value TEXT NOT NULL CHECK (length(value) IN (32, 64) AND value NOT GLOB '*[^0-9a-f]*')
+);
+CREATE TABLE rekey_job (
+    id          INTEGER PRIMARY KEY CHECK (id = 1),
+    total_files INTEGER NOT NULL,
+    total_bytes INTEGER NOT NULL,
+    paused      INTEGER NOT NULL DEFAULT 0 CHECK (paused IN (0,1)),
+    finished_at TEXT
+);
+-- name: percorso dentro vault/ ("<id>.enc" o "quarantine/<nome>.enc"); problem: perché è rimasto com'era
+CREATE TABLE rekey_pending (
+    name    TEXT PRIMARY KEY NOT NULL,
+    bytes   INTEGER NOT NULL CHECK (bytes >= 0),
+    problem TEXT CHECK (problem IN ('missing','corrupted','unreadable'))
+);
 "#;

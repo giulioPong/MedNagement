@@ -35,6 +35,16 @@ export const api = {
   changePassword: (oldPassword: string, newPassword: string) =>
     call("change_password", { oldPassword, newPassword }),
 
+  /** Nuova chiave principale: documenti, tempo e spazio, provati su questo computer. */
+  estimateKeyRotation: () => call("estimate_key_rotation"),
+  /** Prepara password e chiave nuove e restituisce la chiave di recupero. Vale dopo `confirmKeyRotation`. */
+  prepareKeyRotation: (password: string, newPassword: string) => call("prepare_key_rotation", { password, newPassword }),
+  confirmKeyRotation: () => call("confirm_key_rotation"),
+  pauseKeyRotation: () => call("pause_key_rotation"),
+  resumeKeyRotation: () => call("resume_key_rotation"),
+  /** A che punto è la ricifratura dei documenti. Non conta come attività per il blocco automatico. */
+  keyRotationStatus: () => call("key_rotation_status"),
+
   // pazienti
   searchPatients: (query: string, limit = 20) => call("search_patients", { query, limit }),
   /** Elenco a pagine; con `query` e `filters` solo i pazienti che corrispondono. */

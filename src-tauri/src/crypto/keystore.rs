@@ -40,6 +40,14 @@ impl KeyStore {
         *self.guard() = Some(Session { keys, last_activity: Instant::now() });
     }
 
+    /// Chiavi nuove per la sessione in corso (cambio della chiave principale). Se nel frattempo è stata
+    /// bloccata resta bloccata.
+    pub fn replace(&self, keys: Keys) {
+        if let Some(s) = self.guard().as_mut() {
+            s.keys = keys;
+        }
+    }
+
     /// Azzera subito le chiavi (Zeroize alla drop).
     pub fn lock(&self) {
         *self.guard() = None;

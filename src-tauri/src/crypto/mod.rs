@@ -22,6 +22,7 @@
 //! chiave file + salt del file ──HKDF──► chiave del singolo file
 //! ```
 //! Cambiare password = ri-cifrare 32 byte di master key: DB e file non si toccano.
+//! Cambiare la master key (`rotation`) ricifra invece database e documenti.
 //!
 //! # vault.meta (93 byte, versione 1)
 //! ```text
@@ -65,11 +66,13 @@ mod error;
 mod keystore;
 mod file_enc;
 mod recovery;
+mod rotation;
 
 pub use error::*;
 pub use keystore::*;
 pub use file_enc::*;
 pub use recovery::*;
+pub use rotation::*;
 
 /// Una password nuova basta che ci sia: quanto sia robusta lo dice l'interfaccia mentre la si scrive
 /// (`src/passwordStrength.ts`), e la scelta è dello studio.
@@ -92,7 +95,7 @@ const STREAM_PREFIX_LEN: usize = 7;
 const VM_HEADER_LEN: usize = 4 + 1 + 4 + 4 + 4 + SALT_LEN; // 33
 pub const VAULT_META_LEN: usize = VM_HEADER_LEN + NONCE_LEN + KEY_LEN + TAG_LEN; // 93
 
-const FH_LEN: usize = 4 + 1 + 4 + SALT_LEN + STREAM_PREFIX_LEN; // 32
+pub const FH_LEN: usize = 4 + 1 + 4 + SALT_LEN + STREAM_PREFIX_LEN; // 32
 pub const DEFAULT_CHUNK_SIZE: usize = 1024 * 1024;
 const MIN_CHUNK_SIZE: usize = 4096;
 const MAX_CHUNK_SIZE: usize = 16 * 1024 * 1024;
@@ -155,6 +158,8 @@ pub struct Keys {
     /// non dalla password): il backup lo usa per non sovrascrivere la copia di un ALTRO archivio.
     /// Non rivela nulla delle chiavi (HKDF con un'etichetta propria).
     archive_id: [u8; 16],
+    /// Chiavi dei documenti di prima di un cambio della master key (vedi `rotation`).
+    old_files: Vec<Zeroizing<[u8; KEY_LEN]>>,
 }
 
 impl Keys {
@@ -172,6 +177,7 @@ impl Keys {
             files: expand(b"gestionale/v1/files"),
             audit: expand(b"gestionale/v1/audit"),
             archive_id,
+            old_files: Vec::new(),
         }
     }
 

@@ -44,6 +44,7 @@ impl Storage {
             Err(TryLockError::WouldBlock) => return Ok(Vec::new()),
             Err(TryLockError::Poisoned(p)) => p.into_inner(),
         };
+        let _replace = self.lock_replace();
         let mut moved = Vec::new();
         for id in self.check_consistency(db)?.orphan_files {
             if !proceed() {
@@ -77,6 +78,7 @@ impl Storage {
     /// si cancella solo dopo che la riga è stata eliminata; prima si sistemano i resti di
     /// un'eliminazione interrotta.
     pub fn purge_checked(&self, db: &Db, scope: &PurgeScope, proceed: &dyn Fn() -> bool) -> Result<PurgeReport> {
+        let _replace = self.lock_replace();
         self.recover_purging(db)?;
         let staged_path = |name: &str| self.purging_dir().join(name);
         let report = db.purge(
@@ -113,6 +115,7 @@ impl Storage {
     /// Solo il recupero di un purge interrotto (senza eliminare nulla di nuovo): serve a ogni
     /// sblocco anche quando l'eliminazione automatica è spenta.
     pub fn recover_interrupted_purge(&self, db: &Db) -> Result<()> {
+        let _replace = self.lock_replace();
         self.recover_purging(db)?;
         sync_dir(&self.root)?;
         sync_dir(&self.purging_dir())?;

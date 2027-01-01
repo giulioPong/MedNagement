@@ -368,6 +368,12 @@ async function openBackup(a: ArgsOf<"verify_backup">, restore: boolean): Promise
   };
 }
 
+/** Ricifratura simulata: `done` è la frazione fatta fino a `since`. */
+const REKEY_SECONDS = 12;
+const rekey: { state: "none" | "running" | "paused" | "finished"; done: number; since: number } = { state: "none", done: 0, since: 0 };
+const rekeyDone = () =>
+  rekey.state === "finished" ? 1 : Math.min(1, rekey.done + (rekey.state === "running" ? (Date.now() - rekey.since) / 1000 / REKEY_SECONDS : 0));
+
 /** Come in Rust: quella mostrata vale solo dopo la conferma. */
 const recovery: { valid: string | null; shown: string | null } = { valid: state.initialized ? MOCK_RECOVERY_KEY : null, shown: null };
 
@@ -528,6 +534,45 @@ const handlers: MockHandlers = {
       }
     }
     return { documents: docs, patients: pats, failedFiles: 0, deferredFiles: 0, skipped: 0 };
+  },
+  estimate_key_rotation: async (a) => {
+    await wait(900);
+    const bytes = documents.reduce((n, d) => n + d.sizeBytes, 0);
+    return { files: documents.length, bytes, seconds: REKEY_SECONDS, neededBytes: 90_000_000, freeBytes: 120_000_000_000 };
+  },
+  prepare_key_rotation: async (a) => {
+    await wait(450);
+    if (a.password !== MOCK_PASSWORD) fail("WRONG_PASSWORD", "La password attuale non è corretta.");
+    if (!a.newPassword) fail("INVALID_INPUT", "Scrivi una password.");
+    return (recovery.shown = "2M8D-6WRT-9K1C-4XNB-7HQE-3PZA-5JVG-0FSY");
+  },
+  confirm_key_rotation: async (a) => {
+    await wait(600);
+    if (recovery.shown === null) fail("INVALID_STATE", "Nessuna chiave da attivare: ricomincia dalle Impostazioni.");
+    Object.assign(recovery, { valid: recovery.shown, shown: null });
+    Object.assign(rekey, { state: "running", done: 0, since: Date.now() });
+  },
+  pause_key_rotation: async (a) => {
+    Object.assign(rekey, { done: rekeyDone(), state: "paused" });
+  },
+  resume_key_rotation: async (a) => {
+    Object.assign(rekey, { state: "running", since: Date.now() });
+  },
+  key_rotation_status: async (a) => {
+    const done = rekeyDone();
+    if (rekey.state === "running" && done >= 1) rekey.state = "finished";
+    const totalBytes = documents.reduce((n, d) => n + d.sizeBytes, 0);
+    const none = rekey.state === "none";
+    return {
+      state: rekey.state,
+      doneFiles: none ? 0 : Math.floor(documents.length * done),
+      totalFiles: none ? 0 : documents.length,
+      doneBytes: none ? 0 : Math.floor(totalBytes * done),
+      totalBytes: none ? 0 : totalBytes,
+      problems: 0,
+      secondsLeft: rekey.state === "running" ? Math.ceil((1 - done) * REKEY_SECONDS) : null,
+      error: null,
+    };
   },
   change_password: async (a) => {
     await wait(450);
@@ -694,7 +739,7 @@ const handlers: MockHandlers = {
     return { ...audit };
   },
   system_info: async (a) => {
-    return { appVersion: version, schemaVersion: 16, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" };
+    return { appVersion: version, schemaVersion: 17, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" };
   },
   verify_archive: async (a) => {
     const list = documents;

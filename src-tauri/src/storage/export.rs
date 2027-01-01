@@ -445,7 +445,8 @@ impl Storage {
         let result = (|| -> Result<u64> {
             let file = OpenOptions::new().write(true).create_new(true).open(&part)?;
             let mut tee = Tee { out: BufWriter::new(file), hasher: Sha256::new(), len: 0, next_check: 0, proceed, stopped: false };
-            let r = crypto::decrypt_stream(keys.files_key(), &rec.id, BufReader::new(File::open(self.enc_path(&rec.id))?), &mut tee);
+            let (key, src) = Self::open_enc(keys, &rec.id, &self.enc_path(&rec.id))?;
+            let r = crypto::decrypt_stream(&key, &rec.id, src, &mut tee);
             if tee.stopped {
                 return Err(StorageError::Cancelled);
             }
@@ -531,9 +532,9 @@ impl Storage {
                     .compression_method(compression_for(name))
                     .large_file(d.size_bytes >= 0xFFFF_FFFF);
                 zip.start_file(name.as_str(), opts)?;
-                let f = File::open(self.enc_path(&d.id))?;
+                let (key, f) = Self::open_enc(keys, &d.id, &self.enc_path(&d.id))?;
                 let mut hw = HashingWriter::new(zip);
-                crypto::decrypt_stream(keys.files_key(), &d.id, BufReader::new(f), &mut hw)?;
+                crypto::decrypt_stream(&key, &d.id, f, &mut hw)?;
                 let (count, sha) = hw.finish();
                 if count != d.size_bytes || sha != d.sha256 {
                     return Err(StorageError::IntegrityMismatch(d.id.clone()));

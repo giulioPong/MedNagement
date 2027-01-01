@@ -221,3 +221,35 @@ test("un'immagine girata resta girata e si stampa così, su un foglio solo", asy
   const pdf = (await page.pdf({ preferCSSPageSize: true })).toString("latin1");
   expect(pdf.match(/\/Type\s*\/Page\b/g)).toHaveLength(1);
 });
+
+test("nuova chiave principale: calcolo, foglio nuovo, barra, pausa e ripresa", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Password", { exact: true }).fill(PASSWORD);
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Impostazioni" }).click();
+  const block = page.getByRole("region", { name: "Password scoperta da altri" });
+  await block.getByRole("button", { name: "Calcola quanto ci vuole" }).click();
+  await expect(block.getByText(/Tempo stimato su questo computer/)).toBeVisible();
+  await block.getByLabel("Password attuale").fill(PASSWORD);
+  await block.getByLabel("Nuova password", { exact: true }).fill("tutta un'altra 456");
+  await block.getByLabel("Ripeti la nuova password").fill("tutta un'altra 456");
+  await block.getByRole("button", { name: "Prosegui" }).click();
+
+  const sheet = page.getByRole("dialog", { name: "Chiave di recupero dell'archivio" });
+  await expect(sheet).toBeVisible();
+  await expect(block.getByRole("progressbar")).toHaveCount(0); // niente cambia prima della conferma
+  await sheet.getByRole("checkbox").check();
+  await sheet.getByRole("button", { name: "Attiva la chiave" }).click();
+
+  await expect(sheet).toBeHidden();
+  await expect(block.getByRole("progressbar")).toBeVisible();
+  await expect(block.getByText(/Mancano circa/)).toBeVisible();
+  await block.getByRole("button", { name: "Metti in pausa" }).click();
+  await expect(block.getByText("In pausa.")).toBeVisible();
+  // in pausa si può fare altro e tornare
+  await page.getByRole("navigation", { name: "Sezioni", exact: true }).getByRole("button", { name: "Cestino" }).click();
+  await page.getByRole("button", { name: "Impostazioni" }).click();
+  await expect(block.getByText("In pausa.")).toBeVisible();
+  await block.getByRole("button", { name: "Riprendi" }).click();
+  await expect(block.getByText(/Ricifratura finita/)).toBeVisible({ timeout: 20_000 });
+});

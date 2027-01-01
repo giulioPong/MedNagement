@@ -38,9 +38,9 @@ pub(super) fn file_cipher(files_key: &[u8; KEY_LEN], file_salt: &[u8; SALT_LEN])
 }
 
 pub(super) struct FileHeader {
-    chunk_size: usize,
-    salt: [u8; SALT_LEN],
-    prefix: [u8; STREAM_PREFIX_LEN],
+    pub(super) chunk_size: usize,
+    pub(super) salt: [u8; SALT_LEN],
+    pub(super) prefix: [u8; STREAM_PREFIX_LEN],
 }
 
 /// Unico punto che conosce il layout del header (offset compresi).
@@ -60,6 +60,16 @@ pub(super) fn parse_file_header(header: &[u8; FH_LEN]) -> Result<FileHeader> {
         salt: header[9..25].try_into().unwrap(),
         prefix: header[25..32].try_into().unwrap(),
     })
+}
+
+/// Intestazione di un file nuovo, con salt e prefisso casuali.
+pub(super) fn new_file_header(chunk_size: usize) -> [u8; FH_LEN] {
+    let mut header = [0u8; FH_LEN];
+    header[0..4].copy_from_slice(MAGIC_FILE);
+    header[4] = FORMAT_VERSION;
+    header[5..9].copy_from_slice(&(chunk_size as u32).to_le_bytes());
+    OsRng.fill_bytes(&mut header[9..FH_LEN]);
+    header
 }
 
 pub(super) fn read_header<R: Read>(input: &mut R) -> Result<[u8; FH_LEN]> {
@@ -120,17 +130,8 @@ pub fn encrypt_stream_with_chunk_size<R: Read, W: Write>(
     if !(MIN_CHUNK_SIZE..=MAX_CHUNK_SIZE).contains(&chunk_size) {
         return Err(CryptoError::InvalidFormat("dimensione blocco fuori limite"));
     }
-    let mut salt = [0u8; SALT_LEN];
-    let mut prefix = [0u8; STREAM_PREFIX_LEN];
-    OsRng.fill_bytes(&mut salt);
-    OsRng.fill_bytes(&mut prefix);
-
-    let mut header = [0u8; FH_LEN];
-    header[0..4].copy_from_slice(MAGIC_FILE);
-    header[4] = FORMAT_VERSION;
-    header[5..9].copy_from_slice(&(chunk_size as u32).to_le_bytes());
-    header[9..25].copy_from_slice(&salt);
-    header[25..32].copy_from_slice(&prefix);
+    let header = new_file_header(chunk_size);
+    let FileHeader { salt, prefix, .. } = parse_file_header(&header)?;
     output.write_all(&header)?;
 
     let aad = file_aad(&header, doc_id);
