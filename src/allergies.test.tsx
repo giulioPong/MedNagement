@@ -58,7 +58,7 @@ it("nella modifica dei dati e nei documenti si vede di chi si tratta e le allerg
   expect(document.querySelector(".patient-bar")!.textContent).toMatch(/^Modifica Esposito Giovanni21\/06\/1990 .*Allergie: Lattice$/);
   form.unmount();
 
-  const doc = { id: "d", patientId: p.id, originalFilename: "a.zip", mimeType: "application/zip", categoryTag: "Altro" as const, sizeBytes: 1, createdAt: "2026-01-01T10:00:00Z", deletedAt: null, teeth: [] };
+  const doc = { id: "d", patientId: p.id, originalFilename: "a.zip", mimeType: "application/zip", categoryTag: "Altro" as const, sizeBytes: 1, createdAt: "2026-01-01T10:00:00Z", deletedAt: null, teeth: [], rotation: 0 };
   render(<DocumentViewer patient={{ name: "Esposito Giovanni", birthDate: p.birthDate, allergies: "Lattice" }} docs={[doc]} index={0} onIndex={() => {}} onClose={() => {}} />);
   const viewer = within(document.querySelector<HTMLElement>("dialog.viewer")!);
   expect(viewer.getByText(/21\/06\/1990/)).toBeTruthy();

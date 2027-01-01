@@ -547,7 +547,7 @@ export function buildDemoCases(today: Date): DemoCases {
       const [mimeType, bytes] = FILES[name.slice(name.lastIndexOf(".") + 1)];
       return {
         id: `${id}-d${k + 1}`, patientId: id, originalFilename: name, mimeType, categoryTag: tag, teeth,
-        sizeBytes: Math.round(bytes * (1 + ((i * 7 + k * 13) % 10) / 25)), createdAt: at(ago, "09:30"), deletedAt: null,
+        sizeBytes: Math.round(bytes * (1 + ((i * 7 + k * 13) % 10) / 25)), createdAt: at(ago, "09:30"), deletedAt: null, rotation: 0,
       };
     });
     out.documents.push(...docs);

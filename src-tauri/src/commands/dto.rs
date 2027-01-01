@@ -305,6 +305,8 @@ pub struct DocumentDto {
     pub created_at: String,
     pub deleted_at: Option<String>,
     pub teeth: Vec<u8>,
+    /// Orientamento nel visualizzatore: 0, 90, 180 o 270 gradi in senso orario.
+    pub rotation: u16,
 }
 
 #[derive(ts_rs::TS, Debug, Clone, PartialEq, Eq, Serialize)]
@@ -416,7 +418,7 @@ impl From<DocumentRecord> for DocumentDto {
         Self {
             id: d.id, patient_id: d.patient_id, original_filename: d.original_filename, mime_type: d.mime_type,
             category_tag: d.category_tag, size_bytes: d.size_bytes, created_at: d.created_at, deleted_at: d.deleted_at,
-            teeth: d.teeth,
+            teeth: d.teeth, rotation: d.rotation,
         }
     }
 }

@@ -17,7 +17,7 @@ const doc = (id: string): DocumentInfo => ({
   sizeBytes: 1,
   createdAt: "2026-01-01T10:00:00Z",
   deletedAt: null,
-  teeth: [],
+  teeth: [], rotation: 0,
 });
 
 const api = {

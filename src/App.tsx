@@ -7,6 +7,7 @@ import { AuditBanner, Notices } from "./components/Notices";
 import { AgendaScreen } from "./screens/AgendaScreen";
 import { Home } from "./screens/Home";
 import { ImportWizard } from "./screens/ImportWizard";
+import { ExternalLinkDialog } from "./components/ExternalLinkDialog";
 import { IdleWarning } from "./components/IdleWarning";
 import { LockScreen } from "./screens/LockScreen";
 import { PatientForm } from "./screens/PatientForm";
@@ -175,6 +176,7 @@ function UnlockedApp() {
 
   return (
     <PhoneProvider patientId={openId} screen={view.kind}>
+      <ExternalLinkDialog />
       <div className="app">
         <a
           href="#contenuto"

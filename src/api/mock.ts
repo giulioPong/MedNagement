@@ -41,7 +41,7 @@ const patients: MockPatient[] = [
 ];
 
 const doc = (id: string, patientId: string, name: string, mime: string, tag: DocumentInfo["categoryTag"], size: number, date: string): DocumentInfo => ({
-  id, patientId, originalFilename: name, mimeType: mime, categoryTag: tag, sizeBytes: size, createdAt: date, deletedAt: null, teeth: [],
+  id, patientId, originalFilename: name, mimeType: mime, categoryTag: tag, sizeBytes: size, createdAt: date, deletedAt: null, teeth: [], rotation: 0,
 });
 const documents: DocumentInfo[] = [
   doc("d1", "p1", "Panoramica 2024.jpg", "image/jpeg", "Panoramica", 2_480_000, "2024-02-12T09:30:00Z"),
@@ -378,7 +378,7 @@ const handlers: MockHandlers = {
     return { initialized: state.initialized, unlocked: state.unlocked, hasRecovery: recovery.valid !== null };
   },
   setup_vault: async (a) => {
-    if ([...String(a.password ?? "")].length < 10) fail("INVALID_INPUT", "Password troppo corta (minimo 10 caratteri).");
+    if (!a.password) fail("INVALID_INPUT", "Scrivi una password.");
     Object.assign(state, { initialized: true, unlocked: true });
     Object.assign(recovery, { valid: null, shown: MOCK_RECOVERY_KEY });
     return { auditOk: true, auditMessage: null, auditRowId: null, recoveryKey: MOCK_RECOVERY_KEY };
@@ -409,7 +409,7 @@ const handlers: MockHandlers = {
     if (String(a.recoveryKey).replace(/[^0-9A-Za-z]/g, "").length !== 32)
       fail("INVALID_INPUT", "Chiave di recupero non valida: controlla di averla copiata tutta (32 lettere e cifre, a gruppi di 4).");
     if (String(a.recoveryKey).toUpperCase() !== recovery.valid) fail("WRONG_PASSWORD", "Chiave di recupero errata.");
-    if ([...String(a.newPassword ?? "")].length < 10) fail("INVALID_INPUT", "Password troppo corta (minimo 10 caratteri).");
+    if (!a.newPassword) fail("INVALID_INPUT", "Scrivi una password.");
     state.unlocked = true;
     return { auditOk: true, auditMessage: null, auditRowId: null };
   },
@@ -532,7 +532,7 @@ const handlers: MockHandlers = {
   change_password: async (a) => {
     await wait(450);
     if (a.oldPassword !== MOCK_PASSWORD) fail("WRONG_PASSWORD", "Password errata.");
-    if ([...String(a.newPassword ?? "")].length < 10) fail("INVALID_INPUT", "Password troppo corta (minimo 10 caratteri).");
+    if (!a.newPassword) fail("INVALID_INPUT", "Scrivi una password.");
     return;
   },
   export_audit_csv: async (a) => {
@@ -694,7 +694,7 @@ const handlers: MockHandlers = {
     return { ...audit };
   },
   system_info: async (a) => {
-    return { appVersion: version, schemaVersion: 14, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" };
+    return { appVersion: version, schemaVersion: 15, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" };
   },
   verify_archive: async (a) => {
     const list = documents;
@@ -756,6 +756,7 @@ const handlers: MockHandlers = {
     return;
   },
   copy_private: async (a) => navigator.clipboard.writeText(a.text),
+  open_external_link: async (a) => void window.open(a.url, "_blank", "noopener"),
   log_frontend_error: async (a) => {
     console.info("[simulazione] log_frontend_error", a);
     return undefined;
@@ -938,6 +939,14 @@ const handlers: MockHandlers = {
     if (teeth.some((t) => !isTooth(t))) fail("INVALID_INPUT", "Dato non valido: numero di dente non valido (numerazione FDI, es. 36).");
     d.teeth = teeth;
     return teeth;
+  },
+  set_document_rotation: async (a) => {
+    const d = documents.find((x) => x.id === a.docId && !x.deletedAt) ?? fail("NOT_FOUND", "Elemento non trovato.");
+    if (![0, 90, 180, 270].includes(a.rotation)) fail("INVALID_INPUT", "Dato non valido: orientamento non valido.");
+    d.rotation = a.rotation;
+  },
+  record_document_print: async (a) => {
+    if (!documents.some((x) => x.id === a.docId && !x.deletedAt)) fail("NOT_FOUND", "Elemento non trovato.");
   },
   set_privacy: async (a) => {
     const p = findPatient(a.patientId);

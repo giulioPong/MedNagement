@@ -40,7 +40,7 @@ fn vault_con_parametri_di_default() {
 
 #[test]
 fn password_troppo_corta_rifiutata() {
-    assert!(matches!(create_vault_with_params("corta", tp()), Err(CryptoError::PasswordTooShort)));
+    assert!(matches!(create_vault_with_params("", tp()), Err(CryptoError::EmptyPassword)));
 }
 
 #[test]
@@ -81,7 +81,7 @@ fn cambio_password_non_cambia_le_chiavi() {
     assert_eq!(dec(k2.files_key(), "doc-1", &ct).unwrap(), data(5000)); // niente da ricifrare
 
     assert!(matches!(change_password(&v.meta_bytes, "sbagliata sbagliata", PW2), Err(CryptoError::WrongPasswordOrCorrupted)));
-    assert!(matches!(change_password(&v.meta_bytes, PW, "corta"), Err(CryptoError::PasswordTooShort)));
+    assert!(matches!(change_password(&v.meta_bytes, PW, ""), Err(CryptoError::EmptyPassword)));
 }
 
 #[test]

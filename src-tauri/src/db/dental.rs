@@ -144,6 +144,27 @@ impl Db {
         })
     }
 
+    /// Orientamento con cui mostrare un'immagine: 0, 90, 180 o 270 gradi in senso orario.
+    pub fn set_document_rotation(&self, doc_id: &str, rotation: u16) -> Result<()> {
+        if !matches!(rotation, 0 | 90 | 180 | 270) {
+            return Err(DbError::InvalidInput("orientamento non valido"));
+        }
+        self.tx(|c| {
+            let row: Option<(u16, Option<String>)> = c
+                .query_row("SELECT rotation, deleted_at FROM documents WHERE id = ?1", params![doc_id], |r| Ok((r.get(0)?, r.get(1)?)))
+                .optional()?;
+            let (current, deleted) = row.ok_or(DbError::NotFound)?;
+            if deleted.is_some() {
+                return Err(DbError::InvalidState("il documento è nel cestino"));
+            }
+            if current != rotation {
+                c.execute("UPDATE documents SET rotation = ?1 WHERE id = ?2", params![rotation, doc_id])?;
+                self.audit_append(c, "UPDATE_DOCUMENT", Some(doc_id), Some("rotation=1"))?;
+            }
+            Ok(())
+        })
+    }
+
     pub fn privacy(&self, patient_id: &str) -> Result<PrivacyRecord> {
         self.conn
             .query_row(

@@ -852,6 +852,20 @@ pub async fn set_document_teeth(core: Core<'_>, doc_id: String, teeth: Vec<u8>) 
     blocking("set_document_teeth", move || core.set_document_teeth(&doc_id, &teeth)).await
 }
 
+/// Orientamento di un'immagine nel visualizzatore (gradi in senso orario).
+#[tauri::command]
+pub async fn set_document_rotation(core: Core<'_>, doc_id: String, rotation: u16) -> Res<()> {
+    let core = core.inner().clone();
+    blocking("set_document_rotation", move || core.set_document_rotation(&doc_id, rotation)).await
+}
+
+/// Registra la stampa di un documento, prima di farla.
+#[tauri::command]
+pub async fn record_document_print(core: Core<'_>, doc_id: String) -> Res<()> {
+    let core = core.inner().clone();
+    blocking("record_document_print", move || core.record_document_print(&doc_id)).await
+}
+
 /// Data della firma dell'informativa privacy e documento firmato (entrambi facoltativi).
 #[tauri::command]
 pub async fn set_privacy(core: Core<'_>, patient_id: String, signed_on: Option<String>, document_id: Option<String>) -> Res<PrivacyDto> {
@@ -1003,6 +1017,22 @@ pub async fn copy_private(window: tauri::WebviewWindow, core: Core<'_>, text: St
         #[cfg(not(windows))]
         let copied = { let _ = window; Err(()) };
         copied.map_err(|()| CommandError::new(ErrorCode::IoError, "Copia non riuscita."))
+    })
+    .await
+}
+
+// ───────── siti esterni ─────────
+
+/// "Prosegui" nell'avviso: apre nel browser il link fermato per ultimo, e solo quello.
+#[tauri::command]
+pub async fn open_external_link(link: State<'_, crate::webview::PendingLink>, url: String) -> Res<()> {
+    let url = link.take(&url).ok_or_else(|| CommandError::invalid("Link non più valido: premilo di nuovo."))?;
+    blocking("open_external_link", move || {
+        if crate::webview::open_in_browser(&url) {
+            Ok(())
+        } else {
+            Err(CommandError::new(ErrorCode::NotFound, "Su questo computer non c'è un programma per aprire il link."))
+        }
     })
     .await
 }
@@ -1335,6 +1365,8 @@ pub fn run() {
             restore_backup,
             set_tooth,
             set_document_teeth,
+            set_document_rotation,
+            record_document_print,
             set_privacy,
             get_print_templates,
             set_print_templates,
@@ -1362,6 +1394,7 @@ pub fn run() {
             log_frontend_error,
             install_update,
             copy_private,
+            open_external_link,
         ])
         .build(tauri::generate_context!())
         .expect("errore durante l'avvio dell'applicazione");

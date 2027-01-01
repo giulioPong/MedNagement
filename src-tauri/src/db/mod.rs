@@ -233,6 +233,8 @@ pub struct DocumentRecord {
     pub deleted_at: Option<String>,
     /// Denti a cui si riferisce (V8), in ordine.
     pub teeth: Vec<u8>,
+    /// Orientamento nel visualizzatore (V15): 0, 90, 180 o 270 gradi in senso orario.
+    pub rotation: u16,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -349,14 +351,14 @@ pub struct TrashedDocument {
 }
 
 const DOC_COLS: &str =
-    "id, patient_id, original_filename, mime_type, category_tag, size_bytes, sha256, created_at, deleted_at, teeth";
+    "id, patient_id, original_filename, mime_type, category_tag, size_bytes, sha256, created_at, deleted_at, teeth, rotation";
 
 fn doc_from_row(r: &rusqlite::Row) -> rusqlite::Result<DocumentRecord> {
     let size: i64 = r.get(5)?;
     Ok(DocumentRecord {
         id: r.get(0)?, patient_id: r.get(1)?, original_filename: r.get(2)?, mime_type: r.get(3)?,
         category_tag: r.get(4)?, size_bytes: size as u64, sha256: r.get(6)?, created_at: r.get(7)?,
-        deleted_at: r.get(8)?, teeth: dental::teeth_from_text(&r.get::<_, String>(9)?),
+        deleted_at: r.get(8)?, teeth: dental::teeth_from_text(&r.get::<_, String>(9)?), rotation: r.get(10)?,
     })
 }
 

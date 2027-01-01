@@ -12,11 +12,10 @@ import { PreferencesBlock, StudioBlock } from "./settings/SecurityBlocks";
 import { AuditStatusBlock, BackupStatusBlock } from "./settings/StatusBlocks";
 import { UninstallBlock } from "./settings/UninstallBlock";
 import { TemplatesBlock } from "./settings/TemplatesBlock";
+import { PasswordStrength } from "../components/PasswordStrength";
 import { TrashSettingsBlock } from "./settings/TrashSettingsBlock";
 import { UpdatesBlock } from "./settings/UpdatesBlock";
 import { SupportBlock } from "./settings/SupportBlock";
-
-const MIN_CHARS = 10;
 
 
 function ChangePassword() {
@@ -34,7 +33,7 @@ function ChangePassword() {
     setError(null);
     setDone(false);
     if (!oldPw) return setError("Inserisci la password attuale.");
-    if ([...newPw].length < MIN_CHARS) return setError(`La nuova password deve avere almeno ${MIN_CHARS} caratteri.`);
+    if (!newPw) return setError("Scrivi la nuova password.");
     if (newPw !== repeat) return setError("Le due nuove password non coincidono.");
     if (newPw === oldPw) return setError("La nuova password è uguale a quella attuale.");
     inFlight.current = true;
@@ -70,6 +69,7 @@ function ChangePassword() {
         <div className="field">
           <label htmlFor="pw-new">Nuova password</label>
           <input id="pw-new" type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} autoComplete="new-password" readOnly={busy} />
+          <PasswordStrength password={newPw} />
         </div>
         <div className="field">
           <label htmlFor="pw-repeat">Ripeti la nuova password</label>

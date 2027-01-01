@@ -20,17 +20,20 @@ describe("LockScreen", () => {
     render(<App />);
     await screen.findByRole("heading", { name: "Crea l'archivio dello studio" });
 
-    // password troppo corta o diversa: si resta qui
-    await user.type(screen.getByLabelText("Nuova password"), "corta");
-    await user.type(screen.getByLabelText("Ripeti la password"), "corta");
+    // password vuota o diversa: si resta qui. Una semplice si segnala ma si accetta
     await user.click(screen.getByRole("button", { name: "Crea l'archivio" }));
-    expect(await screen.findByText(/La password deve avere almeno \d+ caratteri/)).toBeTruthy();
+    expect(await screen.findByText("Scrivi una password.")).toBeTruthy();
+    await user.type(screen.getByLabelText("Nuova password"), "corta");
+    expect(screen.getByText("Debole")).toBeTruthy();
+    await user.type(screen.getByLabelText("Ripeti la password"), "diversa");
+    await user.click(screen.getByRole("button", { name: "Crea l'archivio" }));
+    expect(await screen.findByText("Le due password non coincidono.")).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
 
     await user.clear(screen.getByLabelText("Nuova password"));
     await user.clear(screen.getByLabelText("Ripeti la password"));
-    await user.type(screen.getByLabelText("Nuova password"), "studio dentistico 2026");
-    await user.type(screen.getByLabelText("Ripeti la password"), "studio dentistico 2026");
+    await user.type(screen.getByLabelText("Nuova password"), "1234");
+    await user.type(screen.getByLabelText("Ripeti la password"), "1234");
     await user.click(screen.getByRole("button", { name: "Crea l'archivio" }));
 
     const dialog = await screen.findByRole("dialog", { name: "Chiave di recupero dell'archivio" }, { timeout: 3000 });

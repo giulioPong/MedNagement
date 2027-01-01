@@ -82,6 +82,21 @@ impl AppCore {
         self.with_db(|db| db.set_document_teeth(doc_id, teeth))
     }
 
+    pub fn set_document_rotation(&self, doc_id: &str, rotation: u16) -> Res<()> {
+        self.with_db(|db| db.set_document_rotation(doc_id, rotation))
+    }
+
+    /// Da chiamare prima di stampare un documento dal visualizzatore: come uno scaricamento, è una
+    /// copia in chiaro che esce dall'archivio. Senza la riga nel registro non si stampa.
+    pub fn record_document_print(&self, doc_id: &str) -> Res<()> {
+        self.with_db(|db| {
+            if db.get_document(doc_id)?.deleted_at.is_some() {
+                return Err(DbError::InvalidState("il documento è nel cestino"));
+            }
+            db.log_audit("EXPORT_ZIP", Some(doc_id), Some("print=1"))
+        })
+    }
+
     pub fn set_privacy(&self, patient_id: &str, signed_on: Option<&str>, document_id: Option<&str>) -> Res<PrivacyDto> {
         Ok(self.with_db(|db| db.set_privacy(patient_id, signed_on, document_id))?.into())
     }

@@ -1,12 +1,13 @@
 import { errorMessage } from "../api/client";
-import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointerEvent, type WheelEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent as RPointerEvent, type RefObject, type WheelEvent } from "react";
 import { api } from "../api/commands";
 import type { DocumentInfo } from "../api/types";
 import { formatBytes, formatDate } from "../format";
 import { formatTeeth } from "../teeth";
 import { AllergyNote } from "./AllergyNote";
 import { PatientIdentity } from "./PatientIdentity";
-import { DownloadIcon, ToothIcon } from "./DocTag";
+import { DocumentSheet, renderForPrint, type ImagePrint } from "./DocumentSheet";
+import { DownloadIcon, PrintIcon, RotateIcon, ToothIcon } from "./DocTag";
 import { TeethField } from "./TeethField";
 import { confirmDiscardDraft, useUnsavedChanges } from "../unsaved";
 
@@ -66,7 +67,20 @@ const ZOOM_STEPS = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
 const PAN_STEP = 60;
 const PAN_KEYS: Record<string, [number, number]> = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] };
 
-function ImageView({ url, name }: { url: string; name: string }) {
+type PrepareImage = () => Promise<ImagePrint>;
+
+function ImageView(props: {
+  url: string;
+  name: string;
+  /** Orientamento salvato, in gradi in senso orario. */
+  rotation: number;
+  onRotate: (rotation: number) => void;
+  /** Qui il visualizzatore trova come preparare l'immagine per la stampa. */
+  prepareRef: RefObject<PrepareImage | null>;
+}) {
+  const { url, name, rotation, onRotate, prepareRef } = props;
+  const turned = rotation % 180 !== 0;
+  const image = useRef<HTMLImageElement>(null);
   const [zoom, setZoom] = useState<number | "fit">("fit");
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [invert, setInvert] = useState(false);
@@ -89,8 +103,9 @@ function ImageView({ url, name }: { url: string; name: string }) {
   const fitScale = useCallback(() => {
     const s = stage.current;
     if (!s || !natural) return 1;
-    return Math.min(s.clientWidth / natural.w, s.clientHeight / natural.h, 1);
-  }, [natural]);
+    const [w, h] = turned ? [natural.h, natural.w] : [natural.w, natural.h];
+    return Math.min(s.clientWidth / w, s.clientHeight / h, 1);
+  }, [natural, turned]);
   const scale = zoom === "fit" ? fitScale() : zoom;
 
   const step = useCallback(
@@ -129,6 +144,20 @@ function ImageView({ url, name }: { url: string; name: string }) {
     return () => window.removeEventListener("keydown", onKey, true);
   }, [step, reset, zoom]);
 
+  const filter = `${invert ? "invert(1) " : ""}brightness(${brightness}%) contrast(${contrast}%)`;
+  useEffect(() => {
+    prepareRef.current = natural ? () => renderForPrint(image.current!, rotation, filter) : null;
+    return () => {
+      prepareRef.current = null;
+    };
+  }, [prepareRef, natural, rotation, filter]);
+
+  /** In senso orario o antiorario; al centro, così un'immagine ingrandita non esce dalla vista. */
+  function rotate(by: 90 | 270) {
+    setOffset({ x: 0, y: 0 });
+    onRotate((rotation + by) % 360);
+  }
+
   function onWheel(e: WheelEvent) {
     step(e.deltaY < 0 ? 1 : -1);
   }
@@ -161,6 +190,13 @@ function ImageView({ url, name }: { url: string; name: string }) {
           100%
         </button>
         <span className="tool-sep" aria-hidden="true" />
+        <button type="button" className="button dark" onClick={() => rotate(270)} aria-label="Ruota a sinistra" title="Ruota a sinistra">
+          <RotateIcon dir="left" />
+        </button>
+        <button type="button" className="button dark" onClick={() => rotate(90)} aria-label="Ruota a destra" title="Ruota a destra">
+          <RotateIcon dir="right" />
+        </button>
+        <span className="tool-sep" aria-hidden="true" />
         <button type="button" className="button dark" onClick={() => setInvert((v) => !v)} aria-pressed={invert}>
           Negativo
         </button>
@@ -186,14 +222,15 @@ function ImageView({ url, name }: { url: string; name: string }) {
         onDoubleClick={() => (zoom === "fit" ? setZoom(1) : (setZoom("fit"), setOffset({ x: 0, y: 0 })))}
       >
         <img
+          ref={image}
           src={url}
           alt={name}
           draggable={false}
           onLoad={(e) => setNatural({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
           style={{
             width: natural ? natural.w * scale : undefined,
-            transform: `translate(${offset.x}px, ${offset.y}px)`,
-            filter: `${invert ? "invert(1) " : ""}brightness(${brightness}%) contrast(${contrast}%)`,
+            transform: `translate(${offset.x}px, ${offset.y}px)${rotation ? ` rotate(${rotation}deg)` : ""}`,
+            filter,
           }}
         />
       </div>
@@ -219,7 +256,7 @@ function Chevron({ dir }: { dir: "left" | "right" }) {
 /**
  * Visualizzatore a schermo intero, a fondo scuro come un negatoscopio (anche con il tema
  * chiaro). ← → (o le frecce ai lati) scorrono i documenti, Esc chiude. Dalla barra si
- * scarica il file e si indicano i denti. Ogni apertura registra OPEN_FILE (lo fa Rust).
+ * stampa o si scarica il file e si indicano i denti; un'immagine girata resta come la si lascia. Ogni apertura registra OPEN_FILE (lo fa Rust).
  */
 export function DocumentViewer(props: {
   /** Di chi sono i documenti: si vede sempre, con le allergie. */
@@ -231,6 +268,10 @@ export function DocumentViewer(props: {
   /** Assenti per una scheda nel cestino. `onDownload` restituisce l'esito da mostrare. */
   onDownload?: (d: DocumentInfo) => Promise<string | null>;
   onSaveTeeth?: (d: DocumentInfo, teeth: number[]) => Promise<void>;
+  /** Annota la stampa nel registro: se non riesce non si stampa. */
+  onBeforePrint?: (d: DocumentInfo) => Promise<void>;
+  /** Assente nel cestino: si può girare per guardarla, ma non si salva. */
+  onRotate?: (d: DocumentInfo, rotation: number) => Promise<void>;
 }) {
   const doc = props.docs[props.index];
   const kind = kindOf(doc);
@@ -260,6 +301,61 @@ export function DocumentViewer(props: {
     setTeethOpen(false);
     setNote(null);
   }, [doc.id]);
+
+  // ── orientamento: si vede subito e si salva da solo ──
+  const [turn, setTurn] = useState<{ id: string; rotation: number } | null>(null);
+  const rotation = turn?.id === doc.id ? turn.rotation : doc.rotation;
+  /** Salvataggi uno dopo l'altro: con più clic di fila vale l'ultimo. */
+  const rotationQueue = useRef(Promise.resolve());
+  const wantedRotation = useRef(new Map<string, number>());
+
+  function rotate(next: number) {
+    setNote(null);
+    setTurn({ id: doc.id, rotation: next });
+    const save = props.onRotate;
+    if (!save) return;
+    wantedRotation.current.set(doc.id, next);
+    rotationQueue.current = rotationQueue.current.then(async () => {
+      if (wantedRotation.current.get(doc.id) !== next) return; // superato da un clic più recente
+      try {
+        await save(doc, next);
+      } catch (e) {
+        setNote(`Orientamento non salvato: ${errorMessage(e)}`);
+      }
+    });
+  }
+
+  // ── stampa ──
+  const prepareImage = useRef<PrepareImage | null>(null);
+  const pdfFrame = useRef<HTMLIFrameElement>(null);
+  const [printing, setPrinting] = useState(false);
+  const [sheet, setSheet] = useState<(ImagePrint & { id: string }) | null>(null);
+  useEffect(() => () => void (sheet && URL.revokeObjectURL(sheet.url)), [sheet]);
+  const printed = useRef(doc.id);
+  printed.current = doc.id;
+
+  async function print() {
+    if (!props.onBeforePrint || printing) return;
+    setNote(null);
+    setPrinting(true);
+    try {
+      const image = kind === "image" ? await prepareImage.current?.() : null;
+      if (image === undefined) return; // immagine non ancora disegnata
+      await props.onBeforePrint(doc);
+      if (printed.current !== doc.id) {
+        if (image) URL.revokeObjectURL(image.url);
+      } else if (image) {
+        setSheet({ ...image, id: doc.id });
+      } else {
+        pdfFrame.current?.contentWindow?.focus();
+        pdfFrame.current?.contentWindow?.print();
+      }
+    } catch (e) {
+      setNote(errorMessage(e));
+    } finally {
+      setPrinting(false);
+    }
+  }
 
   async function download() {
     if (!props.onDownload) return;
@@ -342,9 +438,9 @@ export function DocumentViewer(props: {
       </p>
     );
   } else if (kind === "image") {
-    body = <ImageView key={doc.id} url={url} name={doc.originalFilename} />;
+    body = <ImageView key={doc.id} url={url} name={doc.originalFilename} rotation={rotation} onRotate={rotate} prepareRef={prepareImage} />;
   } else {
-    body = <iframe className="pdf-frame" src={url} title={doc.originalFilename} />;
+    body = <iframe ref={pdfFrame} className="pdf-frame" src={url} title={doc.originalFilename} />;
   }
 
   return (
@@ -357,6 +453,7 @@ export function DocumentViewer(props: {
         close();
       }}
     >
+      {sheet?.id === doc.id && <DocumentSheet key={sheet.url} image={sheet} patient={props.patient} filename={doc.originalFilename} />}
       <div className="viewer-patient">
         <span className="viewer-patient-who">
           <PatientIdentity name={props.patient.name} birthDate={props.patient.birthDate} />
@@ -390,6 +487,11 @@ export function DocumentViewer(props: {
               }}
             >
               <ToothIcon />
+            </button>
+          )}
+          {props.onBeforePrint && url && (
+            <button type="button" className="icon-button" onClick={() => void print()} disabled={printing} aria-label="Stampa" title="Stampa">
+              <PrintIcon />
             </button>
           )}
           {props.onDownload && (

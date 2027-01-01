@@ -356,6 +356,8 @@ export function PatientScreen(props: {
           onIndex={(index) => setViewer((v) => (v ? { ...v, index } : v))}
           onClose={() => setViewer(null)}
           onDownload={patient.inTrash ? undefined : p.downloadDocument}
+          onBeforePrint={patient.inTrash ? undefined : (d) => api.recordDocumentPrint(d.id)}
+          onRotate={patient.inTrash ? undefined : p.saveDocumentRotation}
           onSaveTeeth={
             patient.inTrash
               ? undefined
