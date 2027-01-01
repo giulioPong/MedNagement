@@ -54,7 +54,7 @@ impl AppCore {
                 Ok(())
             }
             Err(StorageError::Crypto(CryptoError::WrongPasswordOrCorrupted)) => {
-                self.lock_throttle().fail();
+                self.password_failed();
                 Err(CommandError::new(ErrorCode::WrongPassword, "La password non è corretta."))
             }
             Err(e) => Err(e.into()),

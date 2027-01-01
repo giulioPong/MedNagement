@@ -150,6 +150,8 @@ pub struct AppCore {
     idle_minutes: AtomicU32,
     /// `with_saved_preferences`: archivio in uso, non una copia aperta per controllo.
     adopt_lock_preferences: bool,
+    /// Copia aperta solo per controllarla: lo sblocco non va nel suo registro.
+    probe: bool,
     /// Preferenza `lock_on_session_events`, letta dal watcher di Win+L e sospensione.
     lock_on_session: AtomicBool,
     /// "Collega telefono": il collegamento si chiude con la sessione (`close_session`).
@@ -201,6 +203,7 @@ impl AppCore {
             audit_check: Mutex::new(None),
             idle_minutes: AtomicU32::new(DEFAULT_IDLE_MINUTES),
             adopt_lock_preferences: false,
+            probe: false,
             lock_on_session: AtomicBool::new(true),
             phone: crate::phone::PhoneBridge::default(),
             phone_ip: None,
@@ -317,7 +320,7 @@ impl AppCore {
         let (keys, db) = match opened {
             Ok(r) => r,
             Err(StorageError::Crypto(CryptoError::WrongPasswordOrCorrupted)) => {
-                self.lock_throttle().fail();
+                self.password_failed();
                 return Err(CommandError::new(ErrorCode::WrongPassword, "Chiave di recupero errata."));
             }
             Err(e) => return Err(e.into()),
@@ -325,7 +328,7 @@ impl AppCore {
         self.lock_throttle().reset();
         let info = self.audit_info(&db);
         self.start_session(keys, db);
-        // nessuna azione nuova nel CHECK dell'audit (V1 è congelata): cambio password via recupero
+        self.log_unlock(Some("recovery=1"));
         if let Err(e) = self.with_db(|db| db.log_audit("CHANGE_PASSWORD", None, Some("recovery=1"))) {
             tracing::warn!(code = ?e.code, "audit del recupero non scritto");
         }
@@ -343,7 +346,7 @@ impl AppCore {
         let (key, sealed) = match self.storage.prepare_recovery(password) {
             Ok(k) => k,
             Err(StorageError::Crypto(CryptoError::WrongPasswordOrCorrupted)) => {
-                self.lock_throttle().fail();
+                self.password_failed();
                 return Err(CommandError::new(ErrorCode::WrongPassword, "La password non è corretta."));
             }
             Err(e) => return Err(e.into()),
@@ -396,7 +399,7 @@ impl AppCore {
         let keys = match self.storage.unlock(password) {
             Ok(k) => k,
             Err(StorageError::Crypto(CryptoError::WrongPasswordOrCorrupted)) => {
-                self.lock_throttle().fail();
+                self.password_failed();
                 return Err(CryptoError::WrongPasswordOrCorrupted.into());
             }
             Err(e) => return Err(e.into()),
@@ -405,7 +408,41 @@ impl AppCore {
         self.lock_throttle().reset();
         let info = self.audit_info(&db);
         self.start_session(keys, db);
+        self.log_unlock(None);
         Ok(info)
+    }
+
+    /// Nel registro: prima gli errori rimasti in sospeso, poi lo sblocco. Se non si scrive
+    /// l'archivio si apre lo stesso, e gli errori restano da annotare la volta dopo.
+    fn log_unlock(&self, details: Option<&str>) {
+        if self.probe {
+            return;
+        }
+        let pending = self.lock_throttle().unlogged();
+        if let Some((n, last)) = pending {
+            match self.with_db(|db| db.log_failed_passwords(n, last)) {
+                Ok(()) => self.lock_throttle().clear_unlogged(),
+                Err(e) => tracing::warn!(code = ?e.code, "password errate non annotate nel registro"),
+            }
+        }
+        if let Err(e) = self.with_db(|db| db.log_audit("UNLOCK", None, details)) {
+            tracing::warn!(code = ?e.code, "sblocco non annotato nel registro");
+        }
+    }
+
+    /// Password (o chiave di recupero) sbagliata: conta per l'attesa e va nel registro, subito se
+    /// l'archivio è aperto, altrimenti al prossimo sblocco.
+    fn password_failed(&self) {
+        let logged = self.keystore.is_unlocked()
+            && self.with_db(|db| db.log_audit("PASSWORD_FAILED", None, Some("attempts=1;unlocked=1"))).is_ok();
+        self.lock_throttle().fail(logged);
+    }
+
+    /// Impostazione cambiata fuori dal database: si annota dopo, e se non riesce il cambio resta.
+    fn log_setting(&self, details: &str) {
+        if let Err(e) = self.with_db(|db| db.log_audit("UPDATE_SETTINGS", None, Some(details))) {
+            tracing::warn!(code = ?e.code, "impostazione non annotata nel registro");
+        }
     }
 
     fn start_session(&self, keys: Keys, db: Db) {
@@ -682,7 +719,7 @@ impl AppCore {
                 })
             }
             Err(StorageError::Crypto(CryptoError::WrongPasswordOrCorrupted)) => {
-                self.lock_throttle().fail();
+                self.password_failed();
                 Err(CryptoError::WrongPasswordOrCorrupted.into())
             }
             Err(e) => Err(e.into()),

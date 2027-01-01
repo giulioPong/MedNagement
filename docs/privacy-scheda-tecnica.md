@@ -65,6 +65,8 @@ Informazioni**.
 ### Registro degli accessi (accountability)
 
 - Ogni apertura di scheda, modifica, esportazione ed eliminazione viene registrata con data e ora.
+  Si registrano anche gli sblocchi, le password errate, i cambi di blocco automatico, cestino e
+  backup, e i ripristini. Le password errate ad archivio bloccato si annotano al primo sblocco.
 - Il registro è **a sola aggiunta e protetto da una catena HMAC** con un riscontro esterno:
   modifiche, cancellazioni o troncamenti vengono rilevati e segnalati all'apertura.
 - Il registro contiene **solo identificativi**, mai nomi o dati clinici, e si esporta in CSV

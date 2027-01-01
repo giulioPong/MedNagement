@@ -47,7 +47,9 @@ pub use stats::MonthCount;
 pub use appointments::{Appointment, AppointmentFields, APPOINTMENT_STATUSES, MAX_APPOINTMENT_LABEL_CHARS};
 pub use filters::PatientFilters;
 pub use notes::{MAX_NOTE_CHARS, MAX_NOTE_DOCUMENTS, MAX_REASON_CHARS};
-pub use settings::{SETTING_AUDIT_FULL_CHECK_AT, SETTING_TRASH_PURGE_PASSWORD, SETTING_TRASH_RETENTION_DAYS};
+pub use settings::SETTING_AUDIT_FULL_CHECK_AT;
+#[cfg(test)]
+pub use settings::{SETTING_TRASH_PURGE_PASSWORD, SETTING_TRASH_RETENTION_DAYS};
 
 pub use patients::{PatientMatch, GUARDIAN_ROLES};
 

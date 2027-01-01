@@ -172,13 +172,6 @@ pub fn cli_main(args: &[String]) -> Option<i32> {
         Some("dicom") => Convert::Dicom,
         _ => return Some(EXIT_UNSUPPORTED),
     };
-    // una caduta non deve aprire finestre né lasciare un dump, che conterrebbe la radiografia
-    #[cfg(windows)]
-    // SAFETY: imposta solo un flag di questo processo
-    unsafe {
-        use windows_sys::Win32::System::Diagnostics::Debug::{SetErrorMode, SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX};
-        SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
-    }
     std::panic::set_hook(Box::new(|_| std::process::exit(EXIT_PANIC)));
     let mut bytes = Vec::new();
     if std::io::stdin().lock().read_to_end(&mut bytes).is_err() {

@@ -66,6 +66,19 @@ cancellazioni e troncamenti vengono rilevati e segnalati all'apertura. Il regist
 identificativi, mai nomi o dati clinici. Gli appuntamenti di un paziente vi compaiono come modifiche
 della sua scheda; quelli senza scheda non hanno un identificativo a cui riferirsi e non vi compaiono.
 
+Oltre alle schede e ai documenti registra:
+
+| Azione | Quando | Dettagli |
+|---|---|---|
+| `UNLOCK` | Archivio aperto | `recovery=1` se con la chiave di recupero |
+| `PASSWORD_FAILED` | Password o chiave di recupero errata | `attempts` = quante; `last` = giorno e ora dell'ultima; `unlocked=1` se l'archivio era già aperto |
+| `UPDATE_SETTINGS` | Cambio di blocco automatico, cestino o backup notturno | I valori nuovi (`0` = mai o spento) |
+| `RESTORE_ARCHIVE` | Archivio ripristinato da una copia, nel registro di quella copia | Pazienti e documenti |
+
+Ad archivio bloccato il registro non si può scrivere: gli errori si contano in `vault/unlock.throttle`
+e si annotano al primo sblocco riuscito. Chi può modificare i file del computer può cancellare quel
+conteggio prima che venga annotato.
+
 ## Superficie d'attacco
 
 - **CSP** della WebView (`tauri.conf.json`): `default-src 'self'`, `connect-src` solo verso
@@ -88,6 +101,9 @@ della sua scheda; quelli senza scheda non hanno un identificativo a cui riferirs
   sincronizzazione con altri dispositivi. Restano negli appunti finché non si copia altro.
 - **Il blocco automatico sta nel database cifrato**: modificare `preferences.json` non lo spegne.
 - **Ripristino da ZIP**: percorsi controllati e dimensione estratta limitata, contro gli ZIP gonfiati.
+- **Niente memoria nei dump** ([`crash.rs`](../src-tauri/src/crash.rs)): se il programma cade, Windows
+  non deve salvare su disco la sua memoria, con le chiavi e i dati aperti. Non copre il browser
+  integrato (WebView2), il file di paging e l'ibernazione: per quelli serve BitLocker.
 - **Aggiornamenti firmati** con minisign: la chiave privata non sta nel repository, e un
   aggiornamento con firma non valida viene scartato.
 - **Log diagnostici** con nomi dei comandi, codici d'errore e durate. Degli errori dell'interfaccia
@@ -207,7 +223,10 @@ studio, non quella data ai pazienti.
   errori, non da guasti, furti o ransomware.
 - **Chiave di recupero su carta**, in un luogo sicuro. Persa insieme alla password, i dati non si
   recuperano: è il prezzo della cifratura.
-- **Windows in ordine**: account con password, BitLocker, aggiornamenti e antivirus attivi.
+- **BitLocker attivo** sul computer: l'archivio è già cifrato, ma Windows può scrivere pezzi della
+  memoria nel file di paging e in quello di ibernazione. Come si attiva è nella
+  [guida](guida-studio.md#6-proteggere-il-computer).
+- **Windows in ordine**: account con password, aggiornamenti e antivirus attivi.
 
 ## Verifiche
 

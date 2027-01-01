@@ -169,7 +169,7 @@ Drive: l'app ti avvisa se lo stai facendo.
 
 ### All'apertura compare un avviso sul registro degli accessi
 
-MedNagement registra ogni apertura, modifica ed esportazione in un registro protetto. Se dopo lo
+MedNagement registra sblocchi, password errate, aperture, modifiche ed esportazioni in un registro protetto. Se dopo lo
 sblocco segnala in alto che il registro non risulta integro, i file dell'archivio sono stati
 modificati fuori dal programma, oppure è stato ripristinato un backup incompleto. Puoi continuare a
 lavorare, ma non ignorarlo: annota l'avviso e fai controllare l'archivio da chi vi assiste per
@@ -199,7 +199,19 @@ MedNagement controlla se c'è una versione nuova dopo lo sblocco. L'aggiornament
 quando lo scegli tu, ed è firmato: se la firma non corrisponde viene scartato. Prima di cambiare la
 struttura dell'archivio l'aggiornamento mette da parte una copia cifrata di com'era.
 
-## 6. Regole d'oro
+## 6. Proteggere il computer
+
+L'archivio è cifrato, ma mentre lo usi Windows può scrivere su disco pezzi di memoria con dati dei
+pazienti. **BitLocker** cifra tutto il disco: se rubano il computer spento, non si legge nulla.
+
+1. **Windows Pro**: cerca "Gestione BitLocker" nel menu Start e attivalo sul disco `C:`.
+   **Windows Home**: Impostazioni → Privacy e sicurezza → Crittografia dispositivo. Se la voce non
+   c'è, quel computer non la offre: chiedi a chi vi assiste per l'informatica.
+2. Windows crea una **chiave di ripristino di BitLocker**: conservala fuori dal computer, per esempio
+   con il foglio della chiave di recupero di MedNagement. Sono due chiavi diverse e servono entrambe.
+3. Serve anche una **password sull'account di Windows**.
+
+## 7. Regole d'oro
 
 - La **password** non si scrive su un post-it attaccato allo schermo e non si manda per email.
 - Il **foglio della chiave di recupero** sta in cassaforte, non nel cassetto della scrivania.

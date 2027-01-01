@@ -2,6 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
+    mednagement_lib::crash::no_memory_dumps();
     // `--backup-db <staging>` per lo scheduler notturno: si gestisce prima di avviare Tauri
     // (niente finestra, niente WebView) e il processo termina con il codice del backup.
     let args: Vec<String> = std::env::args().collect();

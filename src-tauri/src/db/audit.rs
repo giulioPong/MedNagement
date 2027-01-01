@@ -257,6 +257,20 @@ impl Db {
         self.tx(|c| self.audit_append(c, action, target_id, details))
     }
 
+    /// Password errate ad archivio bloccato, annotate al primo sblocco: quante e, dell'ultima,
+    /// giorno, ora e minuto locali (`last` è in secondi dal 1970).
+    pub fn log_failed_passwords(&self, attempts: u32, last: u64) -> Result<()> {
+        self.tx(|c| {
+            let when: Option<String> =
+                c.query_row("SELECT strftime('%Y-%m-%d-%H-%M', ?1, 'unixepoch', 'localtime')", params![last as i64], |r| r.get(0))?;
+            let details = match when {
+                Some(w) => format!("attempts={attempts};last={w}"),
+                None => format!("attempts={attempts}"),
+            };
+            self.audit_append(c, "PASSWORD_FAILED", None, Some(&details))
+        })
+    }
+
     pub fn verify_audit_chain(&self, checkpoint: Option<&AuditCheckpoint>) -> Result<u64> {
         verify_chain(&self.conn, &self.audit_key, checkpoint)
     }

@@ -1444,6 +1444,66 @@ fn orientamento_e_stampa_di_un_documento() {
 }
 
 #[test]
+fn registro_di_sblocchi_e_password_errate() {
+    let (dir, c) = core();
+    let key = c.setup_vault(PW).unwrap().recovery_key.unwrap();
+    c.confirm_recovery_key().unwrap();
+    assert_eq!(code(c.change_password("sbagliata", "altra")), ErrorCode::WrongPassword);
+    assert_eq!(audit_details(&c, "PASSWORD_FAILED"), ["attempts=1;unlocked=1"], "ad archivio aperto si scrive subito");
+    c.lock().unwrap();
+    assert_eq!(code(c.unlock("sbagliata")), ErrorCode::WrongPassword);
+    drop(c);
+    let c = restarted(&dir); // gli errori in sospeso restano anche riavviando
+    assert_eq!(code(c.unlock("sbagliata")), ErrorCode::WrongPassword);
+    assert!(c.unlock(PW).unwrap().audit_ok);
+    let failed = audit_details(&c, "PASSWORD_FAILED");
+    assert_eq!(failed.len(), 2);
+    assert!(failed[1].starts_with("attempts=2;last=20"), "{failed:?}");
+    assert_eq!(audit_details(&c, "UNLOCK"), [""]);
+    c.lock().unwrap();
+    c.recover_vault(&key, PW).unwrap();
+    assert_eq!(audit_details(&c, "UNLOCK"), ["", "recovery=1"]);
+    assert_eq!(audit_details(&c, "PASSWORD_FAILED").len(), 2, "annotati una volta sola");
+    assert!(c.verify_audit_now().unwrap().ok);
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn registro_delle_impostazioni_di_sicurezza() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    let p = c.get_preferences();
+    c.set_preferences(Preferences { idle_timeout_minutes: 0, ..p.clone() }).unwrap();
+    c.set_preferences(Preferences { idle_timeout_minutes: 0, studio_name: "Studio".into(), ..p }).unwrap();
+    c.set_trash_settings(PW, Some(30), false).unwrap();
+    c.set_trash_settings(PW, Some(30), false).unwrap();
+    assert_eq!(
+        audit_details(&c, "UPDATE_SETTINGS"),
+        ["idle_minutes=0;lock_on_session=1", "trash_days=30;trash_password=0"],
+        "solo i cambiamenti, e solo quelli di sicurezza"
+    );
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn registro_del_ripristino_nell_archivio_ripristinato() {
+    let (mine, m) = core();
+    m.setup_vault(PW).unwrap();
+    m.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    m.lock().unwrap();
+    let (dir, c) = core();
+    c.verify_backup(&mine, PW).unwrap();
+    c.restore_backup(&mine, PW).unwrap();
+    assert!(c.unlock(PW).unwrap().audit_ok);
+    assert_eq!(audit_details(&c, "RESTORE_ARCHIVE"), ["patients=1;documents=0"]);
+    assert_eq!(audit_details(&c, "UNLOCK").len(), 1, "l'apertura di prova non conta");
+    m.unlock(PW).unwrap();
+    assert!(audit_details(&m, "RESTORE_ARCHIVE").is_empty(), "la copia di partenza non cambia");
+    fs::remove_dir_all(mine).ok();
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
 fn una_copia_propria_non_azzera_i_tentativi() {
     let (mine, m) = core();
     m.setup_vault("password di chi attacca").unwrap();
@@ -1527,7 +1587,7 @@ fn stato_di_backup_registro_e_sistema() {
     assert!(again.checked_at_ms >= a.checked_at_ms);
 
     let info = c.system_info().unwrap();
-    assert_eq!(info.schema_version, 15);
+    assert_eq!(info.schema_version, 16);
     assert_eq!(info.app_version, env!("CARGO_PKG_VERSION"));
     fs::remove_dir_all(dir).ok();
 }
@@ -1978,7 +2038,7 @@ fn sblocco_con_verifica_incrementale_e_controllo_completo_settimanale() {
     c.unlock(PW).unwrap();
     let st = c.audit_status().unwrap().unwrap();
     assert!(st.ok && !st.full, "controllo rapido: il completo è recente");
-    let last = st.events.unwrap() as i64;
+    let last = st.events.unwrap() as i64 + 1; // dopo il controllo si annota lo sblocco
     c.lock().unwrap();
     tamper_audit_row(&c, last);
     let info = c.unlock(PW).unwrap();

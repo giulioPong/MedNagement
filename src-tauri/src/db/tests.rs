@@ -2171,3 +2171,41 @@ fn import_riconosce_i_nomi_accentati_senza_distinguere_maiuscole() {
     assert!(matches!(find("NICOLÒ", "D'ALÒ"), PatientMatch::Active(x) if x == id));
     assert!(matches!(find("Nicolo", "D'Alò"), PatientMatch::None), "l'accento conta");
 }
+
+/// La V16 ricostruisce la tabella del registro: stesse righe, stessa catena, stessa protezione. E non
+/// deve coprire un troncamento fatto prima dell'aggiornamento.
+#[test]
+fn v16_ricostruisce_il_registro_senza_perdere_nulla() {
+    for truncated in [false, true] {
+        let dir = tmpdir();
+        let path = dir.join("v15.db");
+        let k = keys();
+        let mut conn = Connection::open(&path).unwrap();
+        apply_key(&conn, &k).unwrap();
+        migrate_to(&mut conn, 15).unwrap();
+        let d = Db { conn, audit_key: Zeroizing::new(*k.audit_key()), actor: "admin".into(), audit_mark: None };
+        for first in ["Mario", "Anna", "Luca"] {
+            d.create_patient(&PatientFields::new(first, "Rossi", "1958-03-14", None)).unwrap();
+        }
+        assert!(d.log_audit("UNLOCK", None, None).is_err(), "prima della V16 l'azione non c'è");
+        if truncated {
+            d.conn.execute_batch("DROP TRIGGER audit_no_delete; DELETE FROM audit_log WHERE id = 3;
+                CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_log BEGIN SELECT RAISE(ABORT, 'audit_log è append-only'); END;").unwrap();
+        }
+        let before = d.audit_entries(None, None).unwrap();
+        drop(d);
+
+        let d = Db::open(&path, &k, "admin").unwrap();
+        assert_eq!(d.audit_entries(None, None).unwrap(), before);
+        d.log_audit("UNLOCK", None, None).unwrap();
+        assert_eq!(d.audit_entries(None, None).unwrap().last().unwrap().id, 4);
+        assert_eq!(d.verify_audit_chain(None).is_err(), truncated, "il buco nella numerazione si vede ancora");
+        assert!(d.log_audit("INVENTATA", None, None).is_err());
+        assert!(d.conn.execute("UPDATE audit_log SET actor = 'x'", []).is_err());
+        assert!(d.conn.execute("DELETE FROM audit_log", []).is_err());
+        let index: i64 = d.conn.query_row("SELECT count(*) FROM sqlite_master WHERE name = 'audit_by_target' AND tbl_name = 'audit_log'", [], |r| r.get(0)).unwrap();
+        assert_eq!(index, 1);
+        drop(d);
+        std::fs::remove_dir_all(dir).ok();
+    }
+}
