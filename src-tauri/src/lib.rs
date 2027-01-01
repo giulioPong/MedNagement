@@ -1,6 +1,8 @@
 pub mod backup;
 mod clipboard;
 mod commands;
+#[doc(hidden)] // pubblico solo per `main`
+pub mod crash;
 mod crypto;
 mod db;
 mod logging;

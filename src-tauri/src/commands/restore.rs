@@ -208,7 +208,7 @@ fn aside_dir(data: &Path) -> PathBuf {
 impl AppCore {
     /// Copia `source` nella cartella di lavoro e la apre con la password. Restituisce il
     /// resoconto; la cartella di lavoro resta (la toglie il chiamante).
-    fn prepare_copy(&self, source: &Path, password: &str) -> Res<(PathBuf, RestoreReportDto)> {
+    fn prepare_copy(&self, source: &Path, password: &str, restoring: bool) -> Res<(PathBuf, RestoreReportDto)> {
         let work = self.data_dir().join(WORK_DIR);
         let _ = fs::remove_dir_all(&work); // resti di un tentativo interrotto
         fs::create_dir_all(work.join(VAULT_DIR)).map_err(|_| io("Cartella di lavoro non scrivibile."))?;
@@ -237,7 +237,7 @@ impl AppCore {
                 let beside = source.join(BACKUP_FOLDER).join(CHECKPOINT_FILE);
                 let _ = fs::copy(beside, work.join(VAULT_DIR).join(CHECKPOINT_FILE));
             }
-            self.inspect_copy(&work, password)
+            self.inspect_copy(&work, password, restoring)
         })();
         match result {
             Ok(r) => Ok((work, r)),
@@ -248,19 +248,21 @@ impl AppCore {
         }
     }
 
-    /// Apre la copia come l'app (stesso limite ai tentativi di password) e conta.
-    fn inspect_copy(&self, work: &Path, password: &str) -> Res<RestoreReportDto> {
+    /// Apre la copia come l'app (stesso limite ai tentativi di password) e conta. `restoring`: sta
+    /// per diventare l'archivio in uso, e il suo registro lo dice.
+    fn inspect_copy(&self, work: &Path, password: &str, restoring: bool) -> Res<RestoreReportDto> {
         self.lock_throttle().check()?;
         // conta solo il limite ai tentativi di questo computer, non quello salvato nella copia
         // (uno ZIP contiene tutto `vault/`): potrebbe rifiutare anche la password giusta
         let _ = fs::remove_file(work.join(VAULT_DIR).join(THROTTLE_FILE));
-        let c = AppCore::new(&work.join(VAULT_DIR), &work.join(DB_FILE), Duration::from_secs(600))?;
+        let mut c = AppCore::new(&work.join(VAULT_DIR), &work.join(DB_FILE), Duration::from_secs(600))?;
+        c.probe = true;
         let info = match c.unlock(password) {
             // il conteggio degli errori resta: chi prova la password dell'archivio in uso non deve
             // azzerarlo aprendo una copia sua. Lo azzera lo sblocco dell'archivio
             Ok(info) => info,
             Err(e) if e.code == ErrorCode::WrongPassword => {
-                self.lock_throttle().fail();
+                self.password_failed();
                 return Err(CommandError::new(
                     ErrorCode::WrongPassword,
                     "Password errata per questa copia: serve la password che l'archivio aveva quando è stata fatta.",
@@ -277,6 +279,9 @@ impl AppCore {
             // ogni documento si decifra per intero: che il file ci sia non dice che si apra
             let problems = c.storage.verify_all_checked(&s.db, &keys, &|| true, &mut |_, _| {})?.problems;
             let missing = problems.iter().filter(|(_, p)| *p == IntegrityProblem::Missing).count() as u32;
+            if restoring {
+                s.db.log_audit("RESTORE_ARCHIVE", None, Some(&format!("patients={patients};documents={documents}")))?;
+            }
             Ok((patients, documents, missing, problems.len() as u32 - missing))
         })();
         let _ = c.lock(); // checkpoint coerente con il database (eventualmente migrato)
@@ -290,7 +295,7 @@ impl AppCore {
     pub fn verify_backup(&self, source: &Path, password: &str) -> Res<RestoreReportDto> {
         let _op = self.begin_op();
         let _serial = self.serialize_auth(); // tentativi di password contati come quelli dello sblocco
-        let (work, report) = self.prepare_copy(source, password)?;
+        let (work, report) = self.prepare_copy(source, password, false)?;
         let _ = fs::remove_dir_all(work);
         tracing::info!(patients = report.patients, documents = report.documents, "copia verificata");
         Ok(report)
@@ -306,7 +311,7 @@ impl AppCore {
         }
         let _op = self.begin_op();
         self.close_session_logged("restore");
-        let (work, mut report) = self.prepare_copy(source, password)?;
+        let (work, mut report) = self.prepare_copy(source, password, true)?;
         let data = self.data_dir().to_path_buf();
 
         // 1. l'archivio attuale da parte (database, copie pre-migrazione, vault, snapshot)

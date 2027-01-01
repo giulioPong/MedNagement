@@ -4,7 +4,6 @@
 //! testo. Cambiarle chiede sempre la password dell'archivio.
 
 use super::*;
-use crate::db::{SETTING_TRASH_PURGE_PASSWORD, SETTING_TRASH_RETENTION_DAYS};
 
 /// Giorni proposti per lo svuotamento automatico.
 pub const TRASH_RETENTION_CHOICES: [u32; 5] = [30, 60, 90, 180, 365];
@@ -32,10 +31,7 @@ impl AppCore {
             return Err(CommandError::invalid("Tempo di svuotamento non valido."));
         }
         self.check_password(password)?;
-        self.with_db(|db| {
-            db.set_setting(SETTING_TRASH_RETENTION_DAYS, retention_days.map(|d| d.to_string()).as_deref())?;
-            db.set_setting(SETTING_TRASH_PURGE_PASSWORD, if require_password { None } else { Some("0") })
-        })?;
+        self.with_db(|db| db.set_trash_settings(retention_days, require_password))?;
         tracing::info!(retention_days = ?retention_days, require_password, "impostazioni del cestino cambiate");
         self.trash_settings()
     }

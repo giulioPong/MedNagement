@@ -1,7 +1,9 @@
 //! Limite ai tentativi di sblocco con attesa crescente, persistente su disco.
 //!
 //! Lo stato (`tentativi falliti:fine del blocco in secondi Unix`) sta in `vault/unlock.throttle`,
-//! così chiudere e riaprire l'app non azzera l'attesa. Non è un segreto né una difesa contro
+//! così chiudere e riaprire l'app non azzera l'attesa. Ad archivio bloccato il registro non si può
+//! scrivere: gli errori ancora da annotare stanno in coda allo stesso file (`:quanti:ultimo in
+//! secondi Unix`) fino allo sblocco. Chi può modificare il file può cancellarli. Non è un segreto né una difesa contro
 //! chi attacca una COPIA del vault: lì contano solo la password e Argon2id.
 
 use super::*;
@@ -12,6 +14,9 @@ pub(super) const THROTTLE_FILE: &str = "unlock.throttle";
 pub(super) struct Throttle {
     failures: u32,
     blocked_until: Option<SystemTime>,
+    /// Errori non ancora nel registro degli accessi, e quando è stato l'ultimo.
+    unlogged: u32,
+    last_failure: u64,
     path: PathBuf,
 }
 
@@ -22,13 +27,16 @@ fn unix(t: SystemTime) -> u64 {
 impl Throttle {
     /// Stato salvato, oppure nessun blocco se il file manca o è illeggibile.
     pub(super) fn load(path: PathBuf) -> Self {
-        let mut t = Throttle { failures: 0, blocked_until: None, path };
-        if let Ok(s) = fs::read_to_string(&t.path)
-            && let Some((f, until)) = s.trim().split_once(':')
-            && let (Ok(f), Ok(until)) = (f.parse::<u32>(), until.parse::<u64>())
-        {
-            t.failures = f;
-            t.blocked_until = (until > 0).then(|| UNIX_EPOCH + Duration::from_secs(until));
+        let mut t = Throttle { failures: 0, blocked_until: None, unlogged: 0, last_failure: 0, path };
+        let Ok(s) = fs::read_to_string(&t.path) else { return t };
+        let n: Vec<Option<u64>> = s.trim().split(':').map(|v| v.parse().ok()).collect();
+        let small = |v: u64| u32::try_from(v).unwrap_or(u32::MAX);
+        if let [Some(failures), Some(until), rest @ ..] = n.as_slice() {
+            t.failures = small(*failures);
+            t.blocked_until = (*until > 0).then(|| UNIX_EPOCH.checked_add(Duration::from_secs(*until))).flatten();
+            if let [Some(unlogged), Some(last)] = rest {
+                (t.unlogged, t.last_failure) = (small(*unlogged), *last);
+            }
         }
         t
     }
@@ -45,7 +53,12 @@ impl Throttle {
         Ok(())
     }
 
-    pub(super) fn fail(&mut self) {
+    /// `logged`: questo errore è già nel registro degli accessi.
+    pub(super) fn fail(&mut self, logged: bool) {
+        if !logged {
+            self.unlogged = self.unlogged.saturating_add(1);
+            self.last_failure = unix(SystemTime::now());
+        }
         self.failures = self.failures.saturating_add(1);
         if self.failures >= THROTTLE_FREE_ATTEMPTS {
             let exp = (self.failures - THROTTLE_FREE_ATTEMPTS).min(8);
@@ -64,9 +77,22 @@ impl Throttle {
         self.save();
     }
 
+    /// Errori da annotare nel registro: quanti e quando l'ultimo.
+    pub(super) fn unlogged(&self) -> Option<(u32, u64)> {
+        (self.unlogged > 0).then_some((self.unlogged, self.last_failure))
+    }
+
+    pub(super) fn clear_unlogged(&mut self) {
+        self.unlogged = 0;
+        self.save();
+    }
+
     /// Best effort: se il disco non è scrivibile il limite resta comunque in memoria.
     pub(super) fn save(&self) {
-        let line = format!("{}:{}", self.failures, self.blocked_until.map(unix).unwrap_or(0));
+        let mut line = format!("{}:{}", self.failures, self.blocked_until.map(unix).unwrap_or(0));
+        if let Some((n, last)) = self.unlogged() {
+            line.push_str(&format!(":{n}:{last}"));
+        }
         if let Err(e) = write_replace_synced(&self.path, line.as_bytes()) {
             tracing::warn!(kind = ?e.kind(), "impossibile salvare lo stato dei tentativi di sblocco");
         }

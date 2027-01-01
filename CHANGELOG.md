@@ -16,7 +16,11 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 - L'attesa dopo le password sbagliate resta anche se nel frattempo si apre o si ripristina un'altra copia.
 - Il blocco automatico non si può più spegnere modificando un file nella cartella dei dati.
 
+**Registro degli accessi**
+- Registra anche sblocchi, password errate, cambi di blocco automatico, cestino e backup, e ripristini.
+
 **Dati dei pazienti**
+- Se il programma si chiude per un errore, Windows non salva su disco la sua memoria con i dati aperti.
 - Il browser integrato non conserva più i nomi scritti nei moduli, e quelli già salvati si cancellano
   all'avvio.
 - Telefono ed email copiati con un clic non finiscono nella cronologia degli appunti di Windows.

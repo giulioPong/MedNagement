@@ -137,6 +137,7 @@ impl AppCore {
         self.auth()?;
         let (h, m) = parse_time(time).ok_or_else(|| CommandError::invalid("Ora non valida (usa HH:MM)."))?;
         self.schedule_backup(&PathBuf::from(folder.trim()), h, m, exe)?;
+        self.log_setting("backup=1");
         self.run_backup_now()
     }
 
@@ -204,6 +205,7 @@ impl AppCore {
             },
         };
         self.write_backup_config(&cfg)?;
+        self.log_setting("backup=0");
         tracing::info!("backup notturno disattivato");
         Ok(())
     }

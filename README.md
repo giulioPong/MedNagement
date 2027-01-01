@@ -73,7 +73,7 @@ In uno studio dentistico le radiografie finiscono spesso in cartelle sparse, i c
 | 📦 **Importazione dello storico** | Importazione guidata di un archivio esistente organizzato in cartelle, con anteprima prima di scrivere e senza doppioni se la si ripete. |
 | 🗑️ **Cestino** | Tutto si ripristina in qualsiasi momento. Di serie nulla si elimina da solo (la documentazione clinica va conservata per anni) e l'eliminazione definitiva chiede conferma e password. Nelle Impostazioni si può attivare lo svuotamento automatico (dopo 30 giorni – 1 anno) e togliere la password, confermando con la password stessa. |
 | 📤 **Esportazione** | ZIP di un paziente con la scheda completa (anagrafica, anamnesi, diario clinico e appuntamenti, in testo e JSON) e tutti i documenti, per le richieste di accesso e portabilità dei dati (GDPR, artt. 15 e 20). La finestra propone la cartella Download e avvisa se quella scelta è sincronizzata con OneDrive, Dropbox o Google Drive. |
-| 📋 **Registro degli accessi** | Ogni apertura, modifica ed esportazione è registrata ed esportabile in CSV per Excel. Il registro contiene solo identificativi, mai nomi. |
+| 📋 **Registro degli accessi** | Ogni sblocco, password errata, apertura, modifica ed esportazione è registrata ed esportabile in CSV per Excel. Il registro contiene solo identificativi, mai nomi. |
 | 🔄 **Aggiornamenti** | Controllo dopo lo sblocco, installazione solo su clic. Ogni aggiornamento è firmato: se la firma non corrisponde viene scartato. |
 
 ## Per lo studio

@@ -158,7 +158,7 @@ impl AppCore {
             Ok(Some((m, s))) if IDLE_TIMEOUT_CHOICES.contains(&m) => (m, s),
             Ok(None) => {
                 let p = Preferences::load(&self.preferences_path());
-                if let Err(e) = db.set_lock_settings(p.idle_timeout_minutes, p.lock_on_session_events) {
+                if let Err(e) = db.set_lock_settings(p.idle_timeout_minutes, p.lock_on_session_events, false) {
                     tracing::warn!(code = ?CommandError::from(e).code, "blocco automatico non salvato nel database");
                 }
                 (p.idle_timeout_minutes, p.lock_on_session_events)
@@ -203,7 +203,7 @@ impl AppCore {
         }
         let p = Preferences { studio_name: clean_studio_name(&p.studio_name), ..p };
         let json = serde_json::to_vec_pretty(&p).map_err(|_| CommandError::new(ErrorCode::Internal, "Preferenze non salvate."))?;
-        self.with_db(|db| db.set_lock_settings(p.idle_timeout_minutes, p.lock_on_session_events))?;
+        self.with_db(|db| db.set_lock_settings(p.idle_timeout_minutes, p.lock_on_session_events, true))?;
         self.apply_lock_preferences(p.idle_timeout_minutes, p.lock_on_session_events);
         write_replace_synced(&self.preferences_path(), &json)
             .map_err(|_| CommandError::new(ErrorCode::IoError, "Non è stato possibile salvare le preferenze."))?;
