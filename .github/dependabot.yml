@@ -29,7 +29,20 @@ updates:
       interval: weekly
     cooldown: # una versione appena uscita può essere compromessa: si aspetta che se ne accorgano
       default-days: 7
+    ignore:
+      # webview.rs usa le stesse versioni di Tauri: si cambiano a mano in Cargo.toml quando le cambia
+      # Tauri. Solo gli aggiornamenti ordinari: quelli di sicurezza arrivano lo stesso.
+      - dependency-name: windows-core
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
+      - dependency-name: webview2-com
+        update-types: ["version-update:semver-major", "version-update:semver-minor", "version-update:semver-patch"]
     groups:
+      # crate che condividono i tipi: da soli non compilano, quindi insieme anche nelle versioni
+      # maggiori. Stanno prima di `cargo` perché vale il primo gruppo che corrisponde
+      hash:
+        patterns: [sha2, hmac, hkdf]
+      dicom:
+        patterns: ["dicom-*"]
       cargo:
         patterns: ["*"]
         update-types: [minor, patch]
