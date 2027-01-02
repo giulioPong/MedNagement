@@ -60,7 +60,8 @@ blocco_0 | blocco_1 | ... | blocco_ultimo     (ognuno: ciphertext + tag GCM da 1
 - I documenti si decifrano in streaming in Rust e si mostrano **solo in memoria**: anche file da
   gigabyte non passano dalla WebView, e nessuna copia in chiaro finisce su disco. TIFF e DICOM
   si convertono in PNG in memoria ([`preview.rs`](../src-tauri/src/preview.rs)), in un processo a
-  parte: un file malformato può far cadere quello, non il programma con l'archivio aperto.
+  parte: un file malformato può far cadere quello, non il programma con l'archivio aperto. Quel processo può
+  usare al massimo 1,5 GB di memoria: oltre, Windows gliela nega e l'anteprima non si apre.
 
 ## Nuova chiave principale
 
@@ -93,10 +94,15 @@ Scelte e limiti:
 ## Registro degli accessi
 
 Tabella a sola aggiunta nel database cifrato. Ogni riga è legata alla precedente da un HMAC-SHA256
-con una chiave dedicata, e un checkpoint esterno al database ricorda l'ultimo anello: modifiche,
-cancellazioni e troncamenti vengono rilevati e segnalati all'apertura. Il registro contiene solo
+con una chiave dedicata, e un checkpoint accanto al database ricorda l'ultimo anello. A ogni apertura
+si controllano le righe recenti, e almeno ogni 7 giorni tutto il registro: una riga vecchia alterata da
+chi ha la chiave si scopre quindi con qualche giorno di ritardo. **Non si scopre** il ritorno a una copia
+precedente di database e checkpoint insieme: toglie le ultime righe e anche le ultime modifiche
+all'archivio. Su un solo computer non c'è una difesa completa. Il registro contiene solo
 identificativi, mai nomi o dati clinici. Gli appuntamenti di un paziente vi compaiono come modifiche
 della sua scheda; quelli senza scheda non hanno un identificativo a cui riferirsi e non vi compaiono.
+Non vi compaiono nemmeno gli elenchi (pazienti, ricerca, note, richiami, agenda, cestino), anche se
+quello dei pazienti mostra le allergie: il registro annota l'apertura della scheda.
 
 Oltre alle schede e ai documenti registra:
 
@@ -126,6 +132,9 @@ conteggio prima che venga annotato.
   l'esterno, anche dentro un PDF, si ferma e l'interfaccia mostra l'indirizzo. Solo con "Prosegui" si
   apre, nel browser del computer e mai dentro il programma. Passano soltanto siti e indirizzi email,
   non file o altri programmi. Nessun download.
+- **Il browser integrato non ha rete**: nessun indirizzo gli è raggiungibile, così il sito di un link
+  non viene contattato prima di "Prosegui" e la sua pagina non resta nella cache. A ogni avvio si
+  cancellano cache e cronologia lasciate dalle versioni precedenti.
 - **Niente completamento automatico**: WebView2 terrebbe in chiaro nel suo profilo i nomi scritti nei
   moduli. È spento, e a ogni avvio si sovrascrive e cancella ciò che le versioni precedenti possono
   aver salvato. Su un disco SSD una sovrascrittura non garantisce che i dati vecchi spariscano: per
@@ -156,7 +165,10 @@ paziente davanti e fissargli un appuntamento.
   ma una che si presenta come una normale scheda di rete può sfuggire: l'indirizzo in uso è scritto
   sotto il QR), su una porta scelta dal sistema, e si spegne con
   "Disconnetti" (sul computer o sul telefono), al blocco dell'archivio, se nessuno si collega entro
-  2 minuti e dopo 5 richieste non valide (anche quelle lasciate a metà da chi non ha la chiave). Chiudere il browser del telefono non lo spegne: il computer
+  2 minuti e dopo 5 richieste non valide (anche quelle lasciate a metà da chi non ha il codice
+  di accesso). Chi ascolta il Wi-Fi può copiare quel codice, che viaggia in chiaro, e tenere occupato il
+  server con richieste lasciate a metà: il telefono non lavora e lo spegnimento può tardare fino a 90
+  secondi per richiesta. Non legge nulla: al blocco le chiavi non si usano più. Chiudere il browser del telefono non lo spegne: il computer
   mostra "Telefono in pausa". Il limite di tempo è quello del blocco dell'archivio: con il blocco
   automatico su "Mai" il collegamento dura finché non lo si chiude.
 - **Segue la scheda aperta**: il telefono chiede ogni pochi secondi quale scheda è aperta sul
@@ -229,10 +241,10 @@ studio, non quella data ai pazienti.
 | Furto del PC o del disco del backup | Database SQLCipher e documenti `.enc`: senza password o chiave di recupero non si leggono. |
 | Password provata per tentativi | Argon2id a 64 MiB per tentativo; dopo 5 errori un'attesa crescente fino a 5 minuti, anche riavviando l'app. |
 | Documenti alterati, troncati o scambiati | Tag GCM per blocco, id del documento nell'AAD, dimensione e SHA-256 verificati a ogni apertura. |
-| Registro degli accessi manomesso | Catena HMAC con checkpoint esterno, verificata all'apertura. |
-| Esfiltrazione dalla WebView | CSP restrittiva, nessuna risorsa remota, permessi Tauri minimi. |
+| Registro degli accessi manomesso | Catena HMAC con checkpoint: righe recenti verificate all'apertura, tutte almeno ogni 7 giorni. Limiti nella sezione del registro. |
+| Esfiltrazione dalla WebView | CSP restrittiva, nessun accesso alla rete, nessuna risorsa remota, permessi Tauri minimi. |
 | Aggiornamento contraffatto | Firma minisign verificata prima dell'installazione. |
-| Postazione lasciata aperta | Blocco dopo 5–30 minuti di inattività (di serie 15) e subito con Win+L, cambio utente o sospensione. Le Impostazioni permettono di disattivarlo, salvo che al cambio utente. |
+| Postazione lasciata aperta | Blocco dopo 5–30 minuti di inattività (di serie 15) e subito con Win+L, cambio utente o sospensione. Le Impostazioni permettono di disattivarlo, salvo che al cambio utente. Un'importazione in corso conta come attività. |
 | Foto, file e dati dal telefono intercettati sul Wi-Fi | Cifrati con la chiave del QR, che non passa dalla rete, in entrambe le direzioni; collegamento legato a un telefono e alle schede aperte sul computer, spento al blocco. |
 
 ### Fuori dal perimetro

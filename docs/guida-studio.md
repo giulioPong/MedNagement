@@ -89,13 +89,14 @@ dei pazienti va su internet.
   vedi, con il nome del paziente). Le due frecce circolari girano l'immagine: resta come la lasci
   anche la prossima volta, e il file originale non cambia.
 - **Link dentro un documento**: prima di aprire un sito il programma mostra l'indirizzo. Con
-  "Prosegui" si apre nel browser; nel dubbio scegli "Annulla".
+  "Prosegui" si apre nel browser; nel dubbio scegli "Annulla": il sito non viene contattato.
 
 ### Il blocco automatico
 
 L'archivio si blocca da solo dopo alcuni minuti di inattività (di serie 15) e subito quando
 blocchi il computer (Win+L) o lo metti in sospensione. Per riprendere basta la password. Il
-tempo si cambia in **Impostazioni → Blocco automatico e aspetto**.
+tempo si cambia in **Impostazioni → Blocco automatico e aspetto**. Durante un'importazione lunga il
+blocco aspetta che finisca.
 Lì si scelgono anche testo, sfondo, animazioni e se la barra in alto resta fissa o scompare scorrendo.
 
 Se ti allontani dal computer, premi **Win+L**: chi passa non vede i dati dei pazienti.

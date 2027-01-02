@@ -15,6 +15,7 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
   rispettati e quelli no. Non c'è più una lunghezza minima: anche una password semplice è ammessa.
 - L'attesa dopo le password sbagliate resta anche se nel frattempo si apre o si ripristina un'altra copia.
 - Il blocco automatico non si può più spegnere modificando un file nella cartella dei dati.
+- Con un telefono collegato, allo scadere del tempo la scheda sparisce subito dallo schermo.
 
 **Se qualcuno scopre la password**
 - Impostazioni → "Password scoperta da altri" cambia la chiave che protegge tutto, e cifra di nuovo
@@ -31,11 +32,12 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
   all'avvio.
 - Telefono ed email copiati con un clic non finiscono nella cronologia degli appunti di Windows.
 - I PDF si salvano e si stampano solo con i pulsanti del programma.
-- Un link dentro un documento chiede prima di aprire il sito, mostrando l'indirizzo.
+- Un link dentro un documento chiede prima di aprire il sito, mostrando l'indirizzo. Finché non scegli
+  "Prosegui" il sito non viene contattato, e all'avvio si cancella ciò che ne era rimasto sul computer.
 - La pagina del telefono toglie la chiave dall'indirizzo appena si collega e la dimentica alla fine.
 
 **Più solido**
-- Una radiografia DICOM o TIFF danneggiata non fa più chiudere il programma.
+- Una radiografia DICOM o TIFF danneggiata non fa più chiudere il programma né riempie la memoria.
 - Per sostituire l'archivio con una copia serve una conferma in più, e uno ZIP gonfiato ad arte non
   riempie il disco.
 

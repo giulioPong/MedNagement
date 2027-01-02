@@ -3,6 +3,8 @@
 //!   in chiaro nel suo profilo cognomi, nomi e motivi delle visite scritti nei moduli.
 //! - La finestra resta sulle pagine dell'app, e nessun download. Un link verso un sito (per esempio
 //!   dentro un PDF) si ferma e l'interfaccia chiede: con "Prosegui" si apre nel browser del computer.
+//! - Niente rete (`browser_args`): fermare la navigazione non basta, perché WebView2 contatta il
+//!   sito appena si preme il link, prima dell'avviso, e ne tiene la pagina nella cache.
 //! - Niente Salva e Stampa nella barra dei PDF: un documento in chiaro esce solo dai pulsanti del
 //!   programma, che lo scrivono nel registro degli accessi.
 
@@ -15,20 +17,32 @@ use tauri::{App, AppHandle, Emitter, Manager, Url, WebviewWindowBuilder};
 
 const EXTERNAL_LINK_EVENT: &str = "external-link";
 
+/// Le opzioni di Chromium: quelle che Tauri usa da solo (impostandone altre si perdono), più nessun
+/// indirizzo raggiungibile, nemmeno per numero. Le pagine dell'app non passano dalla rete: le dà Tauri
+/// al browser integrato. Aggiornamenti e telefono li gestisce Rust, che non passa da qui.
+fn browser_args() -> String {
+    let dev = if cfg!(debug_assertions) { " , EXCLUDE localhost" } else { "" }; // il server di Vite
+    format!(
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --no-proxy-server \
+         --host-resolver-rules=\"MAP * ~NOTFOUND , EXCLUDE tauri.localhost , EXCLUDE ipc.localhost{dev}\""
+    )
+}
+
 /// Crea la finestra di `tauri.conf.json` (che ha `create: false`), dopo aver tolto ciò che le
-/// versioni precedenti hanno lasciato salvare al completamento automatico.
+/// versioni precedenti hanno lasciato salvare al completamento automatico e nella cache.
 pub fn open_window(app: &App) -> tauri::Result<()> {
     // la finestra non c'è ancora, quindi nessuno tiene aperti i file del profilo
     if let Ok(dir) = app.path().app_local_data_dir() {
-        forget_autofill(&dir);
+        forget_browsing(&dir);
         if let Some(base) = dir.parent() {
-            forget_autofill(&base.join(crate::backup::LEGACY_APP_IDENTIFIER));
+            forget_browsing(&base.join(crate::backup::LEGACY_APP_IDENTIFIER));
         }
     }
     let config = app.config().app.windows.first().ok_or(tauri::Error::WindowNotFound)?;
     app.manage(PendingLink::default());
     let (navigation, new_window) = (app.handle().clone(), app.handle().clone());
     let window = WebviewWindowBuilder::from_config(app, config)?
+        .additional_browser_args(&browser_args())
         .on_navigation(move |url| {
             let own = is_own_page(url);
             if !own {
@@ -118,21 +132,34 @@ pub fn open_in_browser(_url: &str) -> bool {
     false
 }
 
-/// Cancella il completamento automatico già salvato (`EBWebView\<profilo>\Web Data`): contiene
-/// solo quello e WebView2 lo ricrea vuoto. Prima lo si sovrascrive.
-fn forget_autofill(local_data: &Path) {
+/// Cancella ciò che le versioni precedenti hanno lasciato nel profilo (`EBWebView\<profilo>`): il
+/// completamento automatico e, di un link premuto in un documento, l'indirizzo e la pagina del sito.
+/// WebView2 ricrea tutto vuoto; le scelte dell'interfaccia (`Local Storage`) restano. Prima si sovrascrive.
+fn forget_browsing(local_data: &Path) {
     let Ok(profiles) = fs::read_dir(local_data.join("EBWebView")) else { return };
     for profile in profiles.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())) {
-        for name in ["Web Data", "Web Data-journal", "Web Data-wal", "Web Data-shm"] {
-            let file = profile.path().join(name);
-            if !file.is_file() {
-                continue;
-            }
-            let _ = overwrite(&file);
-            if let Err(e) = fs::remove_file(&file) {
-                tracing::warn!(kind = ?e.kind(), "completamento automatico non cancellato: riprovo al prossimo avvio");
+        for db in ["Web Data", "History"] {
+            for suffix in ["", "-journal", "-wal", "-shm"] {
+                forget_file(&profile.path().join(format!("{db}{suffix}")));
             }
         }
+        for dir in ["Cache/Cache_Data", "Cache"] {
+            let dir = profile.path().join(dir);
+            for f in fs::read_dir(&dir).into_iter().flatten().flatten() {
+                forget_file(&f.path());
+            }
+            let _ = fs::remove_dir(&dir); // solo se è rimasta vuota
+        }
+    }
+}
+
+fn forget_file(file: &Path) {
+    if !fs::symlink_metadata(file).is_ok_and(|m| m.is_file()) {
+        return;
+    }
+    let _ = overwrite(file);
+    if let Err(e) = fs::remove_file(file) {
+        tracing::warn!(kind = ?e.kind(), "dati del browser integrato non cancellati: riprovo al prossimo avvio");
     }
 }
 
@@ -224,19 +251,28 @@ mod tests {
     }
 
     #[test]
-    fn completamento_automatico_cancellato_e_il_resto_no() {
+    fn tracce_del_browser_cancellate_e_il_resto_no() {
         let dir = std::env::temp_dir().join(format!("webview-{}", uuid::Uuid::new_v4()));
         let profile = dir.join("EBWebView").join("Default");
-        fs::create_dir_all(&profile).unwrap();
-        for n in ["Web Data", "Web Data-journal", "Preferences"] {
+        fs::create_dir_all(profile.join("Cache").join("Cache_Data")).unwrap();
+        for n in ["Web Data", "Web Data-journal", "History", "Cache/Cache_Data/data_1", "Preferences"] {
             fs::write(profile.join(n), "Rossi Mario").unwrap();
         }
-        forget_autofill(&dir);
+        forget_browsing(&dir);
         assert!(!profile.join("Web Data").exists() && !profile.join("Web Data-journal").exists());
+        assert!(!profile.join("History").exists() && !profile.join("Cache").exists());
         assert!(profile.join("Preferences").exists());
-        forget_autofill(&dir); // niente da togliere: nessun errore
+        forget_browsing(&dir); // niente da togliere: nessun errore
         fs::remove_dir_all(&dir).unwrap();
-        forget_autofill(&dir);
+        forget_browsing(&dir);
+    }
+
+    #[test]
+    fn il_browser_integrato_non_usa_la_rete() {
+        let args = browser_args();
+        assert!(args.contains("MAP * ~NOTFOUND") && args.contains("--no-proxy-server"));
+        // senza, WebView2 mostrerebbe la sua barra dei PDF e i suoi menu
+        assert!(args.contains("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection"));
     }
 
     #[test]
