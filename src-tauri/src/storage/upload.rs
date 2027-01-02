@@ -96,9 +96,9 @@ impl Storage {
             return Err(StorageError::Crypto(CryptoError::TooLarge));
         }
         self.check_file(&rec)?;
-        let f = File::open(self.enc_path(&rec.id))?;
+        let (key, f) = Self::open_enc(keys, &rec.id, &self.enc_path(&rec.id))?;
         let hint = usize::try_from(rec.size_bytes).unwrap_or(usize::MAX);
-        let plain = crypto::decrypt_to_vec(keys.files_key(), &rec.id, f, max_bytes, hint)?;
+        let plain = crypto::decrypt_to_vec(&key, &rec.id, f, max_bytes, hint)?;
         if plain.len() as u64 != rec.size_bytes || hex(&Sha256::digest(&plain[..])) != rec.sha256 {
             return Err(StorageError::IntegrityMismatch(rec.id.clone()));
         }

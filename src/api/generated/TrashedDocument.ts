@@ -4,4 +4,8 @@ import type { CategoryTag } from "./CategoryTag";
 /**
  * Documento nel cestino: i campi del documento più il nome del paziente.
  */
-export type TrashedDocument = { patientFirstName: string, patientLastName: string, id: string, patientId: string, originalFilename: string, mimeType: string, categoryTag: CategoryTag, sizeBytes: number, createdAt: string, deletedAt: string | null, teeth: Array<number>, };
+export type TrashedDocument = { patientFirstName: string, patientLastName: string, id: string, patientId: string, originalFilename: string, mimeType: string, categoryTag: CategoryTag, sizeBytes: number, createdAt: string, deletedAt: string | null, teeth: Array<number>, 
+/**
+ * Orientamento nel visualizzatore: 0, 90, 180 o 270 gradi in senso orario.
+ */
+rotation: number, };

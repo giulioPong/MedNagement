@@ -37,7 +37,8 @@ interface Session {
   hasRecovery: boolean;
   /** Chiave di recupero appena generata, da mostrare (una volta). Vale solo dopo la conferma. */
   pendingRecoveryKey: string | null;
-  showRecoveryKey: (key: string) => void;
+  /** `confirm`: cosa attiva la chiave, se non è una semplice rigenerazione. */
+  showRecoveryKey: (key: string, confirm?: () => Promise<void>) => void;
   confirmRecoveryKey: () => Promise<void>;
   setup: (password: string) => Promise<void>;
   unlock: (password: string) => Promise<void>;
@@ -64,6 +65,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   /** Una chiave di recupero era a schermo, non confermata, quando l'archivio si è bloccato. */
   const keyShown = useRef(false);
   const keyDropped = useRef(false);
+  const confirmKey = useRef<() => Promise<void>>(() => api.confirmRecoveryKey());
   const isUnlocked = useRef(false);
   const draftLoss = useRef<"none" | "lost" | "asked">("none");
 
@@ -203,7 +205,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [checkUpdatesOnce, pushNotice, hasRecovery],
   );
 
-  const showRecoveryKey = useCallback((key: string) => {
+  const showRecoveryKey = useCallback((key: string, confirm: () => Promise<void> = () => api.confirmRecoveryKey()) => {
+    confirmKey.current = confirm;
     keyShown.current = true;
     setPendingRecoveryKey(key);
   }, []);
@@ -237,7 +240,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [afterUnlock, pushNotice],
   );
   const confirmRecoveryKey = useCallback(async () => {
-    await api.confirmRecoveryKey();
+    await confirmKey.current();
     // anche se intanto l'archivio si è bloccato: la conferma è arrivata, la chiave vale
     keyShown.current = false;
     keyDropped.current = false;

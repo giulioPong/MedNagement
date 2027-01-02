@@ -57,6 +57,9 @@ Informazioni**.
   riavviando il programma.
 - Una **chiave di recupero** casuale (160 bit), stampata una sola volta su carta, permette di
   rientrare se si dimentica la password. Non viene mai copiata negli appunti.
+- Se la password o il foglio di recupero possono essere noti ad altri, lo studio può **cambiare la chiave
+  principale**: database e documenti vengono cifrati di nuovo. Le copie fatte prima restano leggibili con
+  la vecchia password, finché non si eliminano.
 - **Blocco automatico** dopo un periodo di inattività (di serie 15 minuti, regolabile da 5 a 30) e
   subito con il blocco di Windows (Win+L) o la sospensione del computer. Dalle Impostazioni **si può
   disattivare**: con il tempo su "Mai" non c'è blocco per inattività, e in quel caso si può togliere

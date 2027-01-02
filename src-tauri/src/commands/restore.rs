@@ -311,6 +311,8 @@ impl AppCore {
         }
         let _op = self.begin_op();
         self.close_session_logged("restore");
+        // uno scambio rimasto a metà finirebbe sopra la copia ripristinata
+        self.complete_key_switch()?;
         let (work, mut report) = self.prepare_copy(source, password, true)?;
         let data = self.data_dir().to_path_buf();
 

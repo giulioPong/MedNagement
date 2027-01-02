@@ -32,7 +32,7 @@ use std::collections::HashSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{RwLock, RwLockReadGuard, TryLockError};
+use std::sync::{Mutex, MutexGuard, RwLock, RwLockReadGuard, TryLockError};
 use std::time::Duration;
 use zeroize::Zeroizing;
 use zip::{write::SimpleFileOptions as FileOptions, CompressionMethod, ZipWriter};
@@ -45,10 +45,13 @@ mod maintenance;
 mod recovery;
 pub use recovery::SealedRecovery;
 mod integrity;
+mod rekey;
 
 pub use error::*;
 pub use export::sanitize_filename;
 pub use integrity::*;
+pub use rekey::*;
+use integrity::quarantine_doc_id;
 use fsutil::*;
 
 // ───────── Storage ─────────
@@ -85,6 +88,9 @@ pub struct Storage {
     /// durata "scrivi .enc → inserisci riga"; la quarantena lo prende in scrittura, quindi
     /// non può mai vedere un `.enc` la cui riga non è ancora stata scritta.
     upload_lock: RwLock<()>,
+    /// Chi sposta un `.enc` già nell'archivio (eliminazione, quarantena) e chi lo sostituisce con la
+    /// versione ricifrata, uno alla volta: un documento eliminato non deve tornare al suo posto.
+    replace_lock: Mutex<()>,
 }
 
 impl Storage {
@@ -94,7 +100,7 @@ impl Storage {
         fs::create_dir_all(root.join("tmp"))?;
         fs::create_dir_all(root.join("quarantine"))?;
         fs::create_dir_all(root.join("purging"))?;
-        let s = Storage { root: root.to_path_buf(), upload_lock: RwLock::new(()) };
+        let s = Storage { root: root.to_path_buf(), upload_lock: RwLock::new(()), replace_lock: Mutex::new(()) };
         for entry in fs::read_dir(s.tmp_dir())? {
             let p = entry?.path();
             if p.is_file() {
@@ -108,6 +114,16 @@ impl Storage {
     pub fn root(&self) -> &Path { &self.root }
     fn read_lock(&self) -> RwLockReadGuard<'_, ()> {
         self.upload_lock.read().unwrap_or_else(|e| e.into_inner())
+    }
+    fn lock_replace(&self) -> MutexGuard<'_, ()> {
+        self.replace_lock.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// Apre un `.enc` per leggerlo, con la chiave con cui è cifrato (attuale o di prima di un cambio
+    /// della chiave principale). Un solo handle: il file può essere sostituito subito dopo.
+    fn open_enc(keys: &Keys, doc_id: &str, path: &Path) -> Result<(Zeroizing<[u8; 32]>, BufReader<File>)> {
+        let mut f = File::open(path)?;
+        let key = crypto::key_for_file(keys, doc_id, &mut f)?;
+        Ok((key, BufReader::new(f)))
     }
     fn tmp_dir(&self) -> PathBuf { self.root.join("tmp") }
     fn quarantine_dir(&self) -> PathBuf { self.root.join("quarantine") }

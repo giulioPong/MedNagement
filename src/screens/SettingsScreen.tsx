@@ -14,6 +14,7 @@ import { UninstallBlock } from "./settings/UninstallBlock";
 import { TemplatesBlock } from "./settings/TemplatesBlock";
 import { PasswordStrength } from "../components/PasswordStrength";
 import { TrashSettingsBlock } from "./settings/TrashSettingsBlock";
+import { KeyRotationBlock } from "./settings/KeyRotationBlock";
 import { UpdatesBlock } from "./settings/UpdatesBlock";
 import { SupportBlock } from "./settings/SupportBlock";
 
@@ -248,6 +249,7 @@ const SECTIONS: { id: string; label: string }[] = [
   { id: "agenda-title", label: "Agenda" },
   { id: "pw-title", label: "Password" },
   { id: "rk-title", label: "Chiave di recupero" },
+  { id: "kr-title", label: "Password scoperta da altri" },
   { id: "prefs-title", label: "Blocco e aspetto" },
   { id: "trash-settings-title", label: "Cestino" },
   { id: "templates-title", label: "Moduli da stampare" },
@@ -296,6 +298,7 @@ export function SettingsScreen({ onOpenPatient, onImport }: { onOpenPatient: (id
           <AgendaBlock />
           <ChangePassword />
           <RecoveryKey />
+          <KeyRotationBlock />
           <PreferencesBlock />
           <TrashSettingsBlock />
           <TemplatesBlock />

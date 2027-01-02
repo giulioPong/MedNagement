@@ -31,6 +31,7 @@ mod audit;
 mod patients;
 mod documents;
 mod settings;
+mod rekey;
 mod notes;
 mod appointments;
 mod anamnesis;
@@ -495,7 +496,9 @@ impl Db {
             backup_before_migration(&conn, path, keys)?;
         }
         migrate(&mut conn)?;
-        Ok(Db { conn, audit_key: Zeroizing::new(*keys.audit_key()), actor: actor.to_string(), audit_mark: None })
+        // dopo un cambio della chiave principale il registro continua con la sua chiave di sempre
+        let audit_key = rekey::read_ring(&conn)?.map_or_else(|| Zeroizing::new(*keys.audit_key()), |r| r.audit);
+        Ok(Db { conn, audit_key, actor: actor.to_string(), audit_mark: None })
     }
 
     #[cfg(test)]

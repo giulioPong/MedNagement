@@ -2988,6 +2988,11 @@ details.advanced > summary::-webkit-details-marker {
   height: 1rem;
 }
 
+.estimate {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
 .problem-list {
   margin: 0.75rem 0 0;
   padding-left: 1.25rem;

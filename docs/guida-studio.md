@@ -142,6 +142,24 @@ Dopo, conviene stampare una **chiave di recupero nuova** da **Impostazioni → C
 Quella vecchia smette di funzionare solo quando attivi la nuova. Se l'archivio si blocca prima, il
 foglio appena stampato non vale e va buttato: resta buono quello di prima.
 
+### Qualcuno può aver scoperto la password
+
+Vale anche se qualcuno può aver visto il foglio di recupero, o se va via una persona che conosceva la
+password. Cambiare la password non basta: chi ha anche una vecchia copia dell'archivio potrebbe aprire
+quelle future.
+
+1. Vai in **Impostazioni → Password scoperta da altri** e premi **"Calcola quanto ci vuole"**: dice
+   quanti documenti ci sono, quanto tempo serve e se c'è spazio sul disco.
+2. Scrivi la password attuale e quella nuova, poi **stampa il nuovo foglio di recupero** e conferma. Da
+   quel momento valgono solo la password e il foglio nuovi: butta il foglio vecchio.
+3. Una **barra** mostra a che punto è e quanto manca. Intanto puoi lavorare. Puoi premere **"Metti in
+   pausa"**, oppure chiudere il programma: riprende da dove era rimasto.
+4. Lascia collegato il disco del backup: la prima copia dopo il cambio dura di più, perché ricopia
+   tutti i documenti.
+
+**Le copie già fatte non cambiano**: chi ne ha una può ancora aprirla con la vecchia password. Elimina
+quelle che non servono, come gli ZIP dell'archivio. Conserva la vecchia password finché tieni quelle copie.
+
 ### Il computer si è rotto, o cambio computer
 
 Serve una copia: il disco del backup, oppure uno ZIP dell'archivio (vedi sotto).

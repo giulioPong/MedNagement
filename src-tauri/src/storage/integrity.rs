@@ -76,9 +76,9 @@ impl Write for HashSink<'_> {
 /// Decifra `path` (documento `doc_id`) in streaming: SHA-256 e dimensione del contenuto.
 /// `Ok(None)` se interrotto.
 fn hash_encrypted(keys: &Keys, doc_id: &str, path: &Path, proceed: &dyn Fn() -> bool) -> Result<Option<([u8; 32], u64)>> {
-    let f = BufReader::new(File::open(path)?);
+    let (key, f) = Storage::open_enc(keys, doc_id, path)?;
     let mut sink = HashSink { hasher: Sha256::new(), len: 0, next_check: CHECK_EVERY, proceed, stopped: false };
-    match crypto::decrypt_stream(keys.files_key(), doc_id, f, &mut sink) {
+    match crypto::decrypt_stream(&key, doc_id, f, &mut sink) {
         Ok(_) if sink.stopped => Ok(None),
         Ok(_) => Ok(Some((sink.hasher.finalize().into(), sink.len))),
         Err(_) if sink.stopped => Ok(None),
@@ -87,7 +87,7 @@ fn hash_encrypted(keys: &Keys, doc_id: &str, path: &Path, proceed: &dyn Fn() -> 
 }
 
 /// Id del documento dal nome in quarantena (`<uuid>.enc` o `<uuid>-N.enc`).
-fn quarantine_doc_id(name: &str) -> Option<&str> {
+pub(super) fn quarantine_doc_id(name: &str) -> Option<&str> {
     let stem = name.strip_suffix(".enc")?;
     let id = stem.get(..36)?;
     let rest = &stem[36..];
@@ -193,7 +193,8 @@ impl Storage {
         }
         let (path, id) = self.quarantined_path(name)?;
         let mut head = Head(Vec::with_capacity(512));
-        let r = crypto::decrypt_stream(keys.files_key(), &id, BufReader::new(File::open(path)?), &mut head);
+        let (key, f) = Self::open_enc(keys, &id, &path)?;
+        let r = crypto::decrypt_stream(&key, &id, f, &mut head);
         // l'errore "basta così" arriva dopo che il primo blocco è stato autenticato
         Ok((r.is_ok() || !head.0.is_empty()).then_some(head.0))
     }
@@ -201,8 +202,8 @@ impl Storage {
     /// Anteprima in memoria di un file in quarantena (mai su disco).
     pub fn open_quarantined(&self, keys: &Keys, name: &str, max_bytes: usize) -> Result<Zeroizing<Vec<u8>>> {
         let (path, id) = self.quarantined_path(name)?;
-        let f = File::open(path)?;
-        Ok(crypto::decrypt_to_vec(keys.files_key(), &id, f, max_bytes, 0)?)
+        let (key, f) = Self::open_enc(keys, &id, &path)?;
+        Ok(crypto::decrypt_to_vec(&key, &id, f, max_bytes, 0)?)
     }
 
     /// Rimette nell'archivio un file in quarantena, come documento di `patient_id`. Il file
@@ -235,6 +236,7 @@ impl Storage {
         }
         let (sha256, size_bytes) = hash_encrypted(keys, &id, &path, proceed)?.ok_or(StorageError::Cancelled)?;
         let _guard = self.read_lock();
+        let _replace = self.lock_replace();
         // archivio bloccato durante la decifratura (o subito dopo): non si tocca nulla
         if !proceed() {
             return Err(StorageError::Cancelled);

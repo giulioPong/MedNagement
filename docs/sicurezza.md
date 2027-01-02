@@ -27,6 +27,10 @@ flowchart LR
   o rientrare con la chiave di recupero vuol dire ricifrare 32 byte: database e documenti non
   si toccano. Una chiave di recupero nuova resta in memoria finché non la si conferma; poi un solo
   `rename` la rende valida e toglie la precedente.
+- **Nuova master key su richiesta** ([`key_rotation.rs`](../src-tauri/src/commands/key_rotation.rs),
+  Impostazioni → Password scoperta da altri). Cambiare password lascia la stessa master key: chi ha una
+  vecchia copia di `vault.meta` e la vecchia password aprirebbe anche le copie future. Qui invece cambia
+  tutto: vedi [Nuova chiave principale](#nuova-chiave-principale).
 - **Parametri difesi.** I parametri di Argon2id letti da `vault.meta` sono limitati a un
   intervallo sicuro (niente downgrade, niente richieste di memoria assurde) e l'header è
   autenticato come AAD: alterarlo fa fallire l'apertura.
@@ -58,6 +62,34 @@ blocco_0 | blocco_1 | ... | blocco_ultimo     (ognuno: ciphertext + tag GCM da 1
   si convertono in PNG in memoria ([`preview.rs`](../src-tauri/src/preview.rs)), in un processo a
   parte: un file malformato può far cadere quello, non il programma con l'archivio aperto.
 
+## Nuova chiave principale
+
+1. **Scambio.** Database ricifrato, nuovo `vault.meta` e nuovo `vault.recovery` si preparano in
+   `chiave-in-corso/`, si rileggono e si sincronizzano su disco; poi compare il segnale `pronto` e i file
+   prendono il posto dei vecchi. Prima del segnale non è cambiato nulla; dopo, un'interruzione si completa
+   all'avvio o allo sblocco successivo, senza password.
+2. **Documenti.** Si ricifrano uno alla volta in sottofondo: copia nuova in `tmp/`, sincronizzata e
+   riletta, poi un `rename`. Ognuno è sempre tutto vecchio o tutto nuovo, e si apre in entrambi i casi.
+   Pausa, blocco e chiusura fermano il lavoro entro un blocco da 1 MiB; l'elenco di quelli che mancano è
+   nel database, quindi si riprende da lì.
+3. **Backup.** I documenti ricifrati hanno la stessa lunghezza di prima. L'elenco `vault/ricifrati.txt`
+   (nomi dei file e intestazioni, nessuna chiave) dice al backup, che lavora senza password, quali
+   ricopiare. La versione di prima non si mette da parte.
+
+Scelte e limiti:
+
+- **Le vecchie chiavi dei documenti restano nel database**, cifrate con quella nuova: servono per i
+  documenti non ancora ricifrati, quelli danneggiati e quelli rimasti nel backup. Chi può leggerle ha già
+  la chiave nuova.
+- **La chiave del registro non cambia**: ricalcolare la catena vorrebbe dire riscrivere il registro. Chi
+  aveva la vecchia chiave potrebbe calcolare una riga valida, ma per scriverla gli serve la chiave nuova
+  del database.
+- **Le copie già fatte non cambiano.** ZIP, `archivio-sostituito-…`, `sostituiti/` e lo storico di 7
+  giorni nel backup restano leggibili per chi ha anche il vecchio `vault.meta` e la vecchia password, e
+  non lo sono con la nuova. Le copie del database fatte prima di un aggiornamento si cancellano.
+- **Dischi SSD**: i blocchi dei vecchi file possono restare sul disco finché non vengono riusati.
+  Per questo serve anche BitLocker.
+
 ## Registro degli accessi
 
 Tabella a sola aggiunta nel database cifrato. Ogni riga è legata alla precedente da un HMAC-SHA256
@@ -73,6 +105,7 @@ Oltre alle schede e ai documenti registra:
 | `UNLOCK` | Archivio aperto | `recovery=1` se con la chiave di recupero |
 | `PASSWORD_FAILED` | Password o chiave di recupero errata | `attempts` = quante; `last` = giorno e ora dell'ultima; `unlocked=1` se l'archivio era già aperto |
 | `UPDATE_SETTINGS` | Cambio di blocco automatico, cestino o backup notturno | I valori nuovi (`0` = mai o spento) |
+| `CHANGE_PASSWORD` | Password cambiata; con la nuova chiave principale, all'inizio e alla fine | `new_master_key=1` e documenti da ricifrare; poi `files_rekeyed` e `problems` |
 | `RESTORE_ARCHIVE` | Archivio ripristinato da una copia, nel registro di quella copia | Pazienti e documenti |
 
 Ad archivio bloccato il registro non si può scrivere: gli errori si contano in `vault/unlock.throttle`

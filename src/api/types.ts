@@ -27,6 +27,8 @@ export type { ImportReport } from "./generated/ImportReport";
 export type { IntegrityProblem } from "./generated/IntegrityProblem";
 export type { IntegrityProblemKind } from "./generated/IntegrityProblemKind";
 export type { IntegrityReport } from "./generated/IntegrityReport";
+export type { KeyRotationEstimate } from "./generated/KeyRotationEstimate";
+export type { KeyRotationStatus } from "./generated/KeyRotationStatus";
 export type { LastBackup } from "./generated/LastBackup";
 export type { MaintenanceReport } from "./generated/MaintenanceReport";
 export type { NoteInput } from "./generated/NoteInput";

@@ -58,6 +58,7 @@ mod system;
 mod uninstall;
 mod backup_config;
 mod restore;
+mod key_rotation;
 mod dental;
 mod trash_settings;
 mod support;
@@ -71,12 +72,15 @@ pub use system::*;
 pub use uninstall::*;
 pub use backup_config::*;
 pub use restore::*;
+pub use key_rotation::*;
 pub use dental::*;
 pub use trash_settings::*;
 pub use support::*;
 pub use phone::*;
 use throttle::*;
 use util::*;
+use key_rotation::{PendingRotation, RekeyLive};
+use system::free_space;
 
 pub const ACTOR: &str = "admin";
 pub const MAX_VIEWER_BYTES: usize = 50 * 1024 * 1024;
@@ -124,6 +128,8 @@ pub struct AppCore {
     /// Operazioni pesanti in corso (ognuna con chiavi e connessione proprie).
     ops: Mutex<usize>,
     ops_done: Condvar,
+    /// Database e chiavi stanno cambiando (`confirm_key_rotation`): `begin_op` aspetta.
+    switching: AtomicBool,
     /// Numero della sessione: cambia a ogni sblocco. Un'operazione pesante lo legge all'inizio
     /// e non consegna risultati se nel frattempo la sessione è stata chiusa (o sostituita).
     epoch: AtomicU64,
@@ -141,6 +147,12 @@ pub struct AppCore {
     /// Chiave di recupero mostrata e non ancora confermata. Non esce dalla memoria e vale solo per
     /// la sua sessione: il blocco la scarta, e resta valida quella su disco.
     pending_recovery: Mutex<Option<PendingRecovery>>,
+    /// Nuova chiave principale preparata e non ancora confermata, con le stesse regole.
+    pending_rotation: Mutex<Option<PendingRotation>>,
+    /// Ricifratura dei documenti: una alla volta, numero del giro (la pausa lo cambia) e avanzamento.
+    rekey_lock: Mutex<()>,
+    rekey_run: AtomicU64,
+    rekey_live: Mutex<RekeyLive>,
     kdf: KdfParams,
     viewer_limit: usize,
     view_audit_interval: Duration,
@@ -174,9 +186,7 @@ impl Drop for OpGuard<'_> {
     fn drop(&mut self) {
         let mut n = self.0.ops.lock().unwrap_or_else(|e| e.into_inner());
         *n -= 1;
-        if *n == 0 {
-            self.0.ops_done.notify_all();
-        }
+        self.0.ops_done.notify_all();
     }
 }
 
@@ -193,10 +203,15 @@ impl AppCore {
             throttle: Mutex::new(Throttle::load(vault_dir.join(THROTTLE_FILE))),
             ops: Mutex::new(0),
             ops_done: Condvar::new(),
+            switching: AtomicBool::new(false),
             epoch: AtomicU64::new(0),
             maintenance_lock: Mutex::new(()),
             auth_serial: Mutex::new(()),
             pending_recovery: Mutex::new(None),
+            pending_rotation: Mutex::new(None),
+            rekey_lock: Mutex::new(()),
+            rekey_run: AtomicU64::new(0),
+            rekey_live: Mutex::new(RekeyLive::default()),
             kdf: KdfParams::DEFAULT,
             viewer_limit: MAX_VIEWER_BYTES,
             view_audit_interval: VIEW_AUDIT_INTERVAL,
@@ -312,6 +327,7 @@ impl AppCore {
             return Err(CommandError::new(ErrorCode::InvalidState, "L'archivio è già aperto: cambia la password dalle Impostazioni."));
         }
         self.lock_throttle().check()?;
+        self.complete_key_switch()?;
         let key = crate::crypto::RecoveryKey::parse(recovery_key)?; // errori di battitura: non contano come tentativi
         // la password cambia solo dopo che il database si è aperto con le chiavi ritrovate
         let opened = self.storage.recover_checked(&key, new_password, self.kdf, |keys| {
@@ -325,6 +341,7 @@ impl AppCore {
             }
             Err(e) => return Err(e.into()),
         };
+        let keys = db.complete_keys(keys)?;
         self.lock_throttle().reset();
         let info = self.audit_info(&db);
         self.start_session(keys, db);
@@ -396,6 +413,7 @@ impl AppCore {
             return Err(CommandError::new(ErrorCode::InvalidState, "L'archivio è già aperto."));
         }
         self.lock_throttle().check()?;
+        self.complete_key_switch()?;
         let keys = match self.storage.unlock(password) {
             Ok(k) => k,
             Err(StorageError::Crypto(CryptoError::WrongPasswordOrCorrupted)) => {
@@ -405,6 +423,7 @@ impl AppCore {
             Err(e) => return Err(e.into()),
         };
         let db = Db::open(&self.db_path, &keys, ACTOR)?; // non crea mai il database
+        let keys = db.complete_keys(keys)?;
         self.lock_throttle().reset();
         let info = self.audit_info(&db);
         self.start_session(keys, db);
@@ -451,6 +470,7 @@ impl AppCore {
             self.load_lock_preferences(&db);
         }
         *self.pending_recovery() = None; // di una sessione finita
+        *self.pending_rotation() = None;
         self.epoch.fetch_add(1, Ordering::SeqCst);
         self.keystore.unlock(keys.clone());
         *self.lock_session() = Some(Session { db, keys, views: HashMap::new() });
@@ -530,6 +550,9 @@ impl AppCore {
         if let Ok(mut pending) = self.pending_recovery.try_lock() {
             *pending = None;
         }
+        if let Ok(mut pending) = self.pending_rotation.try_lock() {
+            *pending = None;
+        }
         let Some(s) = self.lock_session().take() else {
             return Ok(false);
         };
@@ -555,7 +578,12 @@ impl AppCore {
     /// Registra un'operazione pesante; il guard va preso PRIMA di `auth()`, così
     /// `shutdown()` (che azzera le chiavi e poi conta) non può perderla.
     fn begin_op(&self) -> OpGuard<'_> {
-        *self.ops.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+        let mut n = self.ops.lock().unwrap_or_else(|e| e.into_inner());
+        while self.switching.load(Ordering::SeqCst) {
+            n = self.ops_done.wait(n).unwrap_or_else(|e| e.into_inner());
+        }
+        *n += 1;
+        drop(n);
         OpGuard(self)
     }
 

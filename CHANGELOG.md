@@ -16,6 +16,12 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 - L'attesa dopo le password sbagliate resta anche se nel frattempo si apre o si ripristina un'altra copia.
 - Il blocco automatico non si può più spegnere modificando un file nella cartella dei dati.
 
+**Se qualcuno scopre la password**
+- Impostazioni → "Password scoperta da altri" cambia la chiave che protegge tutto, e cifra di nuovo
+  database e documenti. Prima di iniziare calcola quanto ci vuole; poi una barra mostra quanto manca.
+- Intanto si lavora. Si può mettere in pausa o chiudere il programma e riprendere più tardi.
+- Serve stampare un nuovo foglio di recupero, e il backup successivo ricopia tutti i documenti.
+
 **Registro degli accessi**
 - Registra anche sblocchi, password errate, cambi di blocco automatico, cestino e backup, e ripristini.
 

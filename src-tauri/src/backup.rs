@@ -69,6 +69,14 @@ pub const QUARANTINE_DIR: &str = "quarantine";
 /// In `vault/`: identificativo dell'archivio (vedi `Keys::archive_id`), scritto dall'app a ogni
 /// sblocco. Il backup non presidiato non ha la chiave e lo legge da qui.
 pub const ARCHIVE_ID_FILE: &str = "archive.id";
+/// In `vault/`: documenti ricifrati dal programma dopo un cambio della chiave principale, una riga
+/// `<nome> <intestazione in esadecimale>` ciascuno (vedi `storage::rekey`). Nel backup, lo stesso elenco
+/// dice quali sono già stati copiati nella versione nuova.
+pub const REKEY_LIST: &str = "ricifrati.txt";
+/// Nella cartella dei dati: database e chiavi nuovi pronti a prendere il posto di quelli in uso. Lo
+/// scambio è in corso finché c'è `KEY_SWITCH_READY` (vedi `commands::key_rotation`).
+pub const KEY_SWITCH_DIR: &str = "chiave-in-corso";
+pub const KEY_SWITCH_READY: &str = "pronto";
 const BACKUP_README: &str = "LEGGIMI.txt";
 const BACKUP_README_TEXT: &str = "MedNagement - backup dell'archivio\r\n\
 \r\n\
@@ -428,6 +436,8 @@ pub struct FullBackupOutcome {
     pub quarantine_files: u32,
     /// Documenti spariti dall'archivio con l'app aperta: restano nel backup fino al giro dopo.
     pub pending_files: u32,
+    /// Documenti copiati di nuovo perché ricifrati dal programma con la nuova chiave principale.
+    pub rekeyed_files: u32,
     /// Byte copiati questa volta (database compreso).
     pub copied_bytes: u64,
 }
@@ -450,8 +460,9 @@ impl FullBackupOutcome {
             );
         }
         let removed = if self.removed_files > 0 { format!(", {} tolti", self.removed_files) } else { String::new() };
+        let rekeyed = if self.rekeyed_files > 0 { format!(", {} ricifrati", self.rekeyed_files) } else { String::new() };
         let line = format!(
-            "backup completo: {} documenti ({} nuovi{removed}), {} byte copiati in {ms} ms",
+            "backup completo: {} documenti ({} nuovi{removed}{rekeyed}), {} byte copiati in {ms} ms",
             self.total_files, self.new_files, self.copied_bytes
         );
         if self.recently_replaced > 0 {
@@ -496,19 +507,20 @@ pub fn backup_full(data_dir: &Path, dest_root: &Path) -> Result<FullBackupOutcom
     }
     fs::create_dir_all(&vault_dst).map_err(|e| format!("cartella del backup non scrivibile: {e}"))?;
 
-    // 1. database e checkpoint, coerenti tra loro (come --backup-db)
-    let db = backup_db(data_dir, &dest)?;
-    let mut copied_bytes = db.bytes;
-    // il checkpoint sta anche dove l'app lo cerca dopo un ripristino
-    copy_atomic(&dest.join(CHECKPOINT_FILE), &vault_dst.join(CHECKPOINT_FILE))?;
-
-    // 2. chiavi avvolte (cambiano con la password o la chiave di recupero) e identificativo
-    for name in ["vault.meta", "vault.recovery", ARCHIVE_ID_FILE] {
-        let src = vault_src.join(name);
-        if src.is_file() {
-            copied_bytes += copy_atomic(&src, &vault_dst.join(name))?;
+    // 1. e 2. database, checkpoint, chiavi avvolte e identificativo. Un cambio della chiave principale
+    // sostituisce database e chiavi insieme: se capita mentre si copia, si ricomincia, perché un
+    // database con le chiavi di prima non si aprirebbe.
+    let mut copied = None;
+    for _ in 0..3 {
+        wait_key_switch(data_dir, KEY_SWITCH_WAIT)?;
+        let before = fs::read(vault_src.join("vault.meta")).ok();
+        let c = copy_db_and_keys(data_dir, &dest)?;
+        if !key_switch_pending(data_dir) && fs::read(vault_src.join("vault.meta")).ok() == before {
+            copied = Some(c);
+            break;
         }
     }
+    let (db, mut copied_bytes) = copied.ok_or("le chiavi dell'archivio stanno cambiando: ripeti il backup tra poco")?;
 
     // 2b. testi dei moduli da stampare, se sono stati personalizzati (in chiaro: non contengono
     // dati dei pazienti). Tornati a quelli di serie, la copia vecchia si toglie.
@@ -528,9 +540,11 @@ pub fn backup_full(data_dir: &Path, dest_root: &Path) -> Result<FullBackupOutcom
     let replaced = dest.join(REPLACED_DIR).join(today);
     let (mut new_files, mut total_files, mut removed_files, mut replaced_files) = (0u32, 0u32, 0u32, 0u32);
     let mut present = std::collections::HashSet::new();
+    let mut rekeyed = RekeyedFiles::load(&vault_src, &vault_dst);
     for (name, src) in enc_files(&vault_src)? {
         present.insert(name.clone());
         total_files += 1;
+        copied_bytes += rekeyed.sync(&name.to_string_lossy(), &src, &vault_dst.join(&name))?;
         let s = sync_enc(&src, &vault_dst.join(&name), &replaced)?;
         copied_bytes += s.bytes;
         new_files += u32::from(s.copied && !s.replaced);
@@ -549,11 +563,13 @@ pub fn backup_full(data_dir: &Path, dest_root: &Path) -> Result<FullBackupOutcom
             fs::create_dir_all(&quarantine_dst).map_err(|e| format!("cartella del backup non scrivibile: {e}"))?;
         }
         for (name, src) in files {
+            copied_bytes += rekeyed.sync(&format!("{QUARANTINE_DIR}/{}", name.to_string_lossy()), &src, &quarantine_dst.join(&name))?;
             let s = sync_enc(&src, &quarantine_dst.join(&name), &replaced.join(QUARANTINE_DIR))?;
             copied_bytes += s.bytes;
             replaced_files += u32::from(s.replaced);
         }
     }
+    let rekeyed_files = rekeyed.finish(&vault_dst)?;
     let recently_replaced = recently_replaced(&dest.join(REPLACED_DIR), SystemTime::now());
     if let Ok(rd) = fs::read_dir(&quarantine_dst) {
         for e in rd.flatten() {
@@ -619,7 +635,116 @@ pub fn backup_full(data_dir: &Path, dest_root: &Path) -> Result<FullBackupOutcom
     prune_history(&dest.join(HISTORY_DIR));
 
     let _ = write_atomic(&dest.join(BACKUP_README), BACKUP_README_TEXT.as_bytes());
-    Ok(FullBackupOutcome { db, new_files, total_files, removed_files, replaced_files, recently_replaced, quarantine_files, pending_files, copied_bytes })
+    Ok(FullBackupOutcome { db, new_files, total_files, removed_files, replaced_files, recently_replaced, quarantine_files, pending_files, rekeyed_files, copied_bytes })
+}
+
+const KEY_SWITCH_WAIT: Duration = Duration::from_secs(15);
+
+fn key_switch_pending(data_dir: &Path) -> bool {
+    data_dir.join(KEY_SWITCH_DIR).join(KEY_SWITCH_READY).exists()
+}
+
+/// Lo scambio dura un attimo; se non finisce è stato interrotto da un blackout, e lo completa l'app.
+fn wait_key_switch(data_dir: &Path, wait: Duration) -> Result<(), String> {
+    let deadline = Instant::now() + wait;
+    while key_switch_pending(data_dir) {
+        if Instant::now() >= deadline {
+            return Err("il cambio della chiave dell'archivio è rimasto a metà: apri MedNagement, poi ripeti il backup".into());
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    Ok(())
+}
+
+/// Passi 1 e 2 di `backup_full`, con i byte copiati.
+fn copy_db_and_keys(data_dir: &Path, dest: &Path) -> Result<(BackupOutcome, u64), String> {
+    let (vault_src, vault_dst) = (data_dir.join(VAULT_DIR), dest.join(VAULT_DIR));
+    // database e checkpoint, coerenti tra loro (come --backup-db)
+    let db = backup_db(data_dir, dest)?;
+    let mut bytes = db.bytes;
+    // il checkpoint sta anche dove l'app lo cerca dopo un ripristino
+    copy_atomic(&dest.join(CHECKPOINT_FILE), &vault_dst.join(CHECKPOINT_FILE))?;
+    // chiavi avvolte (cambiano con la password o la chiave di recupero) e identificativo
+    for name in ["vault.meta", "vault.recovery", ARCHIVE_ID_FILE] {
+        let src = vault_src.join(name);
+        if src.is_file() {
+            bytes += copy_atomic(&src, &vault_dst.join(name))?;
+        }
+    }
+    Ok((db, bytes))
+}
+
+/// Documenti che il programma ha ricifrato (`REKEY_LIST`): stessa lunghezza, contenuto cifrato nuovo.
+/// Sono l'unico caso in cui la copia nel backup si sostituisce senza metterla da parte: resterebbe
+/// leggibile con la chiave che si è voluto cambiare.
+struct RekeyedFiles {
+    listed: std::collections::HashMap<String, std::collections::HashSet<String>>,
+    /// Già copiati da un backup precedente: righe e, da sole, i nomi.
+    copied: std::collections::HashSet<String>,
+    copied_names: std::collections::HashSet<String>,
+    now: Vec<String>,
+    files: u32,
+}
+
+impl RekeyedFiles {
+    fn load(vault_src: &Path, vault_dst: &Path) -> Self {
+        let mut listed: std::collections::HashMap<String, std::collections::HashSet<String>> = Default::default();
+        for l in fs::read_to_string(vault_src.join(REKEY_LIST)).unwrap_or_default().lines() {
+            if let Some((name, header)) = l.rsplit_once(' ') {
+                listed.entry(name.to_string()).or_default().insert(header.to_string());
+            }
+        }
+        let copied: std::collections::HashSet<String> =
+            fs::read_to_string(vault_dst.join(REKEY_LIST)).unwrap_or_default().lines().map(str::to_string).collect();
+        let copied_names = copied.iter().filter_map(|l| Some(l.rsplit_once(' ')?.0.to_string())).collect();
+        RekeyedFiles { listed, copied, copied_names, now: Vec::new(), files: 0 }
+    }
+
+    /// Byte copiati, se la copia nel backup era ancora quella con la chiave di prima.
+    fn sync(&mut self, name: &str, src: &Path, dst: &Path) -> Result<u64, String> {
+        let same_len = || fs::metadata(src).ok().map(|m| m.len()) == fs::metadata(dst).ok().map(|m| m.len());
+        let Some(headers) = self.listed.get(name) else {
+            // qui no, ma nel backup sì: l'archivio è tornato a una copia di prima del cambio di chiave,
+            // e il suo database non aprirebbe i documenti ricifrati che ci sono nel backup
+            if self.copied_names.contains(name) && same_len() && header_hex(src) != header_hex(dst) {
+                self.files += 1;
+                return copy_atomic(src, dst);
+            }
+            return Ok(0);
+        };
+        if let Some(line) = headers.iter().map(|h| format!("{name} {h}")).find(|l| self.copied.contains(l)) {
+            self.now.push(line);
+            return Ok(0);
+        }
+        // non nell'elenco: alterato dopo, o non ancora sostituito. Lo giudica `sync_enc`
+        let Some(header) = header_hex(src).filter(|h| headers.contains(h)) else { return Ok(0) };
+        let same_len = same_len();
+        let mut bytes = 0;
+        if same_len && header_hex(dst).as_ref() != Some(&header) {
+            bytes = copy_atomic(src, dst)?;
+            self.files += 1;
+        }
+        if same_len || !dst.exists() {
+            self.now.push(format!("{name} {header}"));
+        }
+        Ok(bytes)
+    }
+
+    fn finish(mut self, vault_dst: &Path) -> Result<u32, String> {
+        if self.now.is_empty() {
+            let _ = fs::remove_file(vault_dst.join(REKEY_LIST));
+        } else {
+            self.now.sort();
+            write_atomic(&vault_dst.join(REKEY_LIST), (self.now.join("\n") + "\n").as_bytes())?;
+        }
+        Ok(self.files)
+    }
+}
+
+fn header_hex(path: &Path) -> Option<String> {
+    let mut h = [0u8; crate::crypto::FH_LEN];
+    std::io::Read::read_exact(&mut File::open(path).ok()?, &mut h).ok()?;
+    Some(crate::crypto::hex(&h))
 }
 
 /// File `.enc` (file normali, non cartelle) direttamente in `dir`: nome e percorso.

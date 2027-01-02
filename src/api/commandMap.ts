@@ -26,6 +26,8 @@ import type {
   ImportPreview,
   ImportReport,
   IntegrityReport,
+  KeyRotationEstimate,
+  KeyRotationStatus,
   LastBackup,
   MaintenanceReport,
   NoteInput,
@@ -78,6 +80,12 @@ export interface CommandMap {
   confirm_recovery_key: Cmd<NoArgs, void>;
   lock_vault: Cmd<NoArgs, void>;
   keep_alive: Cmd<NoArgs, void>;
+  estimate_key_rotation: Cmd<NoArgs, KeyRotationEstimate>;
+  prepare_key_rotation: Cmd<{ password: string; newPassword: string }, string>;
+  confirm_key_rotation: Cmd<NoArgs, void>;
+  pause_key_rotation: Cmd<NoArgs, void>;
+  resume_key_rotation: Cmd<NoArgs, void>;
+  key_rotation_status: Cmd<NoArgs, KeyRotationStatus>;
   change_password: Cmd<{ oldPassword: string; newPassword: string }, void>;
 
   // pazienti

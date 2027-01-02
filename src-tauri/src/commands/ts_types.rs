@@ -61,6 +61,11 @@ string_union! {
 }
 
 string_union! {
+    /// Ricifratura dei documenti con la nuova chiave principale (vedi `key_rotation.rs`).
+    KeyRotationState = ["none", "running", "paused", "finished"]
+}
+
+string_union! {
     /// Problema trovato dalla verifica di integrità (vedi `system.rs`, `IntegrityProblem`).
     IntegrityProblemKind = ["missing", "corrupted", "mismatch"]
 }

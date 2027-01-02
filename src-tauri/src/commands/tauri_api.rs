@@ -88,7 +88,7 @@ where
 /// Comandi chiamati di continuo (ricerca mentre si scrive, keep-alive, liste): l'esito
 /// positivo va a `debug`, altrimenti 30 giorni di log sarebbero quasi solo questi.
 const FREQUENT: &[&str] =
-    &["status", "keep_alive", "search_patients", "list_patients", "get_patient", "list_documents", "list_notes", "list_trash", "list_recalls", "list_appointments"];
+    &["status", "keep_alive", "key_rotation_status", "search_patients", "list_patients", "get_patient", "list_documents", "list_notes", "list_trash", "list_recalls", "list_appointments"];
 
 /// Una riga per comando: nome, durata e, se fallito, solo il codice. Mai il messaggio
 /// (vedi `logging`), mai argomenti o id.
@@ -145,6 +145,15 @@ fn spawn_maintenance(app: AppHandle, core: Arc<AppCore>) {
     });
 }
 
+/// Documenti da ricifrare dopo un cambio della chiave principale: in sottofondo, da dove era rimasta.
+fn spawn_key_rotation(core: Arc<AppCore>) {
+    tauri::async_runtime::spawn_blocking(move || match core.run_key_rotation() {
+        Ok(()) => {}
+        Err(e) if e.code == ErrorCode::Locked => {}
+        Err(e) => tracing::warn!(code = ?e.code, "ricifratura dei documenti"),
+    });
+}
+
 // ───────── ciclo di vita ─────────
 
 #[tauri::command]
@@ -168,7 +177,8 @@ pub async fn unlock(app: AppHandle, core: Core<'_>, password: String) -> Res<Unl
     let c2 = core.clone();
     let info = blocking("unlock", move || core.unlock(&password)).await?;
     spawn_backup_setup(c2.clone());
-    spawn_maintenance(app, c2);
+    spawn_maintenance(app, c2.clone());
+    spawn_key_rotation(c2);
     Ok(info)
 }
 
@@ -179,7 +189,8 @@ pub async fn recover_vault(app: AppHandle, core: Core<'_>, recovery_key: String,
     let c2 = core.clone();
     let info = blocking("recover_vault", move || core.recover_vault(&recovery_key, &new_password)).await?;
     spawn_backup_setup(c2.clone());
-    spawn_maintenance(app, c2);
+    spawn_maintenance(app, c2.clone());
+    spawn_key_rotation(c2);
     Ok(info)
 }
 
@@ -195,6 +206,57 @@ pub async fn regenerate_recovery_key(core: Core<'_>, password: String) -> Res<St
 pub async fn confirm_recovery_key(core: Core<'_>) -> Res<()> {
     let core = core.inner().clone();
     blocking("confirm_recovery_key", move || core.confirm_recovery_key()).await
+}
+
+/// Documenti, tempo e spazio per la nuova chiave principale, misurati su questo computer.
+#[tauri::command]
+pub async fn estimate_key_rotation(core: Core<'_>) -> Res<KeyRotationEstimateDto> {
+    let core = core.inner().clone();
+    blocking("estimate_key_rotation", move || core.estimate_key_rotation()).await
+}
+
+/// Nuova chiave principale con una nuova password: restituisce la chiave di recupero da stampare.
+/// Vale dopo `confirm_key_rotation`.
+#[tauri::command]
+pub async fn prepare_key_rotation(core: Core<'_>, password: String, new_password: String) -> Res<String> {
+    let core = core.inner().clone();
+    blocking("prepare_key_rotation", move || core.prepare_key_rotation(&password, &new_password)).await
+}
+
+#[tauri::command]
+pub async fn confirm_key_rotation(app: AppHandle, core: Core<'_>) -> Res<()> {
+    let core = core.inner().clone();
+    let c2 = core.clone();
+    let r = blocking("confirm_key_rotation", move || core.confirm_key_rotation()).await;
+    match &r {
+        Ok(()) => spawn_key_rotation(c2),
+        Err(e) if e.code == ErrorCode::Locked => {
+            let _ = app.emit("vault-locked", ());
+        }
+        Err(_) => {}
+    }
+    r
+}
+
+#[tauri::command]
+pub async fn pause_key_rotation(core: Core<'_>) -> Res<()> {
+    let core = core.inner().clone();
+    blocking("pause_key_rotation", move || core.pause_key_rotation()).await
+}
+
+#[tauri::command]
+pub async fn resume_key_rotation(core: Core<'_>) -> Res<()> {
+    let core = core.inner().clone();
+    let c2 = core.clone();
+    blocking("resume_key_rotation", move || core.resume_key_rotation()).await?;
+    spawn_key_rotation(c2);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn key_rotation_status(core: Core<'_>) -> Res<KeyRotationStatusDto> {
+    let core = core.inner().clone();
+    blocking("key_rotation_status", move || core.key_rotation_status()).await
 }
 
 #[tauri::command]
@@ -1238,6 +1300,10 @@ pub fn run() {
                     return Err(e.into());
                 }
             }
+            // lo sblocco ci riprova e, se non riesce, lo dice
+            if let Err(e) = super::finish_key_switch(&dir) {
+                tracing::error!(kind = ?e.kind(), "cambio della chiave principale non completato");
+            }
             let core = Arc::new(
                 AppCore::new(&dir.join(VAULT_DIR), &dir.join(DB_FILE), IDLE_TIMEOUT)?
                     .with_snapshot_dir(&dir.join(STAGING_DIR))
@@ -1319,6 +1385,12 @@ pub fn run() {
             recover_vault,
             regenerate_recovery_key,
             confirm_recovery_key,
+            estimate_key_rotation,
+            prepare_key_rotation,
+            confirm_key_rotation,
+            pause_key_rotation,
+            resume_key_rotation,
+            key_rotation_status,
             keep_alive,
             change_password,
             search_patients,
