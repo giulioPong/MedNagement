@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) const MIGRATIONS: &[&str] =
-    &[MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4, MIGRATION_V5, MIGRATION_V6, MIGRATION_V7, MIGRATION_V8, MIGRATION_V9, MIGRATION_V10, MIGRATION_V11, MIGRATION_V12, MIGRATION_V13, MIGRATION_V14, MIGRATION_V15, MIGRATION_V16, MIGRATION_V17];
+    &[MIGRATION_V1, MIGRATION_V2, MIGRATION_V3, MIGRATION_V4, MIGRATION_V5, MIGRATION_V6, MIGRATION_V7, MIGRATION_V8, MIGRATION_V9, MIGRATION_V10, MIGRATION_V11, MIGRATION_V12, MIGRATION_V13, MIGRATION_V14, MIGRATION_V15, MIGRATION_V16, MIGRATION_V17, MIGRATION_V18];
 
 /// MIGRATION_V1 è congelata: il test `migration_v1_congelata` fallisce se cambia. Un DB già
 /// creato non la rieseguirebbe, quindi ogni modifica allo schema va in una MIGRATION_V2.
@@ -489,4 +489,36 @@ CREATE TABLE rekey_pending (
     bytes   INTEGER NOT NULL CHECK (bytes >= 0),
     problem TEXT CHECK (problem IN ('missing','corrupted','unreadable'))
 );
+"#;
+
+/// V18: il registro accetta anche gli elenchi aperti e l'avviso che mancano righe presenti nel backup.
+/// Stessa ricostruzione della V16.
+pub(super) const MIGRATION_V18: &str = r#"
+CREATE TABLE audit_log_v18 (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    timestamp  TEXT NOT NULL,
+    actor      TEXT NOT NULL DEFAULT 'admin',
+    action     TEXT NOT NULL CHECK (action IN (
+        'CREATE_PATIENT','UPDATE_PATIENT','VIEW_PATIENT','DELETE_PATIENT','RESTORE_PATIENT','PURGE_PATIENT',
+        'UPLOAD_FILE','OPEN_FILE','EXPORT_ZIP','DELETE_FILE','RESTORE_FILE','PURGE_FILE','REASSIGN_DOCUMENT',
+        'CHANGE_PASSWORD','EXPORT_AUDIT','UPDATE_DOCUMENT',
+        'UNLOCK','PASSWORD_FAILED','UPDATE_SETTINGS','RESTORE_ARCHIVE','VIEW_LIST','AUDIT_ALERT')),
+    target_id  TEXT,
+    details    TEXT,
+    prev_hash  TEXT NOT NULL CHECK (length(prev_hash) = 64 AND prev_hash NOT GLOB '*[^0-9a-f]*'),
+    row_hash   TEXT NOT NULL CHECK (length(row_hash) = 64 AND row_hash NOT GLOB '*[^0-9a-f]*')
+);
+INSERT INTO audit_log_v18 (id, timestamp, actor, action, target_id, details, prev_hash, row_hash)
+    SELECT id, timestamp, actor, action, target_id, details, prev_hash, row_hash FROM audit_log ORDER BY id;
+DELETE FROM sqlite_sequence WHERE name = 'audit_log_v18';
+INSERT INTO sqlite_sequence (name, seq) SELECT 'audit_log_v18', seq FROM sqlite_sequence WHERE name = 'audit_log';
+DROP TRIGGER audit_no_update;
+DROP TRIGGER audit_no_delete;
+DROP TABLE audit_log;
+ALTER TABLE audit_log_v18 RENAME TO audit_log;
+CREATE INDEX audit_by_target ON audit_log(target_id, timestamp);
+CREATE TRIGGER audit_no_update BEFORE UPDATE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit_log è append-only'); END;
+CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_log
+BEGIN SELECT RAISE(ABORT, 'audit_log è append-only'); END;
 "#;

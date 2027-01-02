@@ -39,6 +39,18 @@ async function unlock(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByRole("heading", { level: 1, name: /^Buon(giorno| pomeriggio|asera)\b/ }, { timeout: 3000 });
 }
 
+describe("controllo del registro in sottofondo", () => {
+  it("mostra l'avviso quando trova un problema, e lo toglie al blocco", async () => {
+    await openArchive(false);
+    expect(screen.queryByText(/non risulta integro/)).toBeNull();
+    act(() => mockEmit("audit-warning", { auditOk: false, auditMessage: "manca la riga 412", auditRowId: 412 }));
+    expect(await screen.findByText(/manca la riga 412/)).toBeTruthy();
+    await api.lock();
+    await screen.findByLabelText("Password");
+    expect(screen.queryByText(/non risulta integro/)).toBeNull();
+  });
+});
+
 describe("blocco automatico per inattività", () => {
   it("chiude tutto senza domande, anche con una visita in bozza", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false); // "no, resta": non deve servire

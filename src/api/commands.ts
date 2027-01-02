@@ -186,6 +186,7 @@ export const EVENTS = {
   backupError: "backup-error",
   maintenanceReport: "maintenance-report",
   maintenanceError: "maintenance-error",
+  auditWarning: "audit-warning",
   uploadProgress: "upload-progress",
   importProgress: "import-progress",
   verifyProgress: "verify-progress",

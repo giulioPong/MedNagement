@@ -25,6 +25,9 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 
 **Registro degli accessi**
 - Registra anche sblocchi, password errate, cambi di blocco automatico, cestino e backup, e ripristini.
+- Registra anche l'apertura degli elenchi di pazienti, una volta per sblocco.
+- Dopo ogni sblocco si controlla per intero, senza far aspettare, e si confronta con l'ultimo backup: un
+  avviso compare se l'archivio sembra tornato a una versione precedente.
 
 **Dati dei pazienti**
 - Se il programma si chiude per un errore, Windows non salva su disco la sua memoria con i dati aperti.
@@ -34,6 +37,7 @@ nell'app. Le versioni precedenti alla 0.4.0 sono descritte nelle
 - I PDF si salvano e si stampano solo con i pulsanti del programma.
 - Un link dentro un documento chiede prima di aprire il sito, mostrando l'indirizzo. Finché non scegli
   "Prosegui" il sito non viene contattato, e all'avvio si cancella ciò che ne era rimasto sul computer.
+- Al blocco il collegamento con il telefono si spegne subito, anche a metà di un invio.
 - La pagina del telefono toglie la chiave dall'indirizzo appena si collega e la dimentica alla fine.
 
 **Più solido**

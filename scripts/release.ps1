@@ -6,6 +6,8 @@
   1. Controlla che la versione coincida in tauri.conf.json, Cargo.toml e package.json, che non ci
      siano modifiche non committate, che il commit sia quello di origin/main e che il tag vX.Y.Z
      non esista già: l'installer firmato deve corrispondere a un commit preciso di main.
+     Su quel commit i controlli automatici (workflow "Controlli") devono essere finiti e verdi:
+     serve `gh` collegato a GitHub.
   2. Controlla le dipendenze Rust con `cargo audit` (vulnerabilità note in Cargo.lock): se ce
      n'è una la release si ferma. Serve `cargo install cargo-audit --locked`.
   3. Rigenera THIRD-PARTY-NOTICES.txt (incluso nell'installer): se cambia, la release si ferma
@@ -61,6 +63,20 @@ git rev-parse --quiet --verify "refs/tags/v$version" | Out-Null
 if ($LASTEXITCODE -eq 0) {
   throw "Il tag v$version esiste già: aumenta la versione prima di una nuova release."
 }
+
+# ── i controlli automatici (test Rust su Windows, interfaccia, end-to-end) sono verdi su questo commit ──
+if (-not (Get-Command gh -ErrorAction SilentlyContinue)) {
+  throw "gh non trovato: serve per leggere l'esito dei controlli su GitHub (https://cli.github.com)."
+}
+$json = gh run list --repo $Repo --workflow controlli.yml --commit $head --limit 20 --json "status,conclusion,event,headBranch,url"
+if ($LASTEXITCODE -ne 0) { throw "Non riesco a leggere l'esito dei controlli su GitHub: prova 'gh auth status'." }
+# solo le esecuzioni su main; la prima è la più recente, e un nuovo tentativo ne aggiorna l'esito
+$runs = ($json | Out-String | ConvertFrom-Json) | Where-Object { $_.headBranch -eq "main" }
+$run = $runs | Select-Object -First 1
+if (-not $run) { throw "Nessun controllo automatico per il commit $($head.Substring(0, 7)) su main: avvialo da Actions -> Controlli -> Run workflow." }
+if ($run.status -ne "completed") { throw "I controlli automatici sono ancora in corso: aspetta che finiscano. $($run.url)" }
+if ($run.conclusion -ne "success") { throw "I controlli automatici non sono verdi ($($run.conclusion)): la release si ferma. $($run.url)" }
+
 Write-Host "Release MedNagement $version" -ForegroundColor Cyan
 
 # ── vulnerabilità note nelle dipendenze Rust (SQLCipher, Tauri, crittografia...) ──

@@ -74,10 +74,16 @@ impl AppCore {
     /// Rifà la verifica della catena adesso.
     pub fn verify_audit_now(&self) -> Res<AuditStatusDto> {
         self.auth()?;
+        let copies = self.copied_checkpoints();
         {
             let g = self.lock_session();
             let s = g.as_ref().ok_or_else(CommandError::locked)?;
-            self.audit_info_with(&s.db, true); // "Verifica ora": sempre completo
+            // "Verifica ora": sempre completo
+            if self.audit_info_with(&s.db, true).audit_ok
+                && let Some(alert) = self.compare_with_copies(&s.db, &copies)?
+            {
+                self.remember_audit_check(&s.db, &alert, None, true);
+            }
         }
         self.audit_status()?.ok_or_else(|| CommandError::new(ErrorCode::Internal, "Verifica non riuscita."))
     }

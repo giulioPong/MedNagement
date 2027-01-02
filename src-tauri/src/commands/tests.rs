@@ -1634,7 +1634,7 @@ fn stato_di_backup_registro_e_sistema() {
     assert!(again.checked_at_ms >= a.checked_at_ms);
 
     let info = c.system_info().unwrap();
-    assert_eq!(info.schema_version, 17);
+    assert_eq!(info.schema_version, 18);
     assert_eq!(info.app_version, env!("CARGO_PKG_VERSION"));
     fs::remove_dir_all(dir).ok();
 }
@@ -4045,4 +4045,142 @@ fn audit_p4_scala_liste_e_ricerche() {
     }
     let slow: Vec<_> = rows.iter().filter(|(l, ms)| *ms > 1000 && !l.contains("export") && !l.contains("verify") && !l.contains("lock")).collect();
     assert!(slow.is_empty(), "liste interattive oltre 1 s: {slow:?}");
+}
+
+#[test]
+fn riga_vecchia_alterata_scoperta_dal_controllo_in_sottofondo() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    for first in ["Mario", "Anna", "Luca"] {
+        c.create_patient(&PatientFields::new(first, "Rossi", "1980-05-12", None)).unwrap();
+    }
+    c.lock().unwrap();
+    assert!(c.unlock(PW).unwrap().audit_ok); // primo sblocco: controllo completo, che si annota
+    assert_eq!(c.audit_background_check().unwrap(), None, "registro sano: nessun avviso");
+    c.lock().unwrap();
+    tamper_audit_row(&c, 2);
+    assert!(c.unlock(PW).unwrap().audit_ok, "lo sblocco guarda solo le righe recenti");
+    let info = c.audit_background_check().unwrap().expect("il controllo in sottofondo la trova");
+    assert!(!info.audit_ok);
+    assert_eq!(info.audit_row_id, Some(2));
+    let st = c.audit_status().unwrap().unwrap();
+    assert_eq!((st.ok, st.full), (false, true), "anche nelle Impostazioni");
+    assert_eq!(c.audit_background_check().unwrap(), None, "una volta sola per sblocco");
+    c.lock().unwrap();
+    assert_eq!(code(c.audit_background_check()), ErrorCode::Locked);
+    fs::remove_dir_all(dir).ok();
+}
+
+/// Una data dell'ultimo controllo nel futuro non lo rimanda.
+#[test]
+fn data_del_controllo_completo_nel_futuro_non_vale() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    for first in ["Mario", "Anna"] {
+        c.create_patient(&PatientFields::new(first, "Rossi", "1980-05-12", None)).unwrap();
+    }
+    let future = (now_ms() / 1000 + 365 * 24 * 3600).to_string();
+    c.with_db(|db| db.set_setting(crate::db::SETTING_AUDIT_FULL_CHECK_AT, Some(&future))).unwrap();
+    c.lock().unwrap();
+    assert!(c.unlock(PW).unwrap().audit_ok);
+    assert!(c.audit_status().unwrap().unwrap().full);
+    fs::remove_dir_all(dir).ok();
+}
+
+/// Archivio con il backup notturno configurato in `dir-out`, senza toccare le attività di Windows.
+fn core_with_backup() -> (PathBuf, PathBuf, AppCore) {
+    let (dir, c) = core();
+    let out = outdir(&dir);
+    fs::write(dir.join("backup.json"), serde_json::json!({ "folder": s(&out), "time": "19:00", "enabled": true }).to_string()).unwrap();
+    (dir, out, c)
+}
+
+#[test]
+fn ritorno_indietro_di_database_e_checkpoint_scoperto_dal_backup() {
+    let (dir, out, c) = core_with_backup();
+    c.setup_vault(PW).unwrap();
+    c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    c.lock().unwrap();
+    let (db, cp) = (dir.join("gestionale.db"), c.checkpoint_path());
+    let old = (fs::read(&db).unwrap(), fs::read(&cp).unwrap());
+    c.unlock(PW).unwrap();
+    c.create_patient(&PatientFields::new("Anna", "Bianchi", "1975-01-02", None)).unwrap();
+    c.lock().unwrap();
+    crate::backup::backup_full(&dir, &out).unwrap();
+    c.unlock(PW).unwrap();
+    assert_eq!(c.audit_background_check().unwrap(), None, "l'archivio più avanti del backup è normale");
+    c.lock().unwrap();
+
+    fs::write(&db, old.0).unwrap();
+    fs::write(&cp, old.1).unwrap();
+    assert!(c.unlock(PW).unwrap().audit_ok, "database e checkpoint sono coerenti tra loro");
+    let info = c.audit_background_check().unwrap().expect("il backup ha righe che qui mancano");
+    assert!(!info.audit_ok && info.audit_message.unwrap().contains("ultima copia"));
+    assert_eq!(audit_details(&c, "AUDIT_ALERT").len(), 1, "resta nel registro");
+    assert!(!c.verify_audit_now().unwrap().ok, "anche con Verifica ora");
+    fs::remove_dir_all(dir).ok();
+    fs::remove_dir_all(out).ok();
+}
+
+/// Ripristinare una copia più vecchia del backup è legittimo, e il ripristino ha la sua riga.
+#[test]
+fn ripristino_di_una_copia_vecchia_non_sembra_un_ritorno_indietro() {
+    let (dir, out, c) = core_with_backup();
+    c.setup_vault(PW).unwrap();
+    c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    c.lock().unwrap();
+    let old = tmpdir();
+    crate::backup::backup_full(&dir, &old).unwrap();
+    c.unlock(PW).unwrap();
+    for first in ["Anna", "Luca", "Sara", "Ugo"] {
+        c.create_patient(&PatientFields::new(first, "Bianchi", "1975-01-02", None)).unwrap();
+    }
+    c.lock().unwrap();
+    crate::backup::backup_full(&dir, &out).unwrap();
+    c.restore_backup(&old, PW).unwrap();
+    assert!(c.unlock(PW).unwrap().audit_ok);
+    assert_eq!(c.audit_background_check().unwrap(), None);
+    assert!(audit_details(&c, "AUDIT_ALERT").is_empty());
+    for d in [dir, out, old] {
+        fs::remove_dir_all(d).ok();
+    }
+}
+
+/// Il backup di un altro archivio nella stessa cartella non dice nulla su questo.
+#[test]
+fn backup_di_un_altro_archivio_non_fa_scattare_l_avviso() {
+    let (other, o) = core();
+    o.setup_vault(PW).unwrap();
+    o.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    o.lock().unwrap();
+    let (dir, out, c) = core_with_backup();
+    crate::backup::backup_full(&other, &out).unwrap();
+    c.setup_vault(PW).unwrap();
+    assert_eq!(c.audit_background_check().unwrap(), None);
+    for d in [dir, out, other] {
+        fs::remove_dir_all(d).ok();
+    }
+}
+
+#[test]
+fn elenchi_di_pazienti_nel_registro_una_volta_per_sessione() {
+    let (dir, c) = core();
+    c.setup_vault(PW).unwrap();
+    c.list_patients("name", 50, 0).unwrap();
+    c.list_recalls().unwrap();
+    assert!(audit_details(&c, "VIEW_LIST").is_empty(), "un elenco vuoto non mostra nessuno");
+    let id = c.create_patient(&PatientFields::new("Mario", "Rossi", "1980-05-12", None)).unwrap();
+    for _ in 0..3 {
+        c.list_patients("name", 50, 0).unwrap();
+        c.search_patients("ros", 20).unwrap();
+    }
+    assert_eq!(audit_details(&c, "VIEW_LIST"), ["patients=1", "search=1"]);
+    c.delete_patient(&id).unwrap();
+    c.list_trash().unwrap();
+    assert_eq!(audit_details(&c, "VIEW_LIST").last().unwrap(), "trash=1");
+    c.lock().unwrap();
+    c.unlock(PW).unwrap();
+    c.list_trash().unwrap();
+    assert_eq!(audit_details(&c, "VIEW_LIST").len(), 4, "sessione nuova, riga nuova");
+    fs::remove_dir_all(dir).ok();
 }

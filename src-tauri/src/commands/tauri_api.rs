@@ -145,6 +145,19 @@ fn spawn_maintenance(app: AppHandle, core: Arc<AppCore>) {
     });
 }
 
+/// Dopo lo sblocco: il registro per intero e il confronto con il backup, senza far aspettare nessuno.
+/// Solo un problema arriva al frontend, che mostra lo stesso avviso dello sblocco.
+fn spawn_audit_check(app: AppHandle, core: Arc<AppCore>) {
+    tauri::async_runtime::spawn_blocking(move || match core.audit_background_check() {
+        Ok(None) => {}
+        Ok(Some(info)) => {
+            let _ = app.emit("audit-warning", info);
+        }
+        Err(e) if e.code == ErrorCode::Locked => {}
+        Err(e) => tracing::warn!(code = ?e.code, "controllo del registro in sottofondo non riuscito"),
+    });
+}
+
 /// Documenti da ricifrare dopo un cambio della chiave principale: in sottofondo, da dove era rimasta.
 fn spawn_key_rotation(core: Arc<AppCore>) {
     tauri::async_runtime::spawn_blocking(move || match core.run_key_rotation() {
@@ -177,7 +190,8 @@ pub async fn unlock(app: AppHandle, core: Core<'_>, password: String) -> Res<Unl
     let c2 = core.clone();
     let info = blocking("unlock", move || core.unlock(&password)).await?;
     spawn_backup_setup(c2.clone());
-    spawn_maintenance(app, c2.clone());
+    spawn_maintenance(app.clone(), c2.clone());
+    spawn_audit_check(app, c2.clone());
     spawn_key_rotation(c2);
     Ok(info)
 }
@@ -189,7 +203,8 @@ pub async fn recover_vault(app: AppHandle, core: Core<'_>, recovery_key: String,
     let c2 = core.clone();
     let info = blocking("recover_vault", move || core.recover_vault(&recovery_key, &new_password)).await?;
     spawn_backup_setup(c2.clone());
-    spawn_maintenance(app, c2.clone());
+    spawn_maintenance(app.clone(), c2.clone());
+    spawn_audit_check(app, c2.clone());
     spawn_key_rotation(c2);
     Ok(info)
 }

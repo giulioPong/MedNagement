@@ -33,6 +33,10 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build # tsc + vite build
+      # prima dell'unione, non solo in sito.yml: la release si fa sul commit con questi controlli verdi
+      - name: Nessun archivio simulato nella build dell'app
+        run: |
+          ! grep -l -e "ABCD-EFGH-JKMN-PQRS" -e "Studio Dentistico Bianchi" dist/assets/*.js
       - run: npm test
 
   e2e:

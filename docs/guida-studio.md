@@ -190,7 +190,9 @@ Drive: l'app ti avvisa se lo stai facendo.
 
 MedNagement registra sblocchi, password errate, aperture, modifiche ed esportazioni in un registro protetto. Se dopo lo
 sblocco segnala in alto che il registro non risulta integro, i file dell'archivio sono stati
-modificati fuori dal programma, oppure è stato ripristinato un backup incompleto. Puoi continuare a
+modificati fuori dal programma, oppure è stato ripristinato un backup incompleto. Se l'avviso dice che
+manca una riga presente nell'ultima copia, l'archivio potrebbe essere tornato a una versione precedente:
+controlla se mancano le ultime schede o visite, e non cancellare i backup. Puoi continuare a
 lavorare, ma non ignorarlo: annota l'avviso e fai controllare l'archivio da chi vi assiste per
 l'informatica.
 
