@@ -95,14 +95,16 @@ Scelte e limiti:
 
 Tabella a sola aggiunta nel database cifrato. Ogni riga è legata alla precedente da un HMAC-SHA256
 con una chiave dedicata, e un checkpoint accanto al database ricorda l'ultimo anello. A ogni apertura
-si controllano le righe recenti, e almeno ogni 7 giorni tutto il registro: una riga vecchia alterata da
-chi ha la chiave si scopre quindi con qualche giorno di ritardo. **Non si scopre** il ritorno a una copia
-precedente di database e checkpoint insieme: toglie le ultime righe e anche le ultime modifiche
-all'archivio. Su un solo computer non c'è una difesa completa. Il registro contiene solo
+si controllano le righe recenti, e subito dopo, in sottofondo, tutto il registro; se il controllo completo
+non arriva in fondo per 7 giorni, lo fa lo sblocco. Poi il registro si confronta con l'ultima copia
+(quella del backup notturno e quella che l'app tiene sul computer): se alla copia risulta una riga che
+qui manca, database e checkpoint sono stati riportati indietro insieme. L'avviso compare in alto e resta
+nel registro. **Non si scopre** il ritorno indietro se chi lo fa cambia anche le copie, se il backup non è
+attivo o il suo disco è scollegato, o se l'archivio è stato ripristinato dopo quella copia. Il registro contiene solo
 identificativi, mai nomi o dati clinici. Gli appuntamenti di un paziente vi compaiono come modifiche
 della sua scheda; quelli senza scheda non hanno un identificativo a cui riferirsi e non vi compaiono.
-Non vi compaiono nemmeno gli elenchi (pazienti, ricerca, note, richiami, agenda, cestino), anche se
-quello dei pazienti mostra le allergie: il registro annota l'apertura della scheda.
+Un elenco di più pazienti lascia una riga la prima volta che mostra qualcuno dopo uno sblocco, senza dire
+chi: per i singoli pazienti il registro annota l'apertura della scheda.
 
 Oltre alle schede e ai documenti registra:
 
@@ -113,6 +115,8 @@ Oltre alle schede e ai documenti registra:
 | `UPDATE_SETTINGS` | Cambio di blocco automatico, cestino o backup notturno | I valori nuovi (`0` = mai o spento) |
 | `CHANGE_PASSWORD` | Password cambiata; con la nuova chiave principale, all'inizio e alla fine | `new_master_key=1` e documenti da ricifrare; poi `files_rekeyed` e `problems` |
 | `RESTORE_ARCHIVE` | Archivio ripristinato da una copia, nel registro di quella copia | Pazienti e documenti |
+| `VIEW_LIST` | Elenco aperto per la prima volta dopo uno sblocco | `patients`, `search`, `recalls`, `agenda` o `trash` |
+| `AUDIT_ALERT` | Manca una riga presente nell'ultima copia | `missing_row` = il suo numero |
 
 Ad archivio bloccato il registro non si può scrivere: gli errori si contano in `vault/unlock.throttle`
 e si annotano al primo sblocco riuscito. Chi può modificare i file del computer può cancellare quel
@@ -167,8 +171,8 @@ paziente davanti e fissargli un appuntamento.
   "Disconnetti" (sul computer o sul telefono), al blocco dell'archivio, se nessuno si collega entro
   2 minuti e dopo 5 richieste non valide (anche quelle lasciate a metà da chi non ha il codice
   di accesso). Chi ascolta il Wi-Fi può copiare quel codice, che viaggia in chiaro, e tenere occupato il
-  server con richieste lasciate a metà: il telefono non lavora e lo spegnimento può tardare fino a 90
-  secondi per richiesta. Non legge nulla: al blocco le chiavi non si usano più. Chiudere il browser del telefono non lo spegne: il computer
+  server con richieste lasciate a metà: dopo circa 3 minuti persi così in 10 il collegamento si spegne.
+  Non legge nulla, e al blocco dell'archivio il server si spegne subito, anche a metà di una richiesta. Chiudere il browser del telefono non lo spegne: il computer
   mostra "Telefono in pausa". Il limite di tempo è quello del blocco dell'archivio: con il blocco
   automatico su "Mai" il collegamento dura finché non lo si chiude.
 - **Segue la scheda aperta**: il telefono chiede ogni pochi secondi quale scheda è aperta sul
@@ -241,7 +245,7 @@ studio, non quella data ai pazienti.
 | Furto del PC o del disco del backup | Database SQLCipher e documenti `.enc`: senza password o chiave di recupero non si leggono. |
 | Password provata per tentativi | Argon2id a 64 MiB per tentativo; dopo 5 errori un'attesa crescente fino a 5 minuti, anche riavviando l'app. |
 | Documenti alterati, troncati o scambiati | Tag GCM per blocco, id del documento nell'AAD, dimensione e SHA-256 verificati a ogni apertura. |
-| Registro degli accessi manomesso | Catena HMAC con checkpoint: righe recenti verificate all'apertura, tutte almeno ogni 7 giorni. Limiti nella sezione del registro. |
+| Registro degli accessi manomesso | Catena HMAC con checkpoint: righe recenti verificate all'apertura, tutte subito dopo in sottofondo, e confronto con l'ultima copia. Limiti nella sezione del registro. |
 | Esfiltrazione dalla WebView | CSP restrittiva, nessun accesso alla rete, nessuna risorsa remota, permessi Tauri minimi. |
 | Aggiornamento contraffatto | Firma minisign verificata prima dell'installazione. |
 | Postazione lasciata aperta | Blocco dopo 5–30 minuti di inattività (di serie 15) e subito con Win+L, cambio utente o sospensione. Le Impostazioni permettono di disattivarlo, salvo che al cambio utente. Un'importazione in corso conta come attività. |

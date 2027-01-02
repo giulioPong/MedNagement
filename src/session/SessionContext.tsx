@@ -67,6 +67,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const keyDropped = useRef(false);
   const confirmKey = useRef<() => Promise<void>>(() => api.confirmRecoveryKey());
   const isUnlocked = useRef(false);
+  // il controllo in sottofondo può finire prima che arrivi la risposta dello sblocco
+  const lateAudit = useRef<UnlockInfo | null>(null);
   const draftLoss = useRef<"none" | "lost" | "asked">("none");
 
   const pushNotice = useCallback((tone: Notice["tone"], text: string) => {
@@ -78,6 +80,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (draftLoss.current === "none" && hasUnsavedChanges()) draftLoss.current = "lost";
     setIdleSeconds(null);
     setAudit(null);
+    lateAudit.current = null;
     if (keyShown.current) keyDropped.current = true;
     keyShown.current = false;
     setPendingRecoveryKey(null); // mai a schermo ad archivio bloccato
@@ -130,6 +133,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       );
       unlisten.push(
         await on<{ message: string }>(EVENTS.maintenanceError, (p) => pushNotice("warning", `Manutenzione non riuscita: ${p.message}`)),
+      );
+      unlisten.push(
+        await on<UnlockInfo>(EVENTS.auditWarning, (info) => {
+          lateAudit.current = info;
+          setAudit(info);
+        }),
       );
     })();
     return () => {
@@ -188,7 +197,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const afterUnlock = useCallback(
     (info: UnlockInfo, recovery = hasRecovery) => {
-      setAudit(info);
+      setAudit(lateAudit.current ?? info);
       setSessionKey((k) => k + 1);
       isUnlocked.current = true;
       setPhase("unlocked");

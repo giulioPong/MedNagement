@@ -348,11 +348,11 @@ impl AppCore {
         let keys = p.rotation.keys.clone();
         *pending = None;
         *self.pending_recovery() = None; // una chiave di recupero non confermata aprirebbe l'archivio di prima
-        let views = session.take().map(|s| s.views).unwrap_or_default(); // chiude la connessione
+        let (views, lists) = session.take().map(|s| (s.views, s.lists)).unwrap_or_default(); // chiude la connessione
         let opened = self.complete_key_switch().and_then(|()| Ok(Db::open(&self.db_path, &keys, ACTOR)?));
         match opened {
             Ok(db) => {
-                *session = Some(Session { db, keys: keys.clone(), views });
+                *session = Some(Session { db, keys: keys.clone(), views, lists });
                 // bloccato nel frattempo: resta bloccato, e la sessione la chiude chi ha bloccato
                 self.keystore.replace(keys);
                 *self.rekey_live() = RekeyLive::default();

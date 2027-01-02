@@ -89,6 +89,14 @@ const POLL: Duration = Duration::from_millis(100);
 /// Una richiesta lenta non tiene occupato il server oltre questo tempo.
 const REQUEST_DEADLINE: Duration = Duration::from_secs(90);
 const READ_TIMEOUT: Duration = Duration::from_secs(10);
+/// Le richieste senza file sono poche decine di KB: se non arrivano in questo tempo non arrivano.
+const SMALL_BODY_DEADLINE: Duration = Duration::from_secs(10);
+/// Richieste con il codice del telefono ma mai complete: un Wi-Fi instabile ne lascia qualcuna, chi ha
+/// copiato il codice dalla rete può mandarne di continuo per tenere occupato il server. Oltre
+/// `Limits::stalled` di tempo perso in `STALL_WINDOW` il collegamento si spegne. Un invio lento che si
+/// interrompe (al massimo `REQUEST_DEADLINE`) ci sta due volte.
+const MAX_STALLED: Duration = Duration::from_secs(3 * 60);
+const STALL_WINDOW: Duration = Duration::from_secs(10 * 60);
 /// Le intestazioni arrivano tutte insieme: i browser aprono anche connessioni di scorta, vuote,
 /// che non devono far aspettare le altre.
 const HEAD_TIMEOUT: Duration = Duration::from_secs(3);
@@ -229,11 +237,13 @@ pub struct Limits {
     pub pairing: Duration,
     /// Vedi `ONLINE_WINDOW`.
     pub online: Duration,
+    /// Vedi `MAX_STALLED`.
+    pub stalled: Duration,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { pairing: PAIRING_WINDOW, online: ONLINE_WINDOW }
+        Limits { pairing: PAIRING_WINDOW, online: ONLINE_WINDOW, stalled: MAX_STALLED }
     }
 }
 
@@ -335,6 +345,7 @@ impl PhoneBridge {
             started: Instant::now(),
             last_seen: Instant::now(),
             failures: 0,
+            stalls: VecDeque::new(),
             seen_nonces: HashSet::new(),
             done: VecDeque::new(),
             shown: None,
@@ -498,6 +509,8 @@ struct Server {
     /// Ultima richiesta valida del telefono abbinato.
     last_seen: Instant,
     failures: u32,
+    /// Richieste del telefono mai complete: quando, e per quanto hanno tenuto occupato il server.
+    stalls: VecDeque<(Instant, Duration)>,
     seen_nonces: HashSet<[u8; NONCE_LEN]>,
     done: VecDeque<Done>,
     /// Ultima scheda mandata al telefono, già nel registro.
@@ -521,6 +534,41 @@ fn linger(stream: &mut TcpStream) {
             Ok(_) => {}
             Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {}
             Err(_) => break,
+        }
+    }
+}
+
+/// Il corpo di una richiesta mentre arriva. Ogni `POLL` ricontrolla che il collegamento serva ancora:
+/// chi manda un byte ogni tanto non tiene acceso il server dopo il blocco dell'archivio.
+struct Incoming<'a> {
+    stream: &'a mut TcpStream,
+    wanted: &'a dyn Fn() -> bool,
+    deadline: Instant,
+    last_byte: Instant,
+    checked: Instant,
+}
+
+impl Read for Incoming<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        loop {
+            if self.checked.elapsed() >= POLL {
+                if !(self.wanted)() {
+                    return Err(io::ErrorKind::ConnectionAborted.into());
+                }
+                self.checked = Instant::now();
+            }
+            match self.stream.read(buf) {
+                Ok(n) => {
+                    self.last_byte = Instant::now();
+                    return Ok(n);
+                }
+                Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
+                    if Instant::now() > self.deadline || self.last_byte.elapsed() > READ_TIMEOUT {
+                        return Err(e);
+                    }
+                }
+                Err(e) => return Err(e),
+            }
         }
     }
 }
@@ -642,8 +690,8 @@ impl Server {
             Err(http::HttpError::Io) => return Outcome::Failure,
             Err(_) => return self.reply(&mut stream, 400, "Richiesta non valida.", Outcome::Ok),
         };
-        if stream.set_read_timeout(Some(READ_TIMEOUT)).is_err() {
-            return Outcome::Ok;
+        if stream.set_read_timeout(Some(POLL)).is_err() {
+            return Outcome::Ok; // `Incoming` aspetta a passi di `POLL`
         }
         if head.header("host") != Some(self.host.as_str()) {
             return self.reply(&mut stream, 421, "Indirizzo non valido.", Outcome::Ok);
@@ -685,9 +733,6 @@ impl Server {
     /// `secretbox(token (16 byte) || codice di accesso scelto dal telefono (16 byte))`. Si può
     /// ripetere: la pagina lo manda a ogni apertura, e anche se la prima risposta si è persa.
     fn pair(&mut self, stream: &mut TcpStream, head: &mut http::Head, deadline: Instant) -> Outcome {
-        if stream.set_read_timeout(Some(PAIR_BODY_TIMEOUT)).is_err() {
-            return Outcome::Ok;
-        }
         let deadline = deadline.min(Instant::now() + PAIR_BODY_TIMEOUT);
         let plain = match self.open_box(stream, head, deadline, NONCE_LEN + TAG_LEN + 32, false) {
             Ok(p) => p,
@@ -736,21 +781,44 @@ impl Server {
         Ok(plain)
     }
 
+    /// Una richiesta con il codice del telefono non è arrivata intera (vedi `MAX_STALLED`).
+    fn stalled(&mut self, lost: Duration) -> Outcome {
+        self.stalls.retain(|(at, _)| at.elapsed() < STALL_WINDOW);
+        self.stalls.push_back((Instant::now(), lost));
+        if self.stalls.iter().map(|(_, d)| *d).sum::<Duration>() > self.limits.stalled {
+            Outcome::End(End::TooManyFailures)
+        } else {
+            Outcome::Ok
+        }
+    }
+
     /// `nonce (24 byte) || secretbox(contenuto)` con la chiave del QR. `from_phone`: la
     /// richiesta ha già il codice di accesso del telefono abbinato. Senza, un corpo troppo
     /// grande o che non arriva conta come tentativo non valido.
     fn open_box(
         &mut self, stream: &mut TcpStream, head: &mut http::Head, deadline: Instant, max: usize, from_phone: bool,
     ) -> Result<Zeroizing<Vec<u8>>, Outcome> {
-        let body = match http::read_body(stream, head, max, deadline) {
+        let since = Instant::now();
+        let deadline = if max <= MAX_RECORD_BODY { deadline.min(since + SMALL_BODY_DEADLINE) } else { deadline };
+        let body = {
+            let wanted = || guard(&self.stop).is_none() && (self.hooks.alive)();
+            http::read_body(&mut Incoming { stream, wanted: &wanted, deadline, last_byte: since, checked: since }, head, max, deadline)
+        };
+        let body = match body {
             Ok(b) => b,
             Err(http::HttpError::BodyTooLarge) if from_phone => {
-                let outcome = self.reply(stream, 413, "File troppo grande (massimo 50 MB).", Outcome::Ok);
+                self.reply(stream, 413, "File troppo grande (massimo 50 MB).", Outcome::Ok);
                 linger(stream);
-                return Err(outcome);
+                return Err(self.stalled(since.elapsed()));
             }
+            // l'archivio si è bloccato mentre arrivava: meglio dirlo che chiudere e basta
+            Err(http::HttpError::Io) if from_phone && !(self.hooks.alive)() => {
+                let _ = stream.set_write_timeout(Some(POLL));
+                return Err(self.reply(stream, 423, "Il computer ha bloccato l'archivio: non è stato salvato nulla.", Outcome::Locked));
+            }
+            Err(http::HttpError::Io) if from_phone => return Err(self.stalled(since.elapsed())),
             Err(http::HttpError::BodyTooLarge) => return Err(self.reply(stream, 413, "Richiesta non valida.", Outcome::Failure)),
-            Err(http::HttpError::Io) => return Err(if from_phone { Outcome::Ok } else { Outcome::Failure }),
+            Err(http::HttpError::Io) => return Err(Outcome::Failure),
             Err(_) => return Err(self.reply(stream, 400, "Richiesta non valida.", Outcome::Ok)),
         };
         if body.len() < NONCE_LEN + TAG_LEN {

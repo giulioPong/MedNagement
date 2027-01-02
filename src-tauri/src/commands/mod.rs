@@ -112,6 +112,8 @@ struct Session {
     keys: Keys,
     /// Ultimo VIEW_PATIENT registrato per paziente (si azzera al blocco).
     views: HashMap<String, Instant>,
+    /// Elenchi già annotati con VIEW_LIST in questa sessione.
+    lists: std::collections::HashSet<&'static str>,
 }
 
 /// Anticipo dell'avviso prima del blocco per inattività.
@@ -475,7 +477,7 @@ impl AppCore {
         *self.pending_rotation() = None;
         self.epoch.fetch_add(1, Ordering::SeqCst);
         self.keystore.unlock(keys.clone());
-        *self.lock_session() = Some(Session { db, keys, views: HashMap::new() });
+        *self.lock_session() = Some(Session { db, keys, views: HashMap::new(), lists: Default::default() });
     }
 
     /// Blocco manuale. Azzera le chiavi, chiude la connessione, salva checkpoint e snapshot.
@@ -608,6 +610,20 @@ impl AppCore {
         Ok(f(&s.db)?)
     }
 
+    /// Un elenco di più pazienti: VIEW_LIST la prima volta che mostra qualcosa in questa sessione. Come
+    /// per la scheda, se la riga non si scrive l'elenco non si vede.
+    fn list_db<T>(&self, list: &'static str, f: impl FnOnce(&Db) -> Result<T, DbError>, empty: impl FnOnce(&T) -> bool) -> Res<T> {
+        let _keys = self.auth()?;
+        let mut g = self.lock_session();
+        let s = g.as_mut().ok_or_else(CommandError::locked)?;
+        let out = f(&s.db)?;
+        if !s.lists.contains(list) && !empty(&out) {
+            s.db.log_audit("VIEW_LIST", None, Some(&format!("{list}=1")))?;
+            s.lists.insert(list);
+        }
+        Ok(out)
+    }
+
     /// Chiavi e numero di sessione per un'operazione pesante.
     fn op_session(&self) -> Res<(Keys, u64)> {
         let keys = self.auth()?;
@@ -651,6 +667,11 @@ impl AppCore {
 
     fn audit_info_with(&self, db: &Db, force_full: bool) -> UnlockInfo {
         let (info, events, full) = self.audit_verify(db, force_full);
+        self.remember_audit_check(db, &info, events, full);
+        info
+    }
+
+    fn remember_audit_check(&self, db: &Db, info: &UnlockInfo, events: Option<u64>, full: bool) {
         let full_check_at_ms = db
             .get_setting(crate::db::SETTING_AUDIT_FULL_CHECK_AT)
             .ok()
@@ -665,7 +686,87 @@ impl AppCore {
             full,
             full_check_at_ms,
         });
-        info
+    }
+
+    /// Dopo lo sblocco, in sottofondo: tutte le righe del registro (se lo sblocco ha guardato solo le
+    /// recenti) e il confronto con le copie. Restituisce l'avviso da mostrare, se ce n'è uno nuovo.
+    pub fn audit_background_check(&self) -> Res<Option<UnlockInfo>> {
+        let _op = self.begin_op();
+        let (keys, epoch) = self.op_session()?;
+        let proceed = || self.still_current(epoch);
+        let done = self.audit_check.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        if done.as_ref().is_some_and(|d| !d.ok) {
+            return Ok(None); // già segnalato allo sblocco
+        }
+        let copies = self.copied_checkpoints();
+        let db = self.heavy_db(&keys)?;
+        let mut events = done.as_ref().and_then(|d| d.events);
+        if !done.is_some_and(|d| d.full) {
+            let cp = match self.read_checkpoint() {
+                Ok(cp) => cp,
+                Err(info) => return Ok(Some(info)),
+            };
+            let Some((info, n)) = self.audit_verify_full(&db, cp.as_ref(), &proceed) else {
+                return Err(CommandError::locked());
+            };
+            if info.audit_ok {
+                self.note_full_check(&db);
+            }
+            self.remember_audit_check(&db, &info, n, true);
+            if !info.audit_ok {
+                return Ok(Some(info));
+            }
+            events = n;
+        }
+        let alert = self.compare_with_copies(&db, &copies)?;
+        if let Some(info) = &alert {
+            self.remember_audit_check(&db, info, events, true);
+        }
+        Ok(alert)
+    }
+
+    /// I checkpoint salvati fuori dall'archivio (snapshot dell'app e backup notturno), con l'ora in cui
+    /// sono stati scritti. Una cartella di rete spenta può far aspettare: mai con la sessione occupata.
+    fn copied_checkpoints(&self) -> Vec<(AuditCheckpoint, u64)> {
+        let backup = self.active_backup_folder().map(|f| f.join(crate::backup::BACKUP_FOLDER));
+        [self.snapshot_dir.clone(), backup]
+            .into_iter()
+            .flatten()
+            .filter_map(|dir| {
+                let path = dir.join(crate::backup::CHECKPOINT_FILE);
+                let cp = AuditCheckpoint::from_line(&fs::read_to_string(&path).ok()?)?;
+                let written = fs::metadata(&path).ok()?.modified().ok()?;
+                Some((cp, written.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs()))
+            })
+            .collect()
+    }
+
+    /// Database e checkpoint riportati indietro insieme sono coerenti tra loro, ma una copia fatta dopo
+    /// ha righe che qui non ci sono più. È normale solo se da allora si è ripristinato un archivio: il
+    /// ripristino ha la sua riga. L'avviso resta nel registro, perché il backup dopo copre la differenza.
+    fn compare_with_copies(&self, db: &Db, copies: &[(AuditCheckpoint, u64)]) -> Res<Option<UnlockInfo>> {
+        for (cp, written) in copies {
+            if db.audit_has(cp)? == Some(false) && !db.restored_since(*written)? {
+                db.log_audit("AUDIT_ALERT", None, Some(&format!("missing_row={}", cp.last_id)))?;
+                tracing::warn!("nel registro mancano righe presenti in una copia");
+                return Ok(Some(UnlockInfo::warn(
+                    format!(
+                        "Nel registro degli accessi manca la riga {} presente nell'ultima copia: l'archivio potrebbe \
+                         essere stato riportato a una versione precedente, e le ultime modifiche potrebbero mancare.",
+                        cp.last_id
+                    ),
+                    Some(cp.last_id),
+                )));
+            }
+        }
+        Ok(None)
+    }
+
+    fn note_full_check(&self, db: &Db) {
+        let now_secs = now_ms() / 1000;
+        if let Err(e) = db.set_setting(crate::db::SETTING_AUDIT_FULL_CHECK_AT, Some(&now_secs.to_string())) {
+            tracing::warn!(code = ?CommandError::from(e).code, "data del controllo completo non salvata");
+        }
     }
 
     /// Controllo completo se richiesto, se manca il checkpoint o se l'ultimo completo riuscito
@@ -679,7 +780,7 @@ impl AppCore {
             .ok()
             .flatten()
             .and_then(|v| v.parse::<u64>().ok());
-        let full_due = last_full.is_none_or(|t| now_secs.saturating_sub(t) >= AUDIT_FULL_CHECK_EVERY.as_secs());
+        let full_due = last_full.is_none_or(|t| t > now_secs || now_secs - t >= AUDIT_FULL_CHECK_EVERY.as_secs()); // nel futuro: non vale
         let cp = match self.read_checkpoint() {
             Ok(cp) => cp,
             Err(info) => return (info, None, false),
@@ -693,11 +794,9 @@ impl AppCore {
                 Err(e) => (UnlockInfo::warn(CommandError::from(e).message, None), None, false),
             };
         }
-        let (info, events) = self.audit_verify_full(db, cp.as_ref());
-        if info.audit_ok
-            && let Err(e) = db.set_setting(crate::db::SETTING_AUDIT_FULL_CHECK_AT, Some(&now_secs.to_string()))
-        {
-            tracing::warn!(code = ?CommandError::from(e).code, "data del controllo completo non salvata");
+        let (info, events) = self.audit_verify_full(db, cp.as_ref(), &|| true).unwrap_or((UnlockInfo::ok(), None));
+        if info.audit_ok {
+            self.note_full_check(db);
         }
         (info, events, true)
     }
@@ -714,8 +813,11 @@ impl AppCore {
         }
     }
 
-    fn audit_verify_full(&self, db: &Db, cp: Option<&AuditCheckpoint>) -> (UnlockInfo, Option<u64>) {
-        match db.verify_audit_chain(cp) {
+    /// `None` se `proceed` ha fermato il controllo.
+    fn audit_verify_full(
+        &self, db: &Db, cp: Option<&AuditCheckpoint>, proceed: &dyn Fn() -> bool,
+    ) -> Option<(UnlockInfo, Option<u64>)> {
+        Some(match db.verify_audit_chain_while(cp, proceed).transpose()? {
             Err(DbError::AuditTampered { row_id, reason }) => {
                 (UnlockInfo::warn(format!("Registro degli accessi non coerente: {reason}"), row_id), None)
             }
@@ -730,7 +832,7 @@ impl AppCore {
                 Some(n),
             ),
             Ok(n) => (UnlockInfo::ok(), Some(n)),
-        }
+        })
     }
 
     pub fn change_password(&self, old_password: &str, new_password: &str) -> Res<()> {

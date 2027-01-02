@@ -95,7 +95,7 @@ MedNagement tratta dati sanitari: la sicurezza non è un'aggiunta, è il modo in
 | **Documenti** | AES-256-GCM a blocchi, una chiave derivata per file; l'identificativo del documento è autenticato insieme al contenuto, quindi i file non si possono scambiare tra loro. Dimensione e SHA-256 verificati a ogni apertura. |
 | **In memoria** | I documenti si decifrano solo in RAM, mai su disco; i buffer vengono azzerati. Il menu "Salva immagine con nome" della WebView è disattivato. |
 | **Blocco** | Di serie dopo 15 minuti di inattività (da 5 a 30, o mai, dalle Impostazioni) e subito con Win+L o la sospensione del computer (con "Mai" si può togliere anche questo). Con il cambio utente e la disconnessione, sempre. |
-| **Registro** | Catena HMAC a sola aggiunta, con un checkpoint: le righe recenti si verificano a ogni apertura, tutte almeno ogni 7 giorni. |
+| **Registro** | Catena HMAC a sola aggiunta, con un checkpoint: le righe recenti si verificano a ogni apertura, tutte subito dopo in sottofondo, e si confrontano con l'ultimo backup. |
 | **Superficie d'attacco** | CSP restrittiva, nessuna risorsa remota nella WebView, permessi Tauri ridotti al minimo (solo le finestre di apertura e salvataggio). Nessuna porta in ascolto, tranne mentre un telefono è collegato: solo sulla rete locale, per un telefono e per le schede aperte sul computer, chiusa al blocco. |
 | **Log diagnostici** | Nomi dei comandi, codici d'errore e durate; degli errori dell'interfaccia tipo e posizione nel programma, e il testo solo se è del motore JavaScript, ripulito. Niente dati dei pazienti, niente percorsi. 30 giorni. |
 
@@ -211,7 +211,7 @@ Le release sono installer NSIS per utente (nessun permesso di amministratore), f
 .\scripts\release.ps1 -Notes "Descrizione delle novità"
 ```
 
-Lo script controlla che la versione coincida in `tauri.conf.json`, `Cargo.toml` e `package.json`, chiede la password della chiave senza salvarla, compila, firma e genera `latest.json`. Con `-Publish`, e dopo conferma, pubblica la release su GitHub: le copie installate la vedranno come aggiornamento. Le note finiscono in un file pubblico: mai nomi di persone o dello studio.
+Lo script si ferma se i controlli automatici su quel commit di `main` non sono verdi (serve `gh` collegato a GitHub). Poi controlla che la versione coincida in `tauri.conf.json`, `Cargo.toml` e `package.json`, chiede la password della chiave senza salvarla, compila, firma e genera `latest.json`. Con `-Publish`, e dopo conferma, pubblica la release su GitHub: le copie installate la vedranno come aggiornamento. Le note finiscono in un file pubblico: mai nomi di persone o dello studio.
 
 Prima di aggiornare lo schema del database l'app salva da sola una copia cifrata (`gestionale.db.pre-vN`): se una versione nuova avesse un problema, quella precedente può ancora aprire i dati.
 

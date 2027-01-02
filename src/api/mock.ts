@@ -739,7 +739,7 @@ const handlers: MockHandlers = {
     return { ...audit };
   },
   system_info: async (a) => {
-    return { appVersion: version, schemaVersion: 17, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" };
+    return { appVersion: version, schemaVersion: 18, dataDir: "C:\\Users\\Studio\\AppData\\Roaming\\com.p0ng.mednagement" };
   },
   verify_archive: async (a) => {
     const list = documents;

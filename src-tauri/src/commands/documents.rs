@@ -58,7 +58,7 @@ impl AppCore {
     }
 
     pub fn list_trash(&self) -> Res<TrashDto> {
-        let t = self.with_db(|db| db.list_trash())?;
+        let t = self.list_db("trash", |db| db.list_trash(), |t| t.patients.is_empty() && t.documents.is_empty())?;
         Ok(TrashDto {
             patients: t
                 .patients

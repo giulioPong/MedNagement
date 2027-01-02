@@ -119,7 +119,7 @@ fn start(limits: Limits) -> Test {
 }
 
 fn quick() -> Limits {
-    Limits { pairing: Duration::from_secs(30), online: Duration::from_secs(30) }
+    Limits { pairing: Duration::from_secs(30), online: Duration::from_secs(30), stalled: MAX_STALLED }
 }
 
 impl Test {
@@ -330,7 +330,7 @@ fn troppi_tentativi_spengono_il_server() {
 
 #[test]
 fn senza_abbinamento_scade() {
-    let t = start(Limits { pairing: Duration::from_millis(200), online: Duration::from_secs(30) });
+    let t = start(Limits { pairing: Duration::from_millis(200), online: Duration::from_secs(30), stalled: MAX_STALLED });
     assert_eq!(t.wait_end(), End::PairingExpired);
 }
 
@@ -346,7 +346,7 @@ fn wait_online(t: &Test, online: bool) {
 
 #[test]
 fn senza_notizie_va_in_pausa_ma_resta_collegato_e_il_telefono_rientra() {
-    let t = start(Limits { pairing: Duration::from_secs(30), online: Duration::from_millis(300) });
+    let t = start(Limits { pairing: Duration::from_secs(30), online: Duration::from_millis(300), stalled: MAX_STALLED });
     let access = t.pair();
     wait_online(&t, false);
     assert_eq!(t.bridge.snapshot().unwrap().ended, None);
@@ -830,4 +830,70 @@ fn audit_p3_richieste_lente_ripetute_spengono_il_server() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert_eq!(t.bridge.snapshot().unwrap().ended, Some(End::TooManyFailures));
+}
+
+/// Richiesta con il codice del telefono, copiato dalla rete, e il corpo lasciato a metà.
+fn half_request(t: &Test, access: &str, path: &str, len: usize) -> TcpStream {
+    let addr = &t.link.address;
+    let mut s = TcpStream::connect(addr).unwrap();
+    s.write_all(format!("POST {path} HTTP/1.1\r\nHost: {addr}\r\nX-Accesso: {access}\r\nContent-Length: {len}\r\n\r\nxx").as_bytes()).unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(20))).unwrap();
+    s
+}
+
+/// Manda un byte ogni tanto, finché il server non chiude.
+fn trickle(mut s: TcpStream) -> std::thread::JoinHandle<()> {
+    std::thread::spawn(move || while s.write_all(b"x").is_ok() { std::thread::sleep(Duration::from_millis(50)) })
+}
+
+#[test]
+fn richiesta_a_meta_non_tiene_acceso_il_server_dopo_il_blocco() {
+    let t = start(quick());
+    let access = t.pair();
+    let writer = trickle(half_request(&t, &access, "/file", 1_000_000));
+    std::thread::sleep(Duration::from_millis(400));
+    let locked = Instant::now();
+    t.alive.store(false, Ordering::SeqCst);
+    assert_eq!(t.wait_end(), End::Locked);
+    assert!(locked.elapsed() < Duration::from_secs(2), "spento dopo {:?}", locked.elapsed());
+    writer.join().unwrap();
+}
+
+#[test]
+fn disconnetti_non_aspetta_una_richiesta_a_meta() {
+    let t = start(quick());
+    let access = t.pair();
+    let writer = trickle(half_request(&t, &access, "/file", 1_000_000));
+    std::thread::sleep(Duration::from_millis(400));
+    let asked = Instant::now();
+    t.bridge.stop(End::Disconnected);
+    assert_eq!(t.wait_end(), End::Disconnected);
+    assert!(asked.elapsed() < Duration::from_secs(2), "spento dopo {:?}", asked.elapsed());
+    writer.join().unwrap();
+}
+
+#[test]
+fn richieste_a_meta_ripetute_spengono_il_server() {
+    let t = start(Limits { stalled: Duration::from_millis(1250), ..quick() });
+    let access = t.pair();
+    for i in 0..3 {
+        assert!(t.bridge.snapshot().unwrap().ended.is_none(), "dopo {i} richieste");
+        let s = half_request(&t, &access, "/file", 1_000_000);
+        std::thread::sleep(Duration::from_millis(500)); // server occupato, poi la rete cade
+        drop(s);
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    assert_eq!(t.wait_end(), End::TooManyFailures);
+}
+
+/// Un Wi-Fi che cade durante qualche invio non chiude il collegamento.
+#[test]
+fn qualche_invio_interrotto_non_conta_come_attacco() {
+    let t = start(quick());
+    let access = t.pair();
+    for _ in 0..8 {
+        drop(half_request(&t, &access, "/file", 1_000_000));
+    }
+    assert_eq!(t.post(Some(&access), &seal(&t.key(), [90; 24], &item(Kind::Photo, JPEG))).status, 200);
+    t.bridge.stop(End::Disconnected);
 }

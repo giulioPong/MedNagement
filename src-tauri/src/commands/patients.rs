@@ -7,7 +7,7 @@ impl AppCore {
     pub fn search_patients(&self, query: &str, limit: u32) -> Res<Vec<PatientHitDto>> {
         let q: String = query.chars().take(MAX_QUERY_CHARS).collect();
         let limit = limit.clamp(1, MAX_SEARCH_RESULTS);
-        self.with_db(|db| {
+        self.list_db("search", |db| {
             db.search_patients(&q, limit)?
                 .into_iter()
                 .map(|h| {
@@ -15,7 +15,7 @@ impl AppCore {
                     Ok(PatientHitDto { id: h.id, first_name: h.first_name, last_name: h.last_name, birth_date: h.birth_date, summary })
                 })
                 .collect()
-        })
+        }, |hits: &Vec<PatientHitDto>| hits.is_empty())
     }
 
     /// Tutti i pazienti, senza ricerca né filtri (comodo nei test).
@@ -37,7 +37,7 @@ impl AppCore {
             _ => return Err(CommandError::invalid("Ordinamento non valido.")),
         };
         let limit = limit.clamp(1, MAX_LIST_PAGE);
-        let (items, total) = self.with_db(|db| db.filter_patients(&query, filters, sort, limit, offset))?;
+        let (items, total) = self.list_db("patients", |db| db.filter_patients(&query, filters, sort, limit, offset), |(items, _)| items.is_empty())?;
         Ok(PatientListDto {
             total,
             items: items
@@ -84,7 +84,7 @@ impl AppCore {
     /// Richiami in scadenza per la pagina iniziale.
     pub fn list_recalls(&self) -> Res<Vec<RecallDto>> {
         Ok(self
-            .with_db(|db| db.list_recalls())?
+            .list_db("recalls", |db| db.list_recalls(), |r| r.is_empty())?
             .into_iter()
             .map(|r| RecallDto {
                 patient_id: r.patient_id,
@@ -100,7 +100,7 @@ impl AppCore {
     // ───── agenda ─────
 
     pub fn list_appointments(&self, day: &str) -> Res<Vec<AppointmentDto>> {
-        Ok(self.with_db(|db| db.list_appointments(day))?.into_iter().map(Into::into).collect())
+        Ok(self.list_db("agenda", |db| db.list_appointments(day), |a| a.is_empty())?.into_iter().map(Into::into).collect())
     }
 
     pub(super) fn check_appointment(f: &AppointmentFields) -> Res<()> {

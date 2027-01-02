@@ -4,6 +4,9 @@ use super::*;
 
 pub(super) const GENESIS_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
+/// Ogni quante righe il controllo completo chiede se continuare.
+const CHECK_EVERY: i64 = 1000;
+
 // ───────── Audit: HMAC e checkpoint ─────────
 
 pub(super) type HmacSha256 = Hmac<Sha256>;
@@ -70,7 +73,10 @@ impl AuditCheckpoint {
 /// Verifica l'intera catena in streaming (una riga alla volta in memoria). È il controllo
 /// completo: scopre anche le alterazioni di righe vecchie. Per lo sblocco quotidiano c'è
 /// `verify_chain_since_checkpoint`, che controlla solo le righe nuove.
-pub(super) fn verify_chain(conn: &Connection, key: &[u8; 32], cp: Option<&AuditCheckpoint>) -> Result<u64> {
+/// `None` se `proceed` dice di smettere (archivio bloccato nel frattempo).
+pub(super) fn verify_chain(
+    conn: &Connection, key: &[u8; 32], cp: Option<&AuditCheckpoint>, proceed: &dyn Fn() -> bool,
+) -> Result<Option<u64>> {
     let bad = |row_id: Option<i64>, reason: String| Err(DbError::AuditTampered { row_id, reason });
     let mut stmt = conn.prepare(
         "SELECT id, timestamp, actor, action, target_id, details, prev_hash, row_hash
@@ -83,6 +89,9 @@ pub(super) fn verify_chain(conn: &Connection, key: &[u8; 32], cp: Option<&AuditC
     let mut hash_at_checkpoint: Option<String> = None;
     while let Some(r) = rows.next()? {
         let id: i64 = r.get(0)?;
+        if id % CHECK_EVERY == 0 && !proceed() {
+            return Ok(None);
+        }
         let (ts, actor, action): (String, String, String) = (r.get(1)?, r.get(2)?, r.get(3)?);
         let (target, details): (Option<String>, Option<String>) = (r.get(4)?, r.get(5)?);
         let (prev_hash, row_hash): (String, String) = (r.get(6)?, r.get(7)?);
@@ -117,7 +126,7 @@ pub(super) fn verify_chain(conn: &Connection, key: &[u8; 32], cp: Option<&AuditC
             return bad(Some(cp.last_id), "il log non coincide con il checkpoint".into());
         }
     }
-    Ok(prev_id as u64)
+    Ok(Some(prev_id as u64))
 }
 
 /// Controllo rapido: parte dal checkpoint (firmato con HMAC, quindi non falsificabile senza
@@ -131,7 +140,7 @@ pub(super) fn verify_chain_since_checkpoint(conn: &Connection, key: &[u8; 32], c
         return bad(None, "checkpoint non valido".into());
     }
     if cp.last_id <= 0 {
-        return verify_chain(conn, key, Some(cp));
+        return Ok(verify_chain(conn, key, Some(cp), &|| true)?.unwrap_or(0));
     }
     let mut stmt = conn.prepare(
         "SELECT id, timestamp, actor, action, target_id, details, prev_hash, row_hash
@@ -271,8 +280,35 @@ impl Db {
         })
     }
 
+    #[cfg(test)]
     pub fn verify_audit_chain(&self, checkpoint: Option<&AuditCheckpoint>) -> Result<u64> {
-        verify_chain(&self.conn, &self.audit_key, checkpoint)
+        Ok(self.verify_audit_chain_while(checkpoint, &|| true)?.unwrap_or(0))
+    }
+
+    /// Come `verify_audit_chain`, ma si ferma (`None`) appena `proceed` risponde falso.
+    pub fn verify_audit_chain_while(&self, checkpoint: Option<&AuditCheckpoint>, proceed: &dyn Fn() -> bool) -> Result<Option<u64>> {
+        verify_chain(&self.conn, &self.audit_key, checkpoint, proceed)
+    }
+
+    /// Il registro contiene ancora la riga di un checkpoint salvato altrove (nel backup)? `None` se il
+    /// checkpoint non è di questo archivio, o non è autentico.
+    pub fn audit_has(&self, cp: &AuditCheckpoint) -> Result<Option<bool>> {
+        if checkpoint_mac(&self.audit_key, cp.last_id, &cp.last_hash) != cp.mac {
+            return Ok(None);
+        }
+        let hash: Option<String> =
+            self.conn.query_row("SELECT row_hash FROM audit_log WHERE id = ?1", params![cp.last_id], |r| r.get(0)).optional()?;
+        Ok(Some(cp.last_id <= 0 || hash.as_deref() == Some(cp.last_hash.as_str())))
+    }
+
+    /// L'archivio è stato ripristinato da una copia dopo questo momento (secondi dal 1970)?
+    pub fn restored_since(&self, secs: u64) -> Result<bool> {
+        Ok(self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM audit_log WHERE action = 'RESTORE_ARCHIVE'
+                            AND CAST(strftime('%s', timestamp) AS INTEGER) >= ?1)",
+            params![secs as i64],
+            |r| r.get(0),
+        )?)
     }
 
     /// Controllo rapido dal checkpoint in poi (vedi `verify_chain_since_checkpoint`).
