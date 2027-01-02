@@ -133,6 +133,53 @@ fn blocco_per_inattivita_con_e_senza_watcher() {
     fs::remove_dir_all(dir).ok();
 }
 
+/// Chi trova per primo la sessione scaduta (il telefono, la ricifratura, un comando in sottofondo) non
+/// deve togliere al thread di fondo l'avviso che fa comparire la schermata della password.
+#[test]
+fn la_scadenza_si_annuncia_anche_se_altri_la_scoprono_prima() {
+    let (dir, c) = core_with(Duration::from_millis(200));
+    c.setup_vault(PW).unwrap();
+    for discover in [
+        &(|c: &AppCore| assert!(!c.still_current(c.epoch.load(Ordering::SeqCst)))) as &dyn Fn(&AppCore),
+        &|c| assert!(c.keystore.keys_quiet().is_err()),
+        &|c| assert_eq!(code(c.keep_alive()), ErrorCode::Locked),
+        &|c| assert!(!c.status().unlocked),
+        &|c| assert_eq!(code(c.snapshot_db()), ErrorCode::Locked),
+    ] {
+        std::thread::sleep(Duration::from_millis(300));
+        discover(&c);
+        assert!(c.expire_if_idle().unwrap(), "va annunciata");
+        assert!(c.lock_session().is_none());
+        assert!(!c.expire_if_idle().unwrap(), "una volta sola");
+        c.keystore.set_idle_timeout(Duration::from_secs(60));
+        c.unlock(PW).unwrap();
+        c.keystore.set_idle_timeout(Duration::from_millis(200));
+    }
+    // sbloccato prima che passi il thread: la sessione nuova non si chiude e quella vecchia è salvata
+    std::thread::sleep(Duration::from_millis(300));
+    c.keystore.set_idle_timeout(Duration::from_millis(1));
+    assert!(!c.keystore.is_unlocked());
+    c.unlock(PW).unwrap();
+    c.keystore.set_idle_timeout(Duration::from_secs(60));
+    assert!(!c.expire_if_idle().unwrap());
+    assert!(c.search_patients("abc", 5).is_ok());
+    fs::remove_dir_all(dir).ok();
+}
+
+#[test]
+fn blocco_per_inattivita_con_il_telefono_collegato() {
+    let (_dir, c) = core();
+    let c = Arc::new(c.with_phone_ip(std::net::Ipv4Addr::LOCALHOST));
+    c.setup_vault(PW).unwrap();
+    let pid = c.create_patient(&PatientFields::new("Anna", "Bianchi", "1990-01-01", None)).unwrap();
+    let _phone = PhoneClient::pair(&c.phone_start(|_| {}, || {}).unwrap(), &pid);
+    c.keystore.set_idle_timeout(Duration::from_millis(200));
+    // il server del telefono se ne accorge e si spegne prima che passi il thread di fondo
+    assert_eq!(phone_wait_end(&c).ended, Some(crate::phone::End::Locked));
+    assert!(c.expire_if_idle().unwrap(), "la finestra va avvisata");
+    assert!(c.lock_session().is_none());
+}
+
 #[test]
 fn lo_snapshot_periodico_non_rinvia_il_blocco() {
     let dir = tmpdir();

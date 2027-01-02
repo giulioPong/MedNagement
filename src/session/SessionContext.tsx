@@ -12,7 +12,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { errorMessage, toCommandError, setLockedHandler, on } from "../api/client";
 import { api, EVENTS } from "../api/commands";
-import type { MaintenanceReport, UnlockInfo } from "../api/types";
+import type { MaintenanceReport, PhoneStatus, UnlockInfo } from "../api/types";
 import { hasUnsavedChanges } from "../unsaved";
 
 export type Phase = "loading" | "setup" | "locked" | "unlocked" | "unavailable";
@@ -107,6 +107,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         return;
       }
       unlisten.push(await on(EVENTS.vaultLocked, goLocked));
+      // il telefono si accorge del blocco per primo: la scheda sparisce senza aspettare l'altro avviso
+      unlisten.push(
+        await on<PhoneStatus>(EVENTS.phoneStatus, (s) => {
+          if (s.ended === "locked") goLocked();
+        }),
+      );
       unlisten.push(await on<number | null>(EVENTS.idleWarning, setIdleSeconds));
       unlisten.push(
         await on<{ message: string }>(EVENTS.backupError, (p) =>

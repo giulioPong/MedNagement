@@ -326,6 +326,7 @@ impl AppCore {
         if self.keystore.is_unlocked() {
             return Err(CommandError::new(ErrorCode::InvalidState, "L'archivio è già aperto: cambia la password dalle Impostazioni."));
         }
+        self.close_session_logged("sessione scaduta"); // se il thread di fondo non è ancora passato
         self.lock_throttle().check()?;
         self.complete_key_switch()?;
         let key = crate::crypto::RecoveryKey::parse(recovery_key)?; // errori di battitura: non contano come tentativi
@@ -412,6 +413,7 @@ impl AppCore {
         if self.keystore.is_unlocked() {
             return Err(CommandError::new(ErrorCode::InvalidState, "L'archivio è già aperto."));
         }
+        self.close_session_logged("sessione scaduta"); // se il thread di fondo non è ancora passato
         self.lock_throttle().check()?;
         self.complete_key_switch()?;
         let keys = match self.storage.unlock(password) {

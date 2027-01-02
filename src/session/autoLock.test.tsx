@@ -63,6 +63,18 @@ describe("blocco automatico per inattività", () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 
+  it("con il telefono collegato basta il suo avviso: la scheda sparisce", async () => {
+    const user = await openArchive();
+    await user.click(await screen.findByRole("option", { name: /^Rossi Mario/ }));
+    await screen.findByRole("tablist", { name: "Sezioni della scheda" });
+    const status = { session: 1, active: false, paired: true, online: false, patientId: null, received: 0, updates: 0 };
+    act(() => mockEmit("phone-status", { ...status, ended: "disconnected" }));
+    expect(screen.queryByRole("tablist", { name: "Sezioni della scheda" })).toBeTruthy();
+    act(() => mockEmit("phone-status", { ...status, ended: "locked" }));
+    expect(await screen.findByLabelText("Password")).toBeTruthy();
+    expect(screen.queryByRole("tablist", { name: "Sezioni della scheda" })).toBeNull();
+  });
+
   it("dopo lo sblocco dice che una bozza è andata persa, una volta sola", async () => {
     const user = await openArchive();
     await startDraft(user);

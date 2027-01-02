@@ -4,13 +4,16 @@ use super::*;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(super) struct Session {
-    keys: Keys,
+    /// `None`: scaduta, chiavi già azzerate, ma `expire_if_idle` non l'ha ancora annunciato.
+    keys: Option<Keys>,
     last_activity: Instant,
 }
 
 /// Tiene le chiavi solo in RAM. Va messo nello stato di Tauri (`app.manage`).
-/// Un thread di fondo deve chiamare `expire_if_idle()` ogni pochi secondi, così
-/// le chiavi vengono azzerate anche se l'interfaccia non fa più richieste.
+/// A tempo scaduto chiunque chieda le chiavi le azzera e trova `Locked`, ma solo `expire_if_idle()`,
+/// chiamato ogni pochi secondi da un thread di fondo, toglie la sessione: è lui che fa comparire la
+/// schermata della password, e deve saperlo anche se un altro (il telefono chiede ogni 100 ms) se ne
+/// è accorto prima.
 /// Quando l'archivio si blocca, chiudi anche la connessione SQLCipher.
 pub struct KeyStore {
     inner: Mutex<Option<Session>>,
@@ -37,15 +40,24 @@ impl KeyStore {
     }
 
     pub fn unlock(&self, keys: Keys) {
-        *self.guard() = Some(Session { keys, last_activity: Instant::now() });
+        *self.guard() = Some(Session { keys: Some(keys), last_activity: Instant::now() });
     }
 
     /// Chiavi nuove per la sessione in corso (cambio della chiave principale). Se nel frattempo è stata
     /// bloccata resta bloccata.
     pub fn replace(&self, keys: Keys) {
-        if let Some(s) = self.guard().as_mut() {
-            s.keys = keys;
+        if let Some(live) = self.live(&mut self.guard()) {
+            live.keys = Some(keys);
         }
+    }
+
+    /// La sessione, se non è scaduta; se lo è, azzera le chiavi (e non torna valida allungando il tempo).
+    fn live<'a>(&self, g: &'a mut Option<Session>) -> Option<&'a mut Session> {
+        let s = g.as_mut()?;
+        if s.last_activity.elapsed() >= self.idle_timeout() {
+            s.keys = None;
+        }
+        s.keys.is_some().then_some(s)
     }
 
     /// Azzera subito le chiavi (Zeroize alla drop).
@@ -57,41 +69,20 @@ impl KeyStore {
     /// Ogni chiamata conta come attività e rinvia il blocco.
     pub fn keys(&self) -> Result<Keys> {
         let mut g = self.guard();
-        let expired = match g.as_ref() {
-            Some(s) => s.last_activity.elapsed() >= self.idle_timeout(),
-            None => return Err(CryptoError::Locked),
-        };
-        if expired {
-            *g = None;
-            return Err(CryptoError::Locked);
-        }
-        let s = g.as_mut().expect("controllato sopra");
+        let s = self.live(&mut g).ok_or(CryptoError::Locked)?;
         s.last_activity = Instant::now();
-        Ok(s.keys.clone())
+        s.keys.clone().ok_or(CryptoError::Locked)
     }
 
     /// Come `keys`, ma NON conta come attività: per le richieste che arrivano da fuori (dal
     /// telefono). Solo un salvataggio riuscito la segna, con `keys`.
     pub fn keys_quiet(&self) -> Result<Keys> {
-        let mut g = self.guard();
-        match g.as_ref() {
-            Some(s) if s.last_activity.elapsed() < self.idle_timeout() => Ok(s.keys.clone()),
-            Some(_) => {
-                *g = None;
-                Err(CryptoError::Locked)
-            }
-            None => Err(CryptoError::Locked),
-        }
+        self.live(&mut self.guard()).and_then(|s| s.keys.clone()).ok_or(CryptoError::Locked)
     }
 
     /// Non conta come attività.
     pub fn is_unlocked(&self) -> bool {
-        let mut g = self.guard();
-        let expired = matches!(g.as_ref(), Some(s) if s.last_activity.elapsed() >= self.idle_timeout());
-        if expired {
-            *g = None;
-        }
-        g.is_some()
+        self.live(&mut self.guard()).is_some()
     }
 
     /// Quanto manca al blocco per inattività; `None` se è già bloccato. Non conta come attività.
@@ -99,10 +90,10 @@ impl KeyStore {
         self.guard().as_ref().map(|s| self.idle_timeout().saturating_sub(s.last_activity.elapsed()))
     }
 
-    /// Da chiamare periodicamente. Restituisce true se ha appena bloccato la sessione.
+    /// Da chiamare periodicamente. Restituisce true, una volta sola, per una sessione scaduta.
     pub fn expire_if_idle(&self) -> bool {
         let mut g = self.guard();
-        let expired = matches!(g.as_ref(), Some(s) if s.last_activity.elapsed() >= self.idle_timeout());
+        let expired = g.is_some() && self.live(&mut g).is_none();
         if expired {
             *g = None;
         }

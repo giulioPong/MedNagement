@@ -15,7 +15,8 @@
 //! cadere: cade quel processo, non il programma con l'archivio aperto.
 //!
 //! Limiti contro i file malformati o "bombe": dimensioni massime, tetto di memoria per la
-//! decodifica e tempo massimo. I buffer intermedi delle librerie non vengono azzerati (come le copie nella
+//! decodifica e per tutto il processo (`MemoryCap`: poche centinaia di byte possono dichiarare un
+//! contenuto di gigabyte) e tempo massimo. I buffer intermedi delle librerie non vengono azzerati (come le copie nella
 //! WebView): il PNG risultante sì, perché lo tiene chi chiama in `Zeroizing`.
 
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
@@ -90,6 +91,10 @@ fn is_tiff(bytes: &[u8]) -> bool {
     matches!(bytes.get(..4), Some(b"II*\0") | Some(b"MM\0*"))
 }
 
+/// Memoria massima del processo di conversione, tutto compreso.
+#[cfg(windows)]
+const MAX_PROCESS_BYTES: usize = 1536 * 1024 * 1024;
+
 const DECODE_ARG: &str = "--decode-preview";
 /// Oltre, il processo di conversione si chiude: un file malformato può farlo girare a vuoto.
 const DECODE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -130,6 +135,17 @@ pub fn to_png_with(exe: &Path, kind: Convert, bytes: &[u8]) -> Result<Vec<u8>, P
         tracing::warn!(kind = ?e.kind(), "conversione per l'anteprima non avviata");
         PreviewError::Unsupported
     })?;
+    // prima di mandargli il file: senza tetto non si converte nulla
+    #[cfg(windows)]
+    let _cap = match MemoryCap::new(&child, MAX_PROCESS_BYTES) {
+        Ok(cap) => cap,
+        Err(e) => {
+            tracing::warn!(kind = ?e.kind(), "limite di memoria per l'anteprima non impostato");
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(PreviewError::Unsupported);
+        }
+    };
     let (Some(mut stdin), Some(stdout)) = (child.stdin.take(), child.stdout.take()) else {
         let _ = child.kill();
         let _ = child.wait();
@@ -160,6 +176,48 @@ pub fn to_png_with(exe: &Path, kind: Convert, bytes: &[u8]) -> Result<Vec<u8>, P
             }
         }
     })
+}
+
+/// Job Object di Windows con un tetto di memoria: oltre, le allocazioni del processo falliscono e
+/// cade solo lui. Chiudendo il job (anche se cade il programma) si chiude anche il processo.
+#[cfg(windows)]
+struct MemoryCap(windows_sys::Win32::Foundation::HANDLE);
+
+#[cfg(windows)]
+impl MemoryCap {
+    fn new(child: &std::process::Child, max_bytes: usize) -> std::io::Result<Self> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::JobObjects::{
+            AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, SetInformationJobObject,
+        };
+        let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        info.ProcessMemoryLimit = max_bytes;
+        // SAFETY: `info` vive per tutta la chiamata e la dimensione è la sua; gli handle sono validi
+        unsafe {
+            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if job.is_null() {
+                return Err(std::io::Error::last_os_error());
+            }
+            let cap = MemoryCap(job);
+            let size = size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32;
+            if SetInformationJobObject(job, JobObjectExtendedLimitInformation, (&raw const info).cast(), size) == 0
+                || AssignProcessToJobObject(job, child.as_raw_handle()) == 0
+            {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(cap)
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for MemoryCap {
+    fn drop(&mut self) {
+        // SAFETY: handle aperto da `new`, chiuso una volta sola
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(self.0) };
+    }
 }
 
 /// Il processo di conversione. `None` se gli argomenti non lo chiedono.
@@ -302,6 +360,34 @@ mod tests {
         assert_eq!(to_png(Convert::Dicom, &[0u8; 300]), Err(PreviewError::Unsupported));
         assert_eq!(conversion_for("application/octet-stream", b"niente"), None);
         assert_eq!(conversion_for("image/jpeg", b"II*\0"), None);
+    }
+
+    /// Non è una prova: è il processo che `tetto_di_memoria_del_processo` fa partire.
+    #[test]
+    #[ignore = "lo avvia tetto_di_memoria_del_processo"]
+    fn alloca_300_mb() {
+        std::io::stdin().read_to_end(&mut Vec::new()).unwrap();
+        let big = vec![1u8; 300 << 20];
+        assert_eq!(std::hint::black_box(&big)[big.len() - 1], 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn tetto_di_memoria_del_processo() {
+        let run = |max: usize| {
+            let mut child = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "preview::tests::alloca_300_mb", "--ignored"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            let _cap = MemoryCap::new(&child, max).unwrap();
+            drop(child.stdin.take()); // da qui può allocare
+            child.wait().unwrap().success()
+        };
+        assert!(run(1 << 30), "sotto il tetto funziona");
+        assert!(!run(200 << 20), "oltre il tetto cade");
     }
 
     #[test]

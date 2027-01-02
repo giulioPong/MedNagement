@@ -95,7 +95,7 @@ MedNagement tratta dati sanitari: la sicurezza non è un'aggiunta, è il modo in
 | **Documenti** | AES-256-GCM a blocchi, una chiave derivata per file; l'identificativo del documento è autenticato insieme al contenuto, quindi i file non si possono scambiare tra loro. Dimensione e SHA-256 verificati a ogni apertura. |
 | **In memoria** | I documenti si decifrano solo in RAM, mai su disco; i buffer vengono azzerati. Il menu "Salva immagine con nome" della WebView è disattivato. |
 | **Blocco** | Di serie dopo 15 minuti di inattività (da 5 a 30, o mai, dalle Impostazioni) e subito con Win+L o la sospensione del computer (con "Mai" si può togliere anche questo). Con il cambio utente e la disconnessione, sempre. |
-| **Registro** | Catena HMAC a sola aggiunta, con un checkpoint esterno: modifiche e troncamenti vengono rilevati e segnalati all'apertura. |
+| **Registro** | Catena HMAC a sola aggiunta, con un checkpoint: le righe recenti si verificano a ogni apertura, tutte almeno ogni 7 giorni. |
 | **Superficie d'attacco** | CSP restrittiva, nessuna risorsa remota nella WebView, permessi Tauri ridotti al minimo (solo le finestre di apertura e salvataggio). Nessuna porta in ascolto, tranne mentre un telefono è collegato: solo sulla rete locale, per un telefono e per le schede aperte sul computer, chiusa al blocco. |
 | **Log diagnostici** | Nomi dei comandi, codici d'errore e durate; degli errori dell'interfaccia tipo e posizione nel programma, e il testo solo se è del motore JavaScript, ripulito. Niente dati dei pazienti, niente percorsi. 30 giorni. |
 
